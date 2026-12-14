@@ -94,16 +94,20 @@ Inside the module:
 | SVG input | colour overrides applied, then `document open` | same |
 | Text only | blank px-unit canvas at the target size, then `document open` | same |
 | Prep | `document prep --illustrator-rings satin` | same |
-| Size | `document resize --fit WxH`, `document set-hoop` (smallest hoop that fits) | same |
+| Size | `document resize --fit WxH`, `document set-hoop` (smallest hoop with 10 mm to spare) | same |
 | Context | `document set-context` (material, stretch, intent), `document set-fabric standard` | `set-context --intent "3D puff over 3 mm foam"` |
-| Stitch types | `tools shapes-to-satin` (wide shapes stay fills), `tools auto-run` on running stitches | same |
-| Lettering | `tools text-to-satin --font <ttf>` (built-in or uploaded) | same, puff-compatible fonts only |
+| Stitch types | measure every filled shape (`services/shape_widths.py`), `tools shapes-to-satin --ids` on the thin ones (mean width ≤ 7 mm, widest point ≤ 9 mm); thicker shapes stay fills. `tools auto-run` on running stitches | same, with puff limits (mean ≤ 12 mm, widest ≤ 20 mm): `tools puff` warns, splits or refuses each column itself |
+| Lettering | `tools text-to-satin --font <ttf> --color <thread>`, centred 3 mm under the artwork's bounding box | same, puff-compatible fonts only |
 | Order | `tools sequence --branch`, `tools optimize-trims` | same, **before** puff (the 3d-puff skill: never sequence after puff) |
 | Puff | – | `tools puff --dry-run` to drop refused columns, then `tools puff --ids <satins>` (foam settings, end caps, stop before puff) |
-| Check | `validate fix`, `validate lint` | same |
-| Preview | `preview generate --raster --dpi 200`, `preview stats` | same |
+| Check | `validate fix`, `validate lint`; every `jump_untrimmed` finding gets `params set --trim-after true` on the element before the move, then lint again | same |
+| Preview | `preview realistic --dpi 200` (the engine's thread render; falls back to `preview generate --raster`), `preview stats` | same |
 | Export | `export file --format <fmt>` and `export zip --formats dst,pes,exp,jef --threadlist` | same |
 | Verify | `validate decode` on the primary file (stitches, size, colour changes) | same |
+
+`api/scripts/smoke_real_engine.py` runs seven sample jobs (flat and puff,
+SVG, PNG and lettering) through the real engine in the API image; see
+`api/README.md`. Results from 2026-12-14 are in the PR that added it.
 
 Afterwards the adapter watermarks the PNG (`services/watermark.py`, Pillow:
 tiled diagonal semi-transparent text over the whole image), uploads it to

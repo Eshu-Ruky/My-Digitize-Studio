@@ -34,6 +34,22 @@ cli-anything-inkstitch doctor
 `libwayland-server0` matters: the Ink/Stitch release bundles `libgbm.so.1`,
 which links against it, and every engine call fails without it.
 
+## Run real jobs through the engine
+
+`scripts/smoke_real_engine.py` runs sample jobs through the real CLI,
+Ink/Stitch and Inkscape inside the image, with an in-memory store instead of
+Supabase:
+
+```bash
+docker build -f api/Dockerfile -t digitize-api .      # from the repository root
+mkdir -m 777 -p /tmp/smoke
+docker run --rm -v "$PWD/api/scripts:/scripts:ro" -v /tmp/smoke:/out digitize-api \
+    python /scripts/smoke_real_engine.py               # or name cases: std_svg puff_text ...
+```
+
+Each case leaves its watermarked preview, stitch files, job row and workspace
+in `/tmp/smoke/<case>/`.
+
 ## Stripe webhook in development
 
 ```bash

@@ -103,6 +103,7 @@ export function UploadForm() {
       if (hasText) {
         form.set("text", text.text.trim());
         form.set("text_height_mm", text.heightMm.toFixed(2));
+        form.set("text_color", text.color);
         if (text.fontId === "custom" && text.customFont) {
           form.set("font_source", "custom");
           form.set("custom_font", text.customFont);

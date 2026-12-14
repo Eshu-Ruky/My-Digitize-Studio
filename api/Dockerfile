@@ -4,6 +4,9 @@
 #   docker run --env-file .env -p 8000:8000 digitize-api
 FROM python:3.12-slim-bookworm
 
+# fail a RUN when any command in a pipe fails (a bad download must not untar as empty)
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 ARG INKSTITCH_VERSION=3.3.0
 ARG CLI_REF=main
 
@@ -37,7 +40,7 @@ USER app
 # Ink/Stitch into the user extension directory the CLI's binary discovery checks
 # (~/.config/inkscape/extensions/inkstitch/bin/inkstitch).
 RUN mkdir -p "$HOME/.config/inkscape/extensions" \
- && curl -sSL "https://github.com/inkstitch/inkstitch/releases/download/v${INKSTITCH_VERSION}/inkstitch-${INKSTITCH_VERSION}-linux-x86_64.tar.xz" \
+ && curl -fsSL "https://github.com/inkstitch/inkstitch/releases/download/v${INKSTITCH_VERSION}/inkstitch-${INKSTITCH_VERSION}-linux-x86_64.tar.xz" \
     | tar -xJ -C "$HOME/.config/inkscape/extensions"
 
 ENV VIRTUAL_ENV=/home/app/venv PATH=/home/app/venv/bin:$PATH
@@ -47,6 +50,13 @@ RUN python -m venv "$VIRTUAL_ENV"
 # satin (tools text-to-satin / shapes-to-satin).
 RUN pip install --no-cache-dir \
     "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@${CLI_REF}"
+
+# Exact param schemas (engine clamps, dropdown values) mined from the matching
+# engine source; without it the CLI falls back to a bootstrap schema and says
+# so on every payload (`schema_warning`).
+RUN git clone -q --depth 1 --branch "v${INKSTITCH_VERSION}" https://github.com/inkstitch/inkstitch /tmp/inkstitch-src \
+ && INKSTITCH_SOURCE=/tmp/inkstitch-src cli-anything-inkstitch schema extract \
+ && rm -rf /tmp/inkstitch-src
 
 WORKDIR /srv/api
 COPY --chown=app api/requirements.txt .

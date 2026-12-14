@@ -41,19 +41,31 @@ if os.environ.get("FAKE_CLI_FAIL") == f"{group} {cmd}":
     out({"error": {"type": "EngineError", "message": "engine exploded"}}, 3)
 
 if group == "document" and cmd == "import-image":
-    Path(opt("--svg-out")).write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    # one narrow bar (satin) and one big block (fill), px units
+    Path(opt("--svg-out")).write_text(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='378' height='189' viewBox='0 0 378 189'>"
+        "<path id='color_0' fill='#ff0000' d='M0 0h378v15h-378z'/>"
+        "<path id='color_1' fill='#0000ff' d='M0 40h378v149h-378z'/></svg>")
     state["elements"] = [{"id": "color_0", "stitch_type": "auto_fill"}]
     save()
     out({"layers": [{"group": "color_0", "color": "#ff0000"}]})
 if group == "document" and cmd == "open":
     assert Path(opt("--svg")).exists()
     out({"svg": opt("--svg")})
+if group == "document" and cmd == "prep":
+    # the real prep assigns ids to every element (SKILL.md rule 9)
+    import re
+    svg = Path.cwd() / "design.svg"
+    n = iter(range(1, 1000))
+    svg.write_text(re.sub(r"<path(?![^>]*\sid=)", lambda m: f"<path id='elem_{next(n)}'", svg.read_text()))
+    out({"ids_assigned": True})
 if group == "document" and cmd == "resize":
     w, h = (float(x) for x in opt("--fit").split("x"))
     out({"size_mm": {"before": {"width": 10, "height": 10}, "after": {"width": w, "height": h * 0.5}}})
 if group == "element" and cmd == "list":
     out({"elements": state["elements"], "count": len(state["elements"])})
 if group == "tools" and cmd == "shapes-to-satin":
+    assert opt("--ids"), "shapes are chosen by width before shapes-to-satin"
     state["elements"] = [{"id": "s1", "stitch_type": "satin_column"},
                          {"id": "f1", "stitch_type": "auto_fill"},
                          {"id": "r1", "stitch_type": "running_stitch"},
@@ -71,8 +83,11 @@ if group == "tools" and cmd == "puff":
     out({"dry_run": "--dry-run" in args, "columns": [{"id": i} for i in ids], "skipped": [],
          "findings": []})
 if group == "validate" and cmd == "lint":
-    out({"ok": True, "errors": [], "warnings": [{"severity": "warning", "check": "stitch_long",
-                                                  "message": "a long stitch"}]})
+    warnings = [{"severity": "warning", "check": "stitch_long", "message": "a long stitch"}]
+    if "trimmed" not in state:
+        warnings.append({"severity": "warning", "object": "s1", "check": "jump_untrimmed",
+                         "message": "20 mm needle-up move", "after": "s1"})
+    out({"ok": True, "errors": [], "warnings": warnings})
 if group == "validate" and cmd == "decode":
     out({"format": "dst", "stitches": 4321, "trims": 3, "color_changes": 1, "stops": 0,
          "bounding_box": {"width_mm": 90.0, "height_mm": 45.0}})
@@ -81,6 +96,14 @@ if group == "preview" and cmd == "generate":
     png = Path(opt("--out")).with_suffix(".png")
     Image.new("RGBA", (400, 200), (200, 0, 0, 255)).save(png)
     out({"svg": opt("--out"), "raster": str(png), "raster_dpi": 200})
+if group == "preview" and cmd == "realistic":
+    from PIL import Image
+    Image.new("RGB", (400, 200), (40, 60, 90)).save(opt("--out"))
+    out({"preview": opt("--out"), "dpi": int(opt("--dpi"))})
+if group == "params" and cmd == "set":
+    state["trimmed"] = opt("--ids").split(",")
+    save()
+    out({"ids": state["trimmed"], "errors": []})
 if group == "preview" and cmd == "stats":
     out({"stitch_count": 4300, "color_stops": [{"index": 0, "rgb": "#c8102e", "stitches": 4300}],
          "estimated_time_seconds": 380})
