@@ -1,0 +1,95 @@
+"""How thick each filled shape in an SVG is, in mm.
+
+Used to pick satin or fill before `tools shapes-to-satin` (the
+embroidery-digitization skill: satin up to ~7 mm wide, fill beyond). Two
+measures, because each fails somewhere on its own:
+
+* `mean`: 2 x area / perimeter. A long stroke of width w gives ~w, so it reads
+  letters and rings well; a square of side w gives only w/2.
+* `inscribed`: diameter of the largest circle inside the shape. A rectangle's
+  short side, but at a junction (the corner of an F or the bottom of a U) it
+  reads up to ~1.4x the stroke width.
+
+Measured on 2026-12-14 with the real engine: without this step a 100 x 56 mm
+background rectangle was planned as one satin with 55 mm stitches; with the
+inscribed circle alone, a 10.6 mm U stroke read 12.5 mm.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+PX_PER_MM = 96 / 25.4
+
+
+def filled_shape_widths(svg_path: Path) -> dict[str, dict[str, float]]:
+    """{element id: {"mean": mm, "inscribed": mm}} for filled shapes."""
+    import shapely
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from svgelements import SVG, Path as SvgPath, Shape
+
+    svg = SVG.parse(str(svg_path), reify=True, ppi=96)
+    out: dict[str, float] = {}
+    for el in svg.elements():
+        if not isinstance(el, Shape):
+            continue
+        eid = el.values.get("id")
+        if not eid or el.fill is None or el.fill.value is None or el.fill.alpha == 0:
+            continue
+        if str(el.values.get("visibility", "")) == "hidden" or el.values.get("display") == "none":
+            continue
+        path = SvgPath(el)
+        rings = []
+        for sub in path.as_subpaths():
+            sp = SvgPath(sub)
+            length = sp.length(error=1e-2) or 0
+            n = max(16, min(2000, int(length / 0.5)))
+            pts = [sp.point(i / n) for i in range(n + 1)]
+            pts = [(p.x / PX_PER_MM, p.y / PX_PER_MM) for p in pts if p is not None]
+            if len(pts) >= 4:
+                ring = Polygon(pts).buffer(0)
+                if not ring.is_empty:
+                    rings.append(ring)
+        if not rings:
+            continue
+        # A subpath inside the shape built so far is a hole; any other adds area.
+        rings.sort(key=lambda r: r.area, reverse=True)
+        geom = rings[0]
+        for r in rings[1:]:
+            geom = geom.difference(r) if geom.buffer(1e-6).contains(r) else unary_union([geom, r])
+        if geom.is_empty or geom.area < 0.5:
+            continue
+        circle = shapely.maximum_inscribed_circle(geom, tolerance=0.05)
+        out[str(eid)] = {
+            "mean": round(2 * geom.area / geom.length, 2),
+            "inscribed": round(2 * circle.length, 2),  # LineString centre -> boundary
+        }
+    return out
+
+
+def design_bbox_mm(svg_path: Path) -> tuple[float, float, float, float] | None:
+    """(x0, y0, x1, y1) in mm from the document's top-left, over every visible
+    filled or stroked shape, strokes included. Used to place lettering under
+    the artwork (`tools text-to-satin --cx-mm/--cy-mm` take the text's centre
+    from the document's top-left edge)."""
+    from svgelements import SVG, Shape
+
+    svg = SVG.parse(str(svg_path), reify=True, ppi=96)
+    boxes = []
+    for el in svg.elements():
+        if not isinstance(el, Shape):
+            continue
+        if el.values.get("display") == "none" or str(el.values.get("visibility", "")) == "hidden":
+            continue
+        has_fill = el.fill is not None and el.fill.value is not None
+        has_stroke = el.stroke is not None and el.stroke.value is not None
+        if not (has_fill or has_stroke):
+            continue
+        bb = el.bbox(with_stroke=has_stroke)
+        if bb:
+            boxes.append(bb)
+    if not boxes:
+        return None
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    return x0 / PX_PER_MM, y0 / PX_PER_MM, x1 / PX_PER_MM, y1 / PX_PER_MM

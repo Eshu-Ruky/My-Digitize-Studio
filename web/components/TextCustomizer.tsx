@@ -10,6 +10,7 @@ export type TextState = {
   text: string;
   fontId: string; // builtin id, or "custom"
   heightMm: number;
+  color: string; // thread colour, #rrggbb
   customFont: File | null;
   outline: TextOutline | null;
   error: string | null;
@@ -20,6 +21,7 @@ export const EMPTY_TEXT: TextState = {
   text: "",
   fontId: "archivo-black",
   heightMm: 12.7,
+  color: "#000000",
   customFont: null,
   outline: null,
   error: null,
@@ -200,6 +202,20 @@ export function TextCustomizer({ mode, value, onChange, onOutline }: Props) {
             {heightProblem && <p role="alert" className="mt-1 text-sm font-semibold text-thread">{heightProblem}</p>}
           </div>
 
+          <div>
+            <label htmlFor="text-color" className="label">Thread color for the text</label>
+            <div className="flex items-center gap-3">
+              <input
+                id="text-color"
+                type="color"
+                value={value.color}
+                onChange={(e) => onChange({ ...value, color: e.target.value })}
+                className="h-10 w-14 cursor-pointer rounded border border-line bg-white p-0.5"
+              />
+              <code className="text-sm">{value.color}</code>
+            </div>
+          </div>
+
           {value.outline && (
             <div className="rounded border border-line bg-paper p-3">
               <p className="mb-2 text-sm text-muted">
@@ -212,7 +228,7 @@ export function TextCustomizer({ mode, value, onChange, onOutline }: Props) {
                 className="h-16 w-full"
                 preserveAspectRatio="xMidYMid meet"
               >
-                <path d={value.outline.d} fill="#1c1f26" />
+                <path d={value.outline.d} fill={value.color} />
               </svg>
             </div>
           )}

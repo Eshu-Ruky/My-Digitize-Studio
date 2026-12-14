@@ -57,6 +57,13 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
     names = [" ".join(c[:2]) for c in calls]
     assert names.index("document open") < names.index("document prep") < names.index("tools shapes-to-satin")
     assert ["tools", "auto-run"] == calls[names.index("tools auto-run")][:2]
+    s2s = calls[names.index("tools shapes-to-satin")]
+    assert s2s[s2s.index("--ids") + 1] == "elem_1"  # 10 px square: 2.6 mm, satin
+    # lint's untrimmed jump got a trim, then lint ran again
+    trims = calls[names.index("params set")]
+    assert trims[trims.index("--ids") + 1] == "s1" and trims[-2:] == ["--trim-after", "true"]
+    assert names.count("validate lint") == 2
+    assert "preview realistic" in names and "preview generate" not in names
     assert "tools puff" not in names
     prep = calls[names.index("document prep")]
     assert prep[-2:] == ["--illustrator-rings", "satin"]
@@ -128,6 +135,24 @@ def test_puff_refuses_non_puff_fonts_and_wrong_heights(client):
     assert r.status_code == 422 and "flat satin" in r.text
 
 
+def test_raster_shapes_are_split_by_thickness(client, tmp_path):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 150), "red").save(buf, format="PNG")
+    r = upload(client, files={"artwork": ("logo.png", buf.getvalue(), "image/png")})
+    assert client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["status"] == "preview_ready"
+    s2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "shapes-to-satin"]][0]
+    assert s2s[s2s.index("--ids") + 1] == "color_0"   # 4 mm bar: satin; 39 mm block stays fill
+
+
+def test_text_color_reaches_the_cli(client, tmp_path):
+    r = upload(client, files={}, text="AMY", font_id="anton", text_height_mm="15", text_color="#1F3A5F")
+    assert r.status_code == 202, r.text
+    t2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "text-to-satin"]][0]
+    assert t2s[t2s.index("--color") + 1] == "#1f3a5f"
+
+
 def test_raster_in_puff_traces_and_warns_without_upgrade(client, tmp_path):
     import io
     from PIL import Image
@@ -185,3 +210,11 @@ def test_guest_needs_token(client):
                                            "target_width_mm": "50", "target_height_mm": "50"},
                     files={"artwork": ("a.svg", SVG, "image/svg+xml")})
     assert r.status_code == 422
+
+
+def test_preview_falls_back_to_plan_raster(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("FAKE_CLI_FAIL", "preview realistic")
+    r = upload(client)
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready"
+    assert "preview generate" in [" ".join(c[:2]) for c in cli_calls(tmp_path)]

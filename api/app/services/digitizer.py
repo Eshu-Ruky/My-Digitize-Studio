@@ -30,6 +30,7 @@ from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
 from . import svg_colors
+from .shape_widths import design_bbox_mm, filled_shape_widths
 from .watermark import watermark_png
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,16 @@ BUNDLE_FORMATS = ("dst", "pes", "exp", "jef")
 # Common hoop sizes in mm (Brother/Janome/Tajima/Barudan/Melco ranges).
 HOOPS_MM = [(100, 100), (130, 180), (160, 260), (200, 200), (200, 300), (300, 300), (360, 360)]
 TEXT_GAP_MM = 3.0
+# Which filled shapes are planned as satin (services/shape_widths.py): mean
+# width up to the satin limit, and no point wider than a machine stitch can
+# span. Standard: 7 mm (embroidery-digitization skill §2) and 9 mm at the
+# widest point (a 9 x 19 mm block planned as satin sewed 9.7 mm stitches).
+# 3D puff: `tools puff` warns over 7, splits over 10 and refuses over 20 mm
+# itself, and sews whatever stays a fill flat.
+SATIN_LIMITS_MM = {"standard": {"mean": 7.0, "inscribed": 9.0},
+                   "3d_puff": {"mean": 12.0, "inscribed": 20.0}}
+HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
+DEFAULT_TEXT_COLOR = "#000000"
 
 _job_slots: threading.BoundedSemaphore | None = None
 
@@ -176,6 +187,7 @@ class TextSpec:
     letter_spacing_pct: float | None
     merge_joins: bool
     puff: bool  # False for uploaded fonts: they sew as flat satin
+    color: str = DEFAULT_TEXT_COLOR
 
 
 @dataclass(frozen=True)
@@ -221,7 +233,8 @@ def build_spec(job: dict, ws: Workspace, catalog: FontCatalog, fonts_dir: Path) 
         text = TextSpec(text=tp["text"].strip(), font_path=font_path.resolve(),
                         height_mm=float(tp.get("height_mm") or 10),
                         letter_spacing_pct=tp.get("letter_spacing_pct"),
-                        merge_joins=merge, puff=puff and job["mode"] == "3d_puff")
+                        merge_joins=merge, puff=puff and job["mode"] == "3d_puff",
+                        color=svg_colors.normalize(str(tp.get("color") or "")) or DEFAULT_TEXT_COLOR)
 
     if artwork is None and text is None:
         raise DigitizeError("Please upload artwork or type some text to stitch.")
@@ -236,7 +249,8 @@ def build_spec(job: dict, ws: Workspace, catalog: FontCatalog, fonts_dir: Path) 
 
 
 def choose_hoop(width_mm: float, height_mm: float) -> tuple[int, int]:
-    """Smallest common hoop the design fits, either way round."""
+    """Smallest common hoop the design fits with a margin, either way round."""
+    width_mm, height_mm = width_mm + HOOP_MARGIN_MM, height_mm + HOOP_MARGIN_MM
     for hw, hh in sorted(HOOPS_MM, key=lambda s: s[0] * s[1]):
         if (width_mm <= hw and height_mm <= hh) or (width_mm <= hh and height_mm <= hw):
             return hw, hh
@@ -368,10 +382,21 @@ class Digitizer:
         s = self.spec
         if s.artwork is None:
             return
-        # Filled shapes become satin columns where they can; wide shapes stay fills
-        # (width_advice). Runs on every visible filled shape by default.
-        self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
-                                               "--fabric", "standard"])
+        # Narrow filled shapes become satin columns; thick ones stay fills.
+        # shapes-to-satin's own wide-as-fill rule keeps discs and wedges as fills
+        # but satins an even-width background (a 56 mm wide satin), so choose here.
+        limit = SATIN_LIMITS_MM[s.mode]
+        try:
+            widths = filled_shape_widths(self.ws.work / "design.svg")
+        except Exception as exc:  # unreadable geometry: leave every shape a fill
+            log.warning("shape widths failed for %s: %s", s.job_id, exc)
+            widths = {}
+        self.cli.log.append({"step": "measure shapes", "widths_mm": widths})
+        satin_ids = [i for i, w in widths.items()
+                     if w["mean"] <= limit["mean"] and w["inscribed"] <= limit["inscribed"]]
+        if satin_ids:
+            self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
+                                                   "--ids", ",".join(satin_ids), "--fabric", "standard"])
         runs = self._ids("running_stitch")
         if len(runs) > 1:
             self.cli.run("tools auto-run", ["tools", "auto-run", "--project", self.P,
@@ -387,12 +412,19 @@ class Digitizer:
             cx, cy = s.width_mm / 2, s.height_mm / 2
             height = min(t.height_mm, s.height_mm)
         else:
-            art_w, art_h = art_size
-            cx = (art_w or s.width_mm) / 2
             height = t.height_mm
-            cy = art_h + TEXT_GAP_MM + height * 0.7
+            try:
+                box = design_bbox_mm(self.ws.work / "design.svg")
+            except Exception as exc:
+                log.warning("artwork bbox failed for %s: %s", s.job_id, exc)
+                box = None
+            if box is None:  # fall back to the size the artwork was fitted to
+                box = (0.0, 0.0, art_size[0] or s.width_mm, art_size[1] or s.height_mm)
+            # centred under the artwork: --cx-mm/--cy-mm are the text's centre
+            cx = (box[0] + box[2]) / 2
+            cy = box[3] + TEXT_GAP_MM + height / 2
         args = ["tools", "text-to-satin", "--project", self.P, "--font", str(t.font_path),
-                "--text", t.text, "--height-mm", f"{height:g}",
+                "--text", t.text, "--height-mm", f"{height:g}", "--color", t.color,
                 "--cx-mm", f"{cx:g}", "--cy-mm", f"{cy:g}"]
         if t.letter_spacing_pct is not None:
             args += ["--letter-spacing-pct", f"{float(t.letter_spacing_pct):g}"]
@@ -429,14 +461,37 @@ class Digitizer:
 
     def check(self) -> list[dict]:
         self.cli.run("validate fix", ["validate", "fix", "--project", self.P], check=False)
+        findings = self._lint()
+        # Long needle-up moves with no trim leave loose thread on the garment
+        # (seen after puff caps and between letters). Lint names the element
+        # before the move (`after`, lint.py); its fix is `params set --trim_after`.
+        untrimmed = sorted({f["after"] for f in findings
+                            if f.get("check") == "jump_untrimmed" and f.get("after")})
+        if untrimmed:
+            self.cli.run("params set (trims)", ["params", "set", "--project", self.P,
+                                                "--ids", ",".join(untrimmed), "--trim-after", "true"])
+            findings = self._lint()
+        return findings
+
+    def _lint(self) -> list[dict]:
         lint = self.cli.run("validate lint", ["validate", "lint", "--project", self.P], check=False)
-        return [f for f in (lint.get("warnings") or []) + (lint.get("errors") or []) if isinstance(f, dict)]
+        return [f for f in (lint.get("errors") or []) + (lint.get("warnings") or []) if isinstance(f, dict)]
 
     def preview(self) -> tuple[Path, dict]:
-        svg_out = self.ws.out / "preview.svg"
-        gen = self.cli.run("preview generate", ["preview", "generate", "--project", self.P,
-                                                "--out", str(svg_out), "--raster", "--dpi", "200"])
-        png = Path(gen.get("raster") or svg_out.with_suffix(".png"))
+        # The engine's realistic thread render looks like the sewn piece; the
+        # plain plan raster (`preview generate --raster`) draws satins as
+        # outlines only, so it is the fallback (SKILL.md rule 13).
+        png = self.ws.out / "preview.png"
+        try:
+            self.cli.run("preview realistic", ["preview", "realistic", "--project", self.P,
+                                               "--out", str(png), "--dpi", "200",
+                                               "--fabric-color", "#ffffff"])
+        except CliError as exc:
+            log.warning("realistic preview failed for %s: %s", self.spec.job_id, exc.detail)
+            svg_out = self.ws.out / "preview.svg"
+            gen = self.cli.run("preview generate", ["preview", "generate", "--project", self.P,
+                                                    "--out", str(svg_out), "--raster", "--dpi", "200"])
+            png = Path(gen.get("raster") or svg_out.with_suffix(".png"))
         if not png.exists():
             raise DigitizeError("We couldn't draw the stitch preview.", "preview PNG missing")
         stats = self.cli.run("preview stats", ["preview", "stats", "--project", self.P])

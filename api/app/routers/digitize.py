@@ -70,6 +70,7 @@ async def create_job(
     font_id: str | None = Form(default=None),
     font_source: Literal["builtin", "custom"] = Form(default="builtin"),
     text_height_mm: float | None = Form(default=None, gt=0),
+    text_color: str | None = Form(default=None),
     letter_spacing_pct: float | None = Form(default=None),
     text_svg: str | None = Form(default=None),
     vectorize_upgrade: bool = Form(default=False),
@@ -125,7 +126,11 @@ async def create_job(
                 lo, hi = catalog.puff_height_range_mm(font)
                 if not (lo - 0.05 <= height <= hi + 0.05):
                     raise _bad(f"For 3D puff, {font.family} letters must be {lo:.0f}-{hi:.0f} mm tall.")
+        color = normalize(text_color) if text_color else "#000000"
+        if not color:
+            raise _bad("Text color must be a colour like #1f3a5f.")
         text_params = {"text": text, "font_id": font_id if font_source == "builtin" else None,
+                       "color": color,
                        "font_source": font_source, "height_mm": height,
                        "letter_spacing_pct": letter_spacing_pct}
     elif custom_font is not None and custom_font.filename:
