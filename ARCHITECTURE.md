@@ -124,7 +124,10 @@ design with the puff columns and caps white and everything else black
 (`svg_colors.paint_by_id`), renders that on black fabric (same geometry, so
 the same crop), thresholds and closes it into a solid mask, then lights the
 raised parts from one top-left source: a shadow cast down and right, light on
-the top and left edges, shade on the bottom and right edges. Parts that stay
+the top and left edges, shade on the bottom and right edges. The preview is padded
+with fabric by the shadow's reach so a tight crop never cuts the shadow off,
+and highlights scale the thread colour up to a 240/255 ceiling instead of
+mixing in white, so pale and metallic thread keeps its colour. Parts that stay
 flat in puff mode (fills too wide for a column, refused columns, outlines)
 are counted in `stitch_metadata.puff_flat_parts` and the buyer is told before
 paying. Any failure leaves the
