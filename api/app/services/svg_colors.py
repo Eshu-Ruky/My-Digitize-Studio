@@ -1,0 +1,105 @@
+"""Find and replace colours in an SVG.
+
+Mirrors web/lib/svg-colors.ts: the browser shows the swatches and sends
+`{"#old": "#new"}`; this applies the same mapping before the CLI opens the
+file. Colours are read from `fill`, `stroke`, `stop-color` and `color`
+attributes, the same properties inside `style` attributes, and `<style>`
+blocks (Illustrator exports put fills in CSS classes).
+"""
+from __future__ import annotations
+
+import re
+
+from lxml import etree
+
+COLOR_PROPS = ("fill", "stroke", "stop-color", "color")
+HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_RGB_RE = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", re.I)
+_CSS_DECL_RE = re.compile(r"(?P<prop>(?<![\w-])(?:fill|stroke|stop-color|color))\s*:\s*(?P<val>[^;}\"']+)", re.I)
+
+# The handful of named colours design tools actually write.
+NAMED = {
+    "black": "#000000", "white": "#ffffff", "red": "#ff0000", "green": "#008000",
+    "blue": "#0000ff", "yellow": "#ffff00", "navy": "#000080", "gray": "#808080",
+    "grey": "#808080", "orange": "#ffa500", "purple": "#800080", "maroon": "#800000",
+    "silver": "#c0c0c0", "gold": "#ffd700", "pink": "#ffc0cb", "brown": "#a52a2a",
+}
+
+SAFE_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False,
+                              remove_comments=False)
+
+
+def normalize(value: str) -> str | None:
+    """Return `#rrggbb` for a CSS colour, or None for none/url()/currentColor/unknown."""
+    v = value.strip().lower()
+    if v.endswith("!important"):
+        v = v[: -len("!important")].strip()
+    if HEX_RE.match(v):
+        if len(v) == 4:
+            v = "#" + "".join(c * 2 for c in v[1:])
+        return v
+    m = _RGB_RE.match(v)
+    if m:
+        r, g, b = (min(255, int(x)) for x in m.groups())
+        return f"#{r:02x}{g:02x}{b:02x}"
+    return NAMED.get(v)
+
+
+def _clean_map(mapping: dict[str, str]) -> dict[str, str]:
+    out = {}
+    for k, v in mapping.items():
+        src, dst = normalize(k), normalize(v)
+        if src and dst and src != dst:
+            out[src] = dst
+    return out
+
+
+def _swap_css(text: str, mapping: dict[str, str], found: set[str]) -> str:
+    def repl(m: re.Match) -> str:
+        norm = normalize(m.group("val"))
+        if norm:
+            found.add(norm)
+            if norm in mapping:
+                return f"{m.group('prop')}:{mapping[norm]}"
+        return m.group(0)
+
+    return _CSS_DECL_RE.sub(repl, text)
+
+
+def _walk(root: etree._Element, mapping: dict[str, str]) -> set[str]:
+    found: set[str] = set()
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        for prop in COLOR_PROPS:
+            val = el.get(prop)
+            if val is None:
+                continue
+            norm = normalize(val)
+            if norm:
+                found.add(norm)
+                if norm in mapping:
+                    el.set(prop, mapping[norm])
+        style = el.get("style")
+        if style:
+            el.set("style", _swap_css(style, mapping, found))
+        if etree.QName(el).localname == "style" and el.text:
+            el.text = _swap_css(el.text, mapping, found)
+    return found
+
+
+def parse(svg_bytes: bytes) -> etree._Element:
+    return etree.fromstring(svg_bytes, parser=SAFE_PARSER)
+
+
+def list_colors(svg_bytes: bytes) -> list[str]:
+    return sorted(_walk(parse(svg_bytes), {}))
+
+
+def apply_color_overrides(svg_bytes: bytes, mapping: dict[str, str]) -> bytes:
+    """Replace every occurrence of each source colour. Unknown colours are ignored."""
+    clean = _clean_map(mapping)
+    root = parse(svg_bytes)
+    if clean:
+        _walk(root, clean)
+    return etree.tostring(root, xml_declaration=True, encoding="utf-8")

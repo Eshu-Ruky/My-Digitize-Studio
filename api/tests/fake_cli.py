@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Stand-in for cli-anything-inkstitch in tests: records each call and prints
+the JSON payload shapes the real CLI returns (skills/cli-anything-inkstitch/
+references/commands.md). Set FAKE_CLI_LOG to a file to record calls and
+FAKE_CLI_FAIL to "group command" to make that command fail with exit 3."""
+import io
+import json
+import os
+import sys
+import zipfile
+from pathlib import Path
+
+args = sys.argv[1:]
+assert args[0] == "--json", "--json must come before the command (SKILL.md rule 1)"
+args = args[1:]
+group, cmd = args[0], args[1] if len(args) > 1 else ""
+
+if os.environ.get("FAKE_CLI_LOG"):
+    with open(os.environ["FAKE_CLI_LOG"], "a") as fh:
+        fh.write(json.dumps(args) + "\n")
+
+
+def opt(name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+state_file = Path.cwd() / "fake_state.json"
+state = json.loads(state_file.read_text()) if state_file.exists() else {"elements": []}
+
+
+def save():
+    state_file.write_text(json.dumps(state))
+
+
+def out(payload, code=0):
+    print(json.dumps(payload))
+    sys.exit(code)
+
+
+if os.environ.get("FAKE_CLI_FAIL") == f"{group} {cmd}":
+    out({"error": {"type": "EngineError", "message": "engine exploded"}}, 3)
+
+if group == "document" and cmd == "import-image":
+    Path(opt("--svg-out")).write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    state["elements"] = [{"id": "color_0", "stitch_type": "auto_fill"}]
+    save()
+    out({"layers": [{"group": "color_0", "color": "#ff0000"}]})
+if group == "document" and cmd == "open":
+    assert Path(opt("--svg")).exists()
+    out({"svg": opt("--svg")})
+if group == "document" and cmd == "resize":
+    w, h = (float(x) for x in opt("--fit").split("x"))
+    out({"size_mm": {"before": {"width": 10, "height": 10}, "after": {"width": w, "height": h * 0.5}}})
+if group == "element" and cmd == "list":
+    out({"elements": state["elements"], "count": len(state["elements"])})
+if group == "tools" and cmd == "shapes-to-satin":
+    state["elements"] = [{"id": "s1", "stitch_type": "satin_column"},
+                         {"id": "f1", "stitch_type": "auto_fill"},
+                         {"id": "r1", "stitch_type": "running_stitch"},
+                         {"id": "r2", "stitch_type": "running_stitch"}]
+    save()
+    out({"shapes": 2})
+if group == "tools" and cmd == "text-to-satin":
+    assert Path(opt("--font")).exists(), "font file must exist"
+    state["elements"] += [{"id": "t1", "stitch_type": "satin_column"},
+                          {"id": "t2", "stitch_type": "satin_column"}]
+    save()
+    out({"letters": 2, "failed_plans": []})
+if group == "tools" and cmd == "puff":
+    ids = opt("--ids").split(",")
+    out({"dry_run": "--dry-run" in args, "columns": [{"id": i} for i in ids], "skipped": [],
+         "findings": []})
+if group == "validate" and cmd == "lint":
+    out({"ok": True, "errors": [], "warnings": [{"severity": "warning", "check": "stitch_long",
+                                                  "message": "a long stitch"}]})
+if group == "validate" and cmd == "decode":
+    out({"format": "dst", "stitches": 4321, "trims": 3, "color_changes": 1, "stops": 0,
+         "bounding_box": {"width_mm": 90.0, "height_mm": 45.0}})
+if group == "preview" and cmd == "generate":
+    from PIL import Image
+    png = Path(opt("--out")).with_suffix(".png")
+    Image.new("RGBA", (400, 200), (200, 0, 0, 255)).save(png)
+    out({"svg": opt("--out"), "raster": str(png), "raster_dpi": 200})
+if group == "preview" and cmd == "stats":
+    out({"stitch_count": 4300, "color_stops": [{"index": 0, "rgb": "#c8102e", "stitches": 4300}],
+         "estimated_time_seconds": 380})
+if group == "export" and cmd == "file":
+    Path(opt("--out")).write_bytes(b"FAKE-" + opt("--format").encode())
+    out({"stitches": 4321, "engine_check": []})
+if group == "export" and cmd == "zip":
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for f in opt("--formats").split(","):
+            z.writestr(f"design.{f}", b"x")
+    Path(opt("--out")).write_bytes(buf.getvalue())
+    out({"files": opt("--formats").split(",")})
+out({})

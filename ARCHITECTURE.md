@@ -1,0 +1,189 @@
+# Architecture
+
+An upload-and-buy embroidery digitizing site. A customer uploads artwork (or
+types a name), picks **Standard Flat** or **3D Puff**, a size and a machine
+format, sees a watermarked stitch preview with an upfront price, pays as a
+guest or signed in, and downloads production files.
+
+```
+┌──────────────┐  multipart   ┌───────────────────────────┐ subprocess ┌──────────────────────────┐
+│  web/        │ ───────────▶ │  api/  (FastAPI)          │ ─────────▶ │ cli-anything-inkstitch   │
+│  Next.js     │ ◀─── JSON ── │  routers/  →  services/   │            │ + Ink/Stitch + Inkscape  │
+│  App Router  │              │  digitizer.py (adapter)   │ ◀── JSON ─ │ (headless, per-job dir)  │
+└─────┬────────┘              └──────┬──────────┬─────────┘            └──────────────────────────┘
+      │ @supabase/ssr                │ service  │ Stripe SDK
+      ▼                              ▼ role key ▼
+┌──────────────────────────────────────────┐  ┌──────────────┐
+│ Supabase: Auth, Postgres (RLS), Storage  │  │ Stripe       │
+│  previews (public)  stitch-files (priv.) │  │ Checkout +   │
+└──────────────────────────────────────────┘  │ webhooks     │
+                                              └──────────────┘
+```
+
+## Repository layout
+
+| Path | What lives there |
+|---|---|
+| `web/` | Next.js App Router frontend (TypeScript, Tailwind) |
+| `api/` | FastAPI service, the CLI adapter, watermarking, Stripe |
+| `supabase/migrations/` | Tables, RLS policies, guest-claim function, storage buckets |
+| `fonts/` | Built-in lettering fonts (OFL) and `catalog.json`, read by both apps |
+
+## The request flow
+
+1. **Upload** (`web/app/page.tsx` → `POST /api/digitize`). The browser keeps an
+   anonymous `session_token` (UUID, `localStorage` + a cookie) created on first
+   upload. The form posts the artwork and/or a custom font, the mode, target
+   size in mm, output format, colour overrides, text parameters and the
+   `vectorize_upgrade` flag. The API writes the files into a fresh per-job
+   workspace (`$JOBS_ROOT/<job_id>/`), inserts a `digitize_jobs` row
+   (`status = queued`) and schedules `run_digitize_job` with FastAPI
+   `BackgroundTasks`.
+2. **Digitize** (`api/app/services/digitizer.py`, below).
+3. **Preview** (`/preview/[jobId]` polls `GET /api/jobs/{id}` every 2 s). The
+   API returns status, stitch metadata, price and `watermarked_preview_url`.
+   The private stitch file key never leaves the server.
+4. **Checkout** (`POST /api/checkout`). Creates a `pending` order row and a
+   Stripe Checkout Session whose line items are the base digitizing price, the
+   3D puff surcharge and the vectorize upgrade, each as a separate line so the
+   receipt reads plainly. Guests are not asked to sign in; Stripe collects the
+   email. `metadata` carries `job_id`, `order_id`, `user_id` or `session_token`.
+5. **Webhook** (`POST /api/webhooks/stripe`). Verifies the signature, then on
+   `checkout.session.completed` marks the order `paid`, records amount and
+   email, and sets `digitize_jobs.is_paid = true`. Handling is idempotent on
+   `stripe_session_id`.
+6. **Order page** (`/order/[orderId]?session_id=cs_...`) polls
+   `GET /api/orders/{id}` until paid, then unlocks **Download**. It offers an
+   optional sign-in so the files stay in the library.
+7. **Download** (`GET /api/jobs/{id}/download`). Allowed when `is_paid` and
+   the caller proves ownership by one of: a Supabase access token whose user
+   owns the job, the matching guest `session_token` (header
+   `X-Session-Token`), or the order's `download_token` (header `X-Order-Token`). Returns a signed URL
+   for the private `stitch-files` object that lives 5 minutes.
+
+### Guest to account claiming
+
+`claim_guest_session(token)` (SQL, `security definer`) sets `user_id =
+auth.uid()` on every `digitize_jobs` and `orders` row with that
+`session_token` and no owner. The web app calls it right after any sign-in or
+sign-up (`web/lib/claim.ts`, from the OAuth callback route and after
+email/password sign-in), so a guest who signs in before or after paying finds
+their designs in `/dashboard`. Rows already owned by another user are never
+moved.
+
+## The CLI adapter boundary (`api/app/services/digitizer.py`)
+
+Everything that knows about `cli-anything-inkstitch` lives in this one module.
+Routers call a single function, `run_digitize_job(job_id)`, and get back rows
+in the database and objects in storage. Nothing else in the service imports
+`subprocess` or knows a CLI flag.
+
+Inside the module:
+
+* `CliRunner` runs one CLI command: root `--json` flag first (the CLI's rule
+  1), absolute paths only, the job directory as `cwd`, a timeout, and stdout
+  parsed as JSON. Exit codes map to typed errors (1 usage, 2 project/SVG,
+  3 engine, 4 validation).
+* `DigitizePlan` is built from the job row and lists the steps. The steps for
+  each mode:
+
+| Step | Standard Flat | 3D Puff |
+|---|---|---|
+| PDF/EPS input | `inkscape --export-type=svg --export-plain-svg` | same |
+| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought; otherwise the same trace plus a warning on the job |
+| SVG input | colour overrides applied, then `document open` | same |
+| Text only | blank px-unit canvas at the target size, then `document open` | same |
+| Prep | `document prep --illustrator-rings satin` | same |
+| Size | `document resize --fit WxH`, `document set-hoop` (smallest hoop that fits) | same |
+| Context | `document set-context` (material, stretch, intent), `document set-fabric standard` | `set-context --intent "3D puff over 3 mm foam"` |
+| Stitch types | `tools shapes-to-satin` (wide shapes stay fills), `tools auto-run` on running stitches | same |
+| Lettering | `tools text-to-satin --font <ttf>` (built-in or uploaded) | same, puff-compatible fonts only |
+| Order | `tools sequence --branch`, `tools optimize-trims` | same, **before** puff (the 3d-puff skill: never sequence after puff) |
+| Puff | – | `tools puff --dry-run` to drop refused columns, then `tools puff --ids <satins>` (foam settings, end caps, stop before puff) |
+| Check | `validate fix`, `validate lint` | same |
+| Preview | `preview generate --raster --dpi 200`, `preview stats` | same |
+| Export | `export file --format <fmt>` and `export zip --formats dst,pes,exp,jef --threadlist` | same |
+| Verify | `validate decode` on the primary file (stitches, size, colour changes) | same |
+
+Afterwards the adapter watermarks the PNG (`services/watermark.py`, Pillow:
+tiled diagonal semi-transparent text over the whole image), uploads it to
+`previews/<job_id>/preview.png`, uploads the unwatermarked primary file and
+bundle to `stitch-files/<job_id>/...`, writes metadata to the row and deletes
+the workspace. Any step's failure sets `status = failed` with a plain-English
+`error_message`; the CLI's own message is kept in `pipeline_log` for staff.
+
+### SVG colour swaps
+
+The browser (`web/lib/svg-colors.ts`) reads every `fill`, `stroke`,
+`stop-color` and the same properties inside `style` attributes and `<style>`
+blocks, normalises them to `#rrggbb`, and shows one swatch per colour. Changes
+are applied live to the preview by rewriting those values in a copy of the SVG
+string. The upload sends the **original** file plus `color_overrides`
+(`{"#c8102e": "#000080"}`); the API applies the same mapping server side
+(`services/svg_colors.py`) before `document open`, so the CLI sees the colours
+the customer chose and the stored original stays untouched for re-orders.
+For raster input the overrides are skipped (there are no colour nodes until
+the trace runs).
+
+### Text to vector
+
+The customer types a line, picks a font and a letter height. The browser draws
+it with `opentype.js` from the same TTF (`web/lib/text-to-path.ts`) to show the
+shape and size, and sends `text_svg` (the path data) for the record. The API
+does **not** stitch those outlines directly: it hands the font file and the
+text to `tools text-to-satin`, which plans real satin columns per stroke and
+checks every letter. That is why the font list is shared: the browser and the
+CLI must use the same file.
+
+3D Puff filtering uses `fonts/catalog.json`. The CLI's puff rule is satin
+columns 3–7 mm wide (`skills/3d-puff/SKILL.md`, "Shapes that puff"). Each
+built-in font carries a measured `stem_ratio` (stem width ÷ cap height,
+`fonts/measure_stems.py`), so a font can puff at cap heights between
+`3 / stem_ratio` and `7 / stem_ratio` mm. In 3D Puff mode the list shows only
+`puff_compatible` fonts and the height input is clamped to that range. Uploaded
+fonts are unknown, so they are listed in Standard Flat only and sew as flat
+satin; the API refuses an uploaded font in 3D Puff mode.
+
+### Raster to vector
+
+`document import-image` is the CLI's colour tracer (vtracer, colour merge,
+speck removal, thread-palette snap). In Standard Flat mode raster art goes
+straight through it with no fee. In 3D Puff mode the site warns that puff works
+best with clean vector paths and offers the paid **Vectorize Artwork Upgrade**.
+In this scaffold the upgrade runs the tracer with stricter cleanup
+(`--min-area-mm2 2`, `--min-width-mm 1`, `--simplify-mm 0.1`, fewer colours);
+the flag is stored on the job so the upgrade can later become a better tracer
+or a human vectorizer queue without any API change.
+
+## Moving heavy geometry out later
+
+The contract that the web app and the routers depend on is:
+
+* HTTP: `POST /api/digitize`, `GET /api/jobs/{id}`, `POST /api/checkout`,
+  `POST /api/webhooks/stripe`, `GET /api/orders/{id}`,
+  `GET /api/jobs/{id}/download`.
+* Data: the `digitize_jobs` row (status, `stitch_metadata`, storage keys).
+* Code: `run_digitize_job(job_id)`.
+
+Heavy steps (path offsetting, satin planning, raster tracing, puff cap
+building) are today done inside the CLI. Each is one `CliRunner` call in the
+plan, so a step can be swapped for a compiled Rust binary
+(`geom offset --in a.svg --out b.svg --json`) or an HTTP microservice by
+replacing that step's runner, as long as it reads and writes the same SVG in
+the job workspace. Because routers only see `run_digitize_job`, the
+background task can also move to a separate worker process or queue
+(the job row already carries every input) without touching Next.js or the
+endpoint shapes. The workspace is a directory of files on purpose: it can be a
+mounted volume shared with a worker container.
+
+## Scaling notes
+
+* `BackgroundTasks` runs in the API process. One Ink/Stitch call takes about
+  a second and a full job tens of seconds, so `MAX_CONCURRENT_JOBS` (a
+  semaphore, default 2) keeps a small box responsive. Past that, run more API
+  replicas or move `run_digitize_job` to a worker as above.
+* Jobs left in `processing` by a crash are reset to `failed` at start-up.
+* Workspaces are deleted after each job; `KEEP_WORKSPACES=1` keeps them for
+  debugging.
+* Previews are public (watermarked); stitch files are only ever reached
+  through a short-lived signed URL.

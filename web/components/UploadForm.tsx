@@ -1,0 +1,185 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
+import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
+import { money, PRICING, quote } from "@/lib/pricing";
+import { ensureSessionToken } from "@/lib/session-token";
+import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
+import { ColorCustomizer } from "./ColorCustomizer";
+import { Dropzone, fileExt } from "./Dropzone";
+import { FormatSelect } from "./FormatSelect";
+import { ModeToggle } from "./ModeToggle";
+import { PriceSummary } from "./PriceSummary";
+import { SizeInputs } from "./SizeInputs";
+import { EMPTY_TEXT, TextCustomizer, textProblem, type TextState } from "./TextCustomizer";
+
+const DEFAULT_SIDE_MM = 101.6; // 4 in
+
+export function UploadForm() {
+  const router = useRouter();
+  const [mode, setMode] = useState<Mode>("standard");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [svgText, setSvgText] = useState<string | null>(null);
+  const [colorMap, setColorMap] = useState<Record<string, string>>({});
+  const [aspect, setAspect] = useState<number | null>(null);
+  const [rasterUrl, setRasterUrl] = useState<string | null>(null);
+  const [size, setSize] = useState({ w: DEFAULT_SIDE_MM, h: DEFAULT_SIDE_MM });
+  const [format, setFormat] = useState<FormatId>("dst");
+  const [text, setText] = useState<TextState>(EMPTY_TEXT);
+  const [vectorize, setVectorize] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const ext = file ? fileExt(file.name) : "";
+  const isRaster = RASTER_EXTS.includes(ext);
+  const puffRaster = mode === "3d_puff" && isRaster;
+
+  // Read a newly chosen file for the preview, colours and proportions.
+  function chooseFile(f: File | null, error?: string) {
+    setFileError(error ?? null);
+    setFile(f);
+    setSvgText(null);
+    setColorMap({});
+    setAspect(null);
+    setVectorize(false);
+    setRasterUrl((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return null;
+    });
+    if (!f) return;
+    const fitAspect = (a: number | null) => {
+      setAspect(a);
+      if (a) setSize((s) => ({ w: s.w, h: s.w / a }));
+    };
+    const fext = fileExt(f.name);
+    if (fext === ".svg") {
+      void f.text().then((t) => {
+        setSvgText(t);
+        setColorMap(Object.fromEntries(listColors(t).map((c) => [c, c])));
+        fitAspect(svgAspect(t));
+      });
+    } else if (RASTER_EXTS.includes(fext)) {
+      const url = URL.createObjectURL(f);
+      setRasterUrl(url);
+      const img = new Image();
+      img.onload = () => fitAspect(img.naturalWidth / img.naturalHeight);
+      img.src = url;
+    }
+  }
+
+  // Live preview of the SVG with the customer's colours. Shown through <img>, which never runs scripts.
+  const svgPreviewUrl = useMemo(() => {
+    if (!svgText) return null;
+    return URL.createObjectURL(new Blob([applyColorMap(svgText, colorMap)], { type: "image/svg+xml" }));
+  }, [svgText, colorMap]);
+  useEffect(() => () => {
+    if (svgPreviewUrl) URL.revokeObjectURL(svgPreviewUrl);
+  }, [svgPreviewUrl]);
+
+  const price = quote(size.w, size.h, mode, puffRaster && vectorize);
+  const hasText = text.enabled && text.text.trim().length > 0;
+  const problem =
+    (!file && !hasText ? "Upload your artwork or add a name/text to continue." : null) ||
+    textProblem(mode, text) ||
+    (!price ? "Choose a smaller size." : null);
+
+  async function submit() {
+    if (problem) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const form = new FormData();
+      form.set("mode", mode);
+      form.set("output_format", format);
+      form.set("target_width_mm", size.w.toFixed(2));
+      form.set("target_height_mm", size.h.toFixed(2));
+      form.set("session_token", ensureSessionToken());
+      if (file) form.set("artwork", file);
+      const colors = changedColors(colorMap);
+      if (Object.keys(colors).length) form.set("color_overrides", JSON.stringify(colors));
+      if (puffRaster && vectorize) form.set("vectorize_upgrade", "true");
+      if (hasText) {
+        form.set("text", text.text.trim());
+        form.set("text_height_mm", text.heightMm.toFixed(2));
+        if (text.fontId === "custom" && text.customFont) {
+          form.set("font_source", "custom");
+          form.set("custom_font", text.customFont);
+        } else {
+          form.set("font_source", "builtin");
+          form.set("font_id", text.fontId);
+        }
+        if (text.outline) form.set("text_svg", text.outline.svg);
+      }
+      const { job_id } = await api.createJob(form);
+      router.push(`/preview/${job_id}`);
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-5">
+      <div className="space-y-5 lg:col-span-3">
+        <ModeToggle value={mode} onChange={setMode} />
+        <Dropzone
+          file={file}
+          error={fileError}
+          onFile={chooseFile}
+        />
+
+        {puffRaster && (
+          <div className="rounded-md border-2 border-warn-line bg-warn-bg p-4" role="note">
+            <p className="font-semibold">3D puff works best with clean vector artwork (SVG, PDF or EPS).</p>
+            <p className="mt-1 text-sm">
+              Your {ext.slice(1).toUpperCase()} file will be traced automatically, and the edges of raised shapes may come
+              out less crisp. You can go ahead as it is, or have us clean up the tracing first.
+            </p>
+            <label className="mt-3 flex items-start gap-2">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={vectorize} onChange={(e) => setVectorize(e.target.checked)} />
+              <span>
+                <span className="font-semibold">Add Vectorize Artwork Upgrade (+{money(PRICING.vectorize_upgrade_cents)})</span>
+                <span className="block text-sm">Cleaner outlines, fewer stray specks, fewer thread colors.</span>
+              </span>
+            </label>
+          </div>
+        )}
+
+        {(svgPreviewUrl || rasterUrl || (file && !svgText && !isRaster)) && (
+          <div className="card p-4">
+            <h3 className="mb-2 text-base font-bold">Your artwork</h3>
+            {svgPreviewUrl || rasterUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={svgPreviewUrl ?? rasterUrl ?? undefined} alt="Your uploaded artwork" className="mx-auto max-h-64 w-auto bg-[repeating-conic-gradient(#eee_0_25%,#fff_0_50%)] bg-[length:16px_16px]" />
+            ) : (
+              <p className="text-sm text-muted">We&apos;ll show {ext.slice(1).toUpperCase()} files on the stitch preview page.</p>
+            )}
+          </div>
+        )}
+
+        <ColorCustomizer colorMap={colorMap} onChange={setColorMap} />
+        <TextCustomizer
+          mode={mode}
+          value={text}
+          onChange={setText}
+          onOutline={(outline, error) => setText((t) => ({ ...t, outline, error }))}
+        />
+      </div>
+
+      <div className="space-y-5 lg:col-span-2">
+        <SizeInputs widthMm={size.w} heightMm={size.h} aspect={file ? aspect : null} onChange={(w, h) => setSize({ w, h })} />
+        <FormatSelect value={format} onChange={setFormat} />
+        <PriceSummary quote={price} />
+        <div>
+          <button type="button" className="btn-primary w-full text-lg" disabled={Boolean(problem) || submitting} onClick={submit}>
+            {submitting ? "Uploading…" : "See Stitch Preview"}
+          </button>
+          {problem && !submitting && <p className="mt-2 text-sm text-muted">{problem}</p>}
+          {submitError && <p role="alert" className="mt-2 text-sm font-semibold text-thread">{submitError}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

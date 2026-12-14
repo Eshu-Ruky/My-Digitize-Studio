@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/*
+ * A plain, print-like palette: warm paper background, ink-dark text, one
+ * navy for actions and one thread red for the few things that need attention.
+ * Body text is 18px for older eyes; contrast is WCAG AA or better throughout.
+ */
+@theme {
+  --color-paper: #faf8f4;
+  --color-ink: #1c1f26;
+  --color-muted: #4a505c;
+  --color-line: #d9d4ca;
+  --color-navy: #1f3a5f;
+  --color-navy-dark: #15294a;
+  --color-thread: #9b2226;
+  --color-ok: #2f6b3a;
+  --color-warn-bg: #fff6e0;
+  --color-warn-line: #d9a441;
+
+  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+html {
+  font-size: 18px;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  line-height: 1.2;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-navy);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-navy px-5 py-3 text-base font-semibold text-white hover:bg-navy-dark disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border-2 border-navy bg-white px-5 py-3 text-base font-semibold text-navy hover:bg-paper disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .field {
+    @apply block w-full rounded-md border-2 border-line bg-white px-3 py-2 text-base text-ink focus:border-navy focus:outline-none;
+  }
+  .label {
+    @apply mb-1 block text-sm font-semibold text-ink;
+  }
+  .card {
+    @apply rounded-lg border border-line bg-white;
+  }
+}
