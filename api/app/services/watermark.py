@@ -19,7 +19,7 @@ def _font(size: int) -> ImageFont.ImageFont:
 
 
 def watermark_png(png_bytes: bytes, text: str, *, background: str = "#ffffff",
-                  opacity: int = 70, angle_deg: float = 30.0) -> bytes:
+                  opacity: int = 46, angle_deg: float = 30.0) -> bytes:
     """Flatten the preview onto `background`, then tile `text` across it at an angle.
 
     The tiles cover the whole image (a rotated layer as large as the image's
@@ -37,16 +37,17 @@ def watermark_png(png_bytes: bytes, text: str, *, background: str = "#ffffff",
     diag = int(math.hypot(w, h)) + 2
     layer = Image.new("RGBA", (diag, diag), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    size = max(14, min(w, h) // 14)
+    size = max(14, min(w, h) // 18)
     font = _font(size)
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
     tw, th = right - left, bottom - top
-    step_x, step_y = tw + size * 2, th + size * 3
+    # sparse enough to see the stitching between marks, dense enough to cover it
+    step_x, step_y = tw + size * 3, th + size * 4
     for row, y in enumerate(range(0, diag, step_y)):
         offset = (step_x // 2) if row % 2 else 0
         for x in range(-step_x, diag, step_x):
-            draw.text((x + offset, y), text, font=font, fill=(60, 60, 60, opacity),
-                      stroke_width=max(1, size // 20), stroke_fill=(255, 255, 255, opacity))
+            draw.text((x + offset, y), text, font=font, fill=(255, 255, 255, opacity + 40),
+                      stroke_width=max(1, size // 24), stroke_fill=(40, 40, 40, opacity))
 
     layer = layer.rotate(angle_deg, resample=Image.BICUBIC)
     x0, y0 = (diag - w) // 2, (diag - h) // 2

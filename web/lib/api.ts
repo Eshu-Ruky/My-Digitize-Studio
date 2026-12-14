@@ -13,6 +13,7 @@ export type StitchMetadata = {
   trims?: number;
   estimated_time_seconds?: number;
   warnings?: string[];
+  puff_shaded?: boolean;
 };
 export type Job = {
   id: string;
