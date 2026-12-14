@@ -1,0 +1,52 @@
+# API
+
+FastAPI service that wraps `cli-anything-inkstitch`. See `../ARCHITECTURE.md`.
+
+## Run locally
+
+```bash
+cd api
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+cp ../.env.example .env      # fill in Supabase and Stripe keys
+uvicorn app.main:app --reload --port 8000
+```
+
+Digitizing needs the CLI, Ink/Stitch and Inkscape on the machine. The easy way
+is the Docker image, which installs all three:
+
+```bash
+docker build -f api/Dockerfile -t digitize-api .   # from the repository root
+docker run --env-file api/.env -p 8000:8000 digitize-api
+```
+
+Without Docker on Debian/Ubuntu:
+
+```bash
+sudo apt-get install -y inkscape ghostscript libwayland-server0
+mkdir -p ~/.config/inkscape/extensions
+curl -sSL https://github.com/inkstitch/inkstitch/releases/download/v3.3.0/inkstitch-3.3.0-linux-x86_64.tar.xz \
+  | tar -xJ -C ~/.config/inkscape/extensions
+pip install "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@main"
+cli-anything-inkstitch doctor
+```
+
+`libwayland-server0` matters: the Ink/Stitch release bundles `libgbm.so.1`,
+which links against it, and every engine call fails without it.
+
+## Stripe webhook in development
+
+```bash
+stripe listen --forward-to localhost:8000/api/webhooks/stripe
+```
+
+Put the printed `whsec_...` in `STRIPE_WEBHOOK_SECRET`.
+
+## Tests
+
+```bash
+pytest
+```
+
+The tests use `tests/fake_cli.py` in place of the real CLI and an in-memory
+store in place of Supabase, so they need neither.

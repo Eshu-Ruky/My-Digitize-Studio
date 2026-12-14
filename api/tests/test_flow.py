@@ -1,0 +1,186 @@
+"""Upload -> digitize (fake CLI) -> preview -> checkout -> webhook -> download."""
+import hashlib
+import hmac
+import json
+import time
+import types
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from tests.conftest import cli_calls
+
+TOKEN = "guest-0123456789abcdef"
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="#c8102e" d="M0 0h10v10z"/></svg>'
+
+
+@pytest.fixture
+def client(settings, store):
+    with TestClient(app) as c:
+        yield c
+
+
+def upload(client, **overrides):
+    data = {"mode": "standard", "output_format": "dst", "target_width_mm": "100",
+            "target_height_mm": "80", "session_token": TOKEN}
+    files = {"artwork": ("logo.svg", SVG, "image/svg+xml")}
+    data.update({k: v for k, v in overrides.items() if k != "files"})
+    files = overrides.get("files", files)
+    return client.post("/api/digitize", data=data, files=files)
+
+
+def H(token=TOKEN):
+    return {"X-Session-Token": token}
+
+
+def sign(payload: bytes, secret="whsec_test_secret"):
+    t = int(time.time())
+    sig = hmac.new(secret.encode(), f"{t}.".encode() + payload, hashlib.sha256).hexdigest()
+    return f"t={t},v1={sig}"
+
+
+def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
+    r = upload(client, color_overrides=json.dumps({"#c8102e": "#000080"}))
+    assert r.status_code == 202, r.text
+    job_id = r.json()["job_id"]
+
+    job = client.get(f"/api/jobs/{job_id}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    assert job["watermarked_preview_url"].startswith("memory://previews/")
+    assert "stitch_file_path" not in job and "session_token" not in job
+    assert job["stitch_metadata"]["stitch_count"] == 4321
+    assert job["stitch_metadata"]["color_stops"][0]["color"] == "#c8102e"
+    assert job["price_total_cents"] == 1500
+
+    calls = cli_calls(tmp_path)
+    names = [" ".join(c[:2]) for c in calls]
+    assert names.index("document open") < names.index("document prep") < names.index("tools shapes-to-satin")
+    assert ["tools", "auto-run"] == calls[names.index("tools auto-run")][:2]
+    assert "tools puff" not in names
+    prep = calls[names.index("document prep")]
+    assert prep[-2:] == ["--illustrator-rings", "satin"]
+
+    # someone else can't see it, and it's not downloadable before payment
+    assert client.get(f"/api/jobs/{job_id}", headers=H("guest-ffffffffffffffff")).status_code == 404
+    assert client.get(f"/api/jobs/{job_id}/download", headers=H()).status_code == 402
+
+    created = {}
+
+    def fake_create(**kw):
+        created.update(kw)
+        return types.SimpleNamespace(id="cs_test_1", url="https://checkout.stripe.test/cs_test_1")
+
+    monkeypatch.setattr("stripe.checkout.Session.create", fake_create)
+    r = client.post("/api/checkout", json={"job_id": job_id}, headers=H())
+    assert r.status_code == 200, r.text
+    order_id = r.json()["order_id"]
+    assert created["metadata"] == {"job_id": job_id, "order_id": order_id, "session_token": TOKEN}
+    assert sum(i["price_data"]["unit_amount"] for i in created["line_items"]) == 1500
+
+    event = {"type": "checkout.session.completed", "data": {"object": {
+        "id": "cs_test_1", "payment_status": "paid", "amount_total": 1500,
+        "customer_details": {"email": "buyer@example.com"}, "metadata": created["metadata"]}}}
+    body = json.dumps(event).encode()
+    assert client.post("/api/webhooks/stripe", content=body,
+                       headers={"stripe-signature": "t=1,v1=bad"}).status_code == 400
+    r = client.post("/api/webhooks/stripe", content=body, headers={"stripe-signature": sign(body)})
+    assert r.status_code == 200, r.text
+    # replay is harmless
+    assert client.post("/api/webhooks/stripe", content=body,
+                       headers={"stripe-signature": sign(body)}).status_code == 200
+
+    order = client.get(f"/api/orders/{order_id}?session_id=cs_test_1").json()
+    assert order["status"] == "paid" and order["download_token"]
+
+    r = client.get(f"/api/jobs/{job_id}/download", headers=H())
+    assert r.status_code == 200 and "stitch-files" in r.json()["url"]
+    # another device with only the order's download token
+    r = client.get(f"/api/jobs/{job_id}/download?bundle=true&order_token={order['download_token']}")
+    assert r.status_code == 200 and r.json()["filename"] == "design-all-formats.zip"
+    assert client.get(f"/api/jobs/{job_id}/download?order_token=wrong").status_code == 404
+
+
+def test_puff_with_text_puffs_art_and_text_after_sequencing(client, tmp_path):
+    r = upload(client, mode="3d_puff", text="ACE", font_id="archivo-black", text_height_mm="12")
+    assert r.status_code == 202, r.text
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    assert job["price_puff_cents"] == 1000
+
+    calls = cli_calls(tmp_path)
+    names = [" ".join(c[:2]) for c in calls]
+    puff = [c for c in calls if c[:2] == ["tools", "puff"]]
+    assert "--dry-run" in puff[0] and "--dry-run" not in puff[1]
+    assert puff[1][puff[1].index("--ids") + 1] == "s1,t1,t2"
+    assert names.index("tools sequence") < names.index("tools puff")
+    assert names.index("tools text-to-satin") < names.index("tools sequence")
+
+
+def test_puff_refuses_non_puff_fonts_and_wrong_heights(client):
+    r = upload(client, mode="3d_puff", text="Amy", font_id="lobster", text_height_mm="20")
+    assert r.status_code == 422 and "puff" in r.text
+    r = upload(client, mode="3d_puff", text="AMY", font_id="archivo-black", text_height_mm="5")
+    assert r.status_code == 422 and "mm tall" in r.text
+    r = upload(client, mode="3d_puff", text="AMY", font_source="custom",
+               files={"custom_font": ("my.ttf", b"x", "font/ttf")})
+    assert r.status_code == 422 and "flat satin" in r.text
+
+
+def test_raster_in_puff_traces_and_warns_without_upgrade(client, tmp_path):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 100), "red").save(buf, format="PNG")
+    r = upload(client, mode="3d_puff", files={"artwork": ("logo.png", buf.getvalue(), "image/png")})
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    assert any("vector" in w for w in job["stitch_metadata"]["warnings"])
+    imp = [c for c in cli_calls(tmp_path) if c[:2] == ["document", "import-image"]][0]
+    assert imp[imp.index("--width-mm") + 1] == "100"   # wide image: width limits the fit
+    assert "--min-area-mm2" not in imp
+
+
+def test_vectorize_upgrade_is_charged_only_for_raster(client, tmp_path):
+    r = upload(client, vectorize_upgrade="true")
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["vectorize_upgrade"] is False and job["price_vectorize_cents"] == 0
+
+
+def test_engine_failure_is_reported_plainly(client, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_FAIL", "export file")
+    r = upload(client)
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "failed"
+    assert "couldn't turn this artwork into stitches" in job["error_message"]
+    assert "engine exploded" not in job["error_message"]
+
+
+def test_text_only_job(client, tmp_path):
+    r = upload(client, files={}, text="Amelia", font_id="lobster", text_height_mm="15")
+    assert r.status_code == 202, r.text
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    names = [" ".join(c[:2]) for c in cli_calls(tmp_path)]
+    assert "tools shapes-to-satin" not in names
+    t2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "text-to-satin"]][0]
+    assert "--merge-joins" in t2s
+
+
+def test_signed_in_user_owns_job(client, store):
+    store.tokens["jwt-abc"] = "user-1"
+    r = client.post("/api/digitize", headers={"Authorization": "Bearer jwt-abc"},
+                    data={"mode": "standard", "output_format": "pes", "target_width_mm": "50",
+                          "target_height_mm": "50"},
+                    files={"artwork": ("a.svg", SVG, "image/svg+xml")})
+    assert r.status_code == 202, r.text
+    job_id = r.json()["job_id"]
+    assert client.get(f"/api/jobs/{job_id}", headers={"Authorization": "Bearer jwt-abc"}).status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").status_code == 404
+
+
+def test_guest_needs_token(client):
+    r = client.post("/api/digitize", data={"mode": "standard", "output_format": "dst",
+                                           "target_width_mm": "50", "target_height_mm": "50"},
+                    files={"artwork": ("a.svg", SVG, "image/svg+xml")})
+    assert r.status_code == 422

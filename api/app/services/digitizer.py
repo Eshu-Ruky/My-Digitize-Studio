@@ -1,0 +1,579 @@
+"""The only module that talks to cli-anything-inkstitch.
+
+Routers call `run_digitize_job(job_id)`; everything below is private to this
+boundary (see ARCHITECTURE.md, "The CLI adapter boundary"). Each CLI call goes
+through `CliRunner.run`, so a step can later be swapped for another binary or
+service that reads and writes the same files in the job workspace.
+
+CLI facts used here come from the CLI repository:
+* skills/cli-anything-inkstitch/SKILL.md (workflow, "Rules for agents": `--json`
+  goes before the command, exit codes 1/2/3/4, absolute paths);
+* skills/3d-puff/SKILL.md (sequence before puff, never after; 3-7 mm columns);
+* skills/cli-anything-inkstitch/references/commands.md (flags and payloads).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from ..catalog import FontCatalog, font_catalog, pricing_table
+from ..config import Settings, get_settings
+from ..pricing import quote
+from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
+from . import svg_colors
+from .watermark import watermark_png
+
+log = logging.getLogger(__name__)
+
+PX_PER_MM = 96 / 25.4
+VECTOR_EXTS = {".svg", ".pdf", ".eps"}
+RASTER_EXTS = {".png", ".jpg", ".jpeg"}
+FONT_EXTS = {".ttf", ".otf"}
+BUNDLE_FORMATS = ("dst", "pes", "exp", "jef")
+# Common hoop sizes in mm (Brother/Janome/Tajima/Barudan/Melco ranges).
+HOOPS_MM = [(100, 100), (130, 180), (160, 260), (200, 200), (200, 300), (300, 300), (360, 360)]
+TEXT_GAP_MM = 3.0
+
+_job_slots: threading.BoundedSemaphore | None = None
+
+
+# ---------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------
+class DigitizeError(Exception):
+    """A failure with a message fit for the customer, plus detail for staff."""
+
+    def __init__(self, customer_message: str, detail: str = ""):
+        super().__init__(detail or customer_message)
+        self.customer_message = customer_message
+        self.detail = detail
+
+
+class CliError(DigitizeError):
+    # cli-anything-inkstitch exit codes (SKILL.md, "Rules for agents" 1)
+    MEANINGS = {1: "usage or input error", 2: "project or SVG error",
+                3: "Ink/Stitch engine error", 4: "validation failure"}
+
+    def __init__(self, step: str, code: int, message: str):
+        meaning = self.MEANINGS.get(code, f"exit {code}")
+        super().__init__(
+            "We couldn't turn this artwork into stitches automatically. "
+            "Try a cleaner file or a larger size, or contact us and we'll digitize it by hand.",
+            f"{step}: {meaning}: {message}")
+        self.step, self.code = step, code
+
+
+# ---------------------------------------------------------------------------
+# Workspace and CLI runner
+# ---------------------------------------------------------------------------
+@dataclass
+class Workspace:
+    root: Path
+
+    @classmethod
+    def for_job(cls, jobs_root: Path, job_id: str) -> "Workspace":
+        ws = cls((jobs_root / job_id).resolve())
+        (ws.root / "input").mkdir(parents=True, exist_ok=True)
+        (ws.root / "work").mkdir(exist_ok=True)
+        (ws.root / "out").mkdir(exist_ok=True)
+        return ws
+
+    @property
+    def input(self) -> Path:
+        return self.root / "input"
+
+    @property
+    def work(self) -> Path:
+        return self.root / "work"
+
+    @property
+    def out(self) -> Path:
+        return self.root / "out"
+
+    @property
+    def project(self) -> Path:
+        return self.work / "design.inkstitch-cli.json"
+
+    def find_input(self, stem: str) -> Path | None:
+        matches = sorted(self.input.glob(f"{stem}.*"))
+        return matches[0] if matches else None
+
+    def remove(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+@dataclass
+class CliRunner:
+    cli_bin: str
+    cwd: Path
+    timeout: int = 300
+    log: list[dict] = field(default_factory=list)
+
+    def run(self, step: str, args: list[str], *, check: bool = True) -> dict:
+        """Run `cli-anything-inkstitch --json <args>` and return its JSON payload."""
+        cmd = [self.cli_bin, "--json", *args]
+        started = time.monotonic()
+        try:
+            proc = subprocess.run(cmd, cwd=self.cwd, capture_output=True, text=True,
+                                  timeout=self.timeout, check=False)
+        except subprocess.TimeoutExpired as exc:
+            self._record(step, args, None, started, "timeout")
+            raise CliError(step, -1, f"timed out after {self.timeout}s") from exc
+        except FileNotFoundError as exc:
+            self._record(step, args, None, started, "cli not installed")
+            raise CliError(step, -1, f"{self.cli_bin} not found on PATH") from exc
+
+        payload = _parse_json(proc.stdout)
+        error = payload.get("error") if isinstance(payload, dict) else None
+        self._record(step, args, proc.returncode, started,
+                     (error or {}).get("message") if error else None)
+        if check and (proc.returncode != 0 or error):
+            message = (error or {}).get("message") or proc.stderr.strip()[-2000:] or "no output"
+            raise CliError(step, proc.returncode, message)
+        return payload if isinstance(payload, dict) else {"result": payload}
+
+    def _record(self, step: str, args: list[str], code: int | None, started: float,
+                note: str | None) -> None:
+        self.log.append({"step": step, "args": args, "exit": code,
+                         "seconds": round(time.monotonic() - started, 2),
+                         **({"note": note[:500]} if note else {})})
+
+
+def _parse_json(stdout: str) -> Any:
+    text = stdout.strip()
+    if not text:
+        return {}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Some commands print progress lines first; the payload is the last JSON document.
+        start = text.rfind("\n{")
+        if start != -1:
+            try:
+                return json.loads(text[start + 1:])
+            except json.JSONDecodeError:
+                pass
+        return {"raw": text[-2000:]}
+
+
+# ---------------------------------------------------------------------------
+# Inputs
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class TextSpec:
+    text: str
+    font_path: Path
+    height_mm: float
+    letter_spacing_pct: float | None
+    merge_joins: bool
+    puff: bool  # False for uploaded fonts: they sew as flat satin
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    job_id: str
+    mode: str  # "standard" | "3d_puff"
+    output_format: str
+    width_mm: float
+    height_mm: float
+    artwork: Path | None
+    artwork_kind: str | None  # "vector" | "raster"
+    color_overrides: dict[str, str]
+    text: TextSpec | None
+    vectorize_upgrade: bool
+
+    @property
+    def puff(self) -> bool:
+        return self.mode == "3d_puff"
+
+
+def build_spec(job: dict, ws: Workspace, catalog: FontCatalog, fonts_dir: Path) -> JobSpec:
+    artwork = ws.find_input("artwork")
+    kind = None
+    if artwork is not None:
+        ext = artwork.suffix.lower()
+        kind = "vector" if ext in VECTOR_EXTS else "raster" if ext in RASTER_EXTS else None
+        if kind is None:
+            raise DigitizeError("That file type isn't supported. Please upload SVG, PDF, EPS, PNG or JPG.")
+
+    text = None
+    tp = job.get("text_params") or None
+    if tp and (tp.get("text") or "").strip():
+        if tp.get("font_source") == "custom":
+            font_path = ws.find_input("custom_font")
+            if font_path is None:
+                raise DigitizeError("The uploaded font file is missing. Please upload it again.")
+            merge, puff = False, False
+        else:
+            font = catalog.fonts.get(tp.get("font_id") or "")
+            if font is None:
+                raise DigitizeError("Please choose a font from the list.")
+            font_path, merge, puff = font.path(fonts_dir), font.merge_joins, font.puff_compatible
+        text = TextSpec(text=tp["text"].strip(), font_path=font_path.resolve(),
+                        height_mm=float(tp.get("height_mm") or 10),
+                        letter_spacing_pct=tp.get("letter_spacing_pct"),
+                        merge_joins=merge, puff=puff and job["mode"] == "3d_puff")
+
+    if artwork is None and text is None:
+        raise DigitizeError("Please upload artwork or type some text to stitch.")
+
+    return JobSpec(
+        job_id=job["id"], mode=job["mode"], output_format=job["output_format"],
+        width_mm=float(job["target_width_mm"]), height_mm=float(job["target_height_mm"]),
+        artwork=artwork.resolve() if artwork else None, artwork_kind=kind,
+        color_overrides=job.get("color_overrides") or {}, text=text,
+        vectorize_upgrade=bool(job.get("vectorize_upgrade")),
+    )
+
+
+def choose_hoop(width_mm: float, height_mm: float) -> tuple[int, int]:
+    """Smallest common hoop the design fits, either way round."""
+    for hw, hh in sorted(HOOPS_MM, key=lambda s: s[0] * s[1]):
+        if (width_mm <= hw and height_mm <= hh) or (width_mm <= hh and height_mm <= hw):
+            return hw, hh
+    return HOOPS_MM[-1]
+
+
+def blank_canvas_svg(width_mm: float, height_mm: float) -> str:
+    """A px-unit document (viewBox = width/height at 96 px/in), as the CLI prefers."""
+    w, h = width_mm * PX_PER_MM, height_mm * PX_PER_MM
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.3f}" height="{h:.3f}" '
+            f'viewBox="0 0 {w:.3f} {h:.3f}"></svg>\n')
+
+
+# ---------------------------------------------------------------------------
+# The pipeline
+# ---------------------------------------------------------------------------
+@dataclass
+class DigitizeResult:
+    preview_png: Path
+    stitch_file: Path
+    bundle_zip: Path | None
+    metadata: dict
+    warnings: list[str]
+
+
+class Digitizer:
+    def __init__(self, spec: JobSpec, ws: Workspace, runner: CliRunner, inkscape_bin: str = "inkscape"):
+        self.spec, self.ws, self.cli, self.inkscape_bin = spec, ws, runner, inkscape_bin
+        self.P = str(ws.project)
+        self.warnings: list[str] = []
+
+    # -- helpers -------------------------------------------------------------
+    def _elements(self) -> list[dict]:
+        payload = self.cli.run("element list", ["element", "list", "--project", self.P, "--refresh"])
+        return payload.get("elements", [])
+
+    def _ids(self, stitch_type: str, elements: list[dict] | None = None) -> list[str]:
+        return [e["id"] for e in (elements if elements is not None else self._elements())
+                if e.get("stitch_type") == stitch_type and e.get("id")]
+
+    # -- steps ---------------------------------------------------------------
+    def prepare_document(self) -> tuple[float, float]:
+        """Open (or trace) the artwork into the project. Returns the art box in mm."""
+        s = self.spec
+        art_box_h = s.height_mm
+        if s.text and s.artwork:
+            text_block = s.text.height_mm * 1.4 + TEXT_GAP_MM
+            art_box_h = max(s.height_mm - text_block, s.height_mm * 0.4)
+
+        if s.artwork is None:
+            svg = self.ws.work / "design.svg"
+            svg.write_text(blank_canvas_svg(s.width_mm, s.height_mm))
+            self.cli.run("document open", ["document", "open", "--project", self.P, "--svg", str(svg)])
+            return 0.0, 0.0
+
+        if s.artwork_kind == "raster":
+            return self._trace_raster(s.width_mm, art_box_h)
+
+        svg = self.ws.work / "design.svg"
+        src = s.artwork
+        if src.suffix.lower() in (".pdf", ".eps"):
+            src = self._convert_to_svg(src)
+        data = src.read_bytes()
+        try:
+            data = svg_colors.apply_color_overrides(data, s.color_overrides)
+        except Exception as exc:  # malformed SVG
+            raise DigitizeError("We couldn't read this SVG file. Please export it again and re-upload.",
+                                str(exc)) from exc
+        svg.write_bytes(data)
+
+        self.cli.run("document open", ["document", "open", "--project", self.P, "--svg", str(svg)])
+        # Illustrator exports: ids, CSS-class fills, stroke-outline rings as satins (SKILL rule 9)
+        self.cli.run("document prep", ["document", "prep", "--project", self.P,
+                                       "--illustrator-rings", "satin"])
+        resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
+                                                   "--fit", f"{s.width_mm:g}x{art_box_h:g}"])
+        return _size_after(resized, (s.width_mm, art_box_h))
+
+    def _convert_to_svg(self, src: Path) -> Path:
+        out = self.ws.work / "converted.svg"
+        cmd = [self.inkscape_bin, str(src), "--export-type=svg", "--export-plain-svg",
+               f"--export-filename={out}"]
+        started = time.monotonic()
+        proc = subprocess.run(cmd, cwd=self.ws.work, capture_output=True, text=True,
+                              timeout=self.cli.timeout, check=False)
+        self.cli.log.append({"step": "inkscape convert", "args": cmd[1:], "exit": proc.returncode,
+                             "seconds": round(time.monotonic() - started, 2)})
+        if proc.returncode != 0 or not out.exists():
+            raise DigitizeError("We couldn't read this PDF/EPS file. Please try an SVG export instead.",
+                                proc.stderr[-2000:])
+        return out
+
+    def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
+        s = self.spec
+        with Image.open(s.artwork) as im:
+            px_w, px_h = im.size
+        # import-image takes one of width/height; pick the side that limits the fit
+        if px_w / px_h >= box_w / box_h:
+            size_args, size = ["--width-mm", f"{box_w:g}"], (box_w, box_w * px_h / px_w)
+        else:
+            size_args, size = ["--height-mm", f"{box_h:g}"], (box_h * px_w / px_h, box_h)
+
+        args = ["document", "import-image", "--project", self.P, "--image", str(s.artwork),
+                *size_args, "--svg-out", str(self.ws.work / "design.svg"), "--background", "auto"]
+        if s.vectorize_upgrade:
+            # Paid upgrade: cleaner trace (fewer colours, specks and slivers merged,
+            # smoother outlines). Hook for a better tracer or a human queue later.
+            args += ["--colors", "5", "--min-area-mm2", "2", "--min-width-mm", "1",
+                     "--simplify-mm", "0.1"]
+        elif s.puff:
+            self.warnings.append(
+                "3D puff works best with clean vector artwork. This JPG/PNG was traced automatically; "
+                "edges may be less crisp than with a vector file or the Vectorize Artwork Upgrade.")
+        self.cli.run("document import-image", args)
+        return size
+
+    def set_context(self) -> None:
+        s = self.spec
+        hw, hh = choose_hoop(s.width_mm, s.height_mm)
+        self.cli.run("document set-hoop", ["document", "set-hoop", "--project", self.P,
+                                           "--width-mm", str(hw), "--height-mm", str(hh)])
+        intent = ("3D puff over 3 mm foam, ordered online" if s.puff
+                  else "flat embroidery, ordered online")
+        self.cli.run("document set-context", [
+            "document", "set-context", "--project", self.P, "--material", "woven garment (unspecified)",
+            "--stretch", "low", "--thread", "40wt polyester", "--intent", intent])
+
+    def assign_stitches(self) -> None:
+        s = self.spec
+        if s.artwork is None:
+            return
+        # Filled shapes become satin columns where they can; wide shapes stay fills
+        # (width_advice). Runs on every visible filled shape by default.
+        self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
+                                               "--fabric", "standard"])
+        runs = self._ids("running_stitch")
+        if len(runs) > 1:
+            self.cli.run("tools auto-run", ["tools", "auto-run", "--project", self.P,
+                                            "--ids", ",".join(runs)])
+
+    def add_text(self, art_size: tuple[float, float]) -> list[str]:
+        """Set the text as satin columns. Returns ids of the columns that may puff."""
+        s, t = self.spec, self.spec.text
+        if t is None:
+            return []
+        before = {e["id"] for e in self._elements()}
+        if s.artwork is None:
+            cx, cy = s.width_mm / 2, s.height_mm / 2
+            height = min(t.height_mm, s.height_mm)
+        else:
+            art_w, art_h = art_size
+            cx = (art_w or s.width_mm) / 2
+            height = t.height_mm
+            cy = art_h + TEXT_GAP_MM + height * 0.7
+        args = ["tools", "text-to-satin", "--project", self.P, "--font", str(t.font_path),
+                "--text", t.text, "--height-mm", f"{height:g}",
+                "--cx-mm", f"{cx:g}", "--cy-mm", f"{cy:g}"]
+        if t.letter_spacing_pct is not None:
+            args += ["--letter-spacing-pct", f"{float(t.letter_spacing_pct):g}"]
+        if t.merge_joins:
+            args.append("--merge-joins")
+        self.cli.run("tools text-to-satin", args)
+        if not t.puff:
+            return []
+        elements = self._elements()
+        return [i for i in self._ids("satin_column", elements) if i not in before]
+
+    def order_and_trim(self) -> None:
+        # Sequence before puff, never after (3d-puff skill).
+        self.cli.run("tools sequence", ["tools", "sequence", "--project", self.P, "--branch"])
+        self.cli.run("tools optimize-trims", ["tools", "optimize-trims", "--project", self.P])
+
+    def apply_puff(self, text_ids: list[str], art_satins: list[str]) -> None:
+        candidates = art_satins + [i for i in text_ids if i not in art_satins]
+        if not candidates:
+            raise DigitizeError("Nothing in this design is shaped for 3D puff. Puff needs bold shapes "
+                                "or letters 3-7 mm wide. Try Standard Flat, a larger size or a bolder font.")
+        ids = ",".join(candidates)
+        plan = self.cli.run("tools puff (dry run)", ["tools", "puff", "--project", self.P,
+                                                     "--ids", ids, "--dry-run"])
+        columns = [c.get("id") for c in plan.get("columns", []) if c.get("id")]
+        if not columns:
+            raise DigitizeError("The shapes in this design are too thin or too wide for 3D puff at this "
+                                "size (puff needs columns 3-7 mm wide). Try a different size or Standard Flat.",
+                                json.dumps(plan.get("skipped", []))[:2000])
+        skipped = plan.get("skipped", [])
+        if skipped:
+            self.warnings.append(f"{len(skipped)} part(s) are too thin or too wide to puff and will sew flat.")
+        self.cli.run("tools puff", ["tools", "puff", "--project", self.P, "--ids", ",".join(columns)])
+
+    def check(self) -> list[dict]:
+        self.cli.run("validate fix", ["validate", "fix", "--project", self.P], check=False)
+        lint = self.cli.run("validate lint", ["validate", "lint", "--project", self.P], check=False)
+        return [f for f in (lint.get("warnings") or []) + (lint.get("errors") or []) if isinstance(f, dict)]
+
+    def preview(self) -> tuple[Path, dict]:
+        svg_out = self.ws.out / "preview.svg"
+        gen = self.cli.run("preview generate", ["preview", "generate", "--project", self.P,
+                                                "--out", str(svg_out), "--raster", "--dpi", "200"])
+        png = Path(gen.get("raster") or svg_out.with_suffix(".png"))
+        if not png.exists():
+            raise DigitizeError("We couldn't draw the stitch preview.", "preview PNG missing")
+        stats = self.cli.run("preview stats", ["preview", "stats", "--project", self.P])
+        return png, stats
+
+    def export(self) -> tuple[Path, Path | None, dict]:
+        fmt = self.spec.output_format
+        primary = self.ws.out / f"design.{fmt}"
+        exported = self.cli.run("export file", ["export", "file", "--project", self.P,
+                                                "--format", fmt, "--out", str(primary)])
+        bundle = self.ws.out / "design-all-formats.zip"
+        try:
+            self.cli.run("export zip", ["export", "zip", "--project", self.P,
+                                        "--formats", ",".join(BUNDLE_FORMATS),
+                                        "--threadlist", "--out", str(bundle)])
+        except CliError as exc:
+            log.warning("bundle export failed for %s: %s", self.spec.job_id, exc.detail)
+            bundle = None
+        decoded = self.cli.run("validate decode", ["validate", "decode", str(primary)], check=False)
+        return primary, bundle if bundle and bundle.exists() else None, {
+            "export": exported, "decoded": decoded}
+
+    # -- orchestration -------------------------------------------------------
+    def run(self) -> DigitizeResult:
+        art_size = self.prepare_document()
+        self.set_context()
+        self.assign_stitches()
+        art_satins = self._ids("satin_column") if self.spec.puff and self.spec.artwork else []
+        text_ids = self.add_text(art_size)
+        self.order_and_trim()
+        if self.spec.puff:
+            self.apply_puff(text_ids, art_satins)
+        findings = self.check()
+        png, stats = self.preview()
+        primary, bundle, exported = self.export()
+        return DigitizeResult(preview_png=png, stitch_file=primary, bundle_zip=bundle,
+                              metadata=build_metadata(self.spec, stats, exported, findings),
+                              warnings=self.warnings)
+
+
+def _size_after(payload: dict, fallback: tuple[float, float]) -> tuple[float, float]:
+    after = (payload.get("size_mm") or {}).get("after")
+    if isinstance(after, dict):
+        w = after.get("width") or after.get("width_mm")
+        h = after.get("height") or after.get("height_mm")
+        if w and h:
+            return float(w), float(h)
+    if isinstance(after, (list, tuple)) and len(after) == 2:
+        return float(after[0]), float(after[1])
+    return fallback
+
+
+def build_metadata(spec: JobSpec, stats: dict, exported: dict, findings: list[dict]) -> dict:
+    decoded = exported.get("decoded") or {}
+    bbox = decoded.get("bounding_box") or {}
+    stops = [{"index": c.get("index"), "color": c.get("rgb"), "stitches": c.get("stitches")}
+             for c in stats.get("color_stops", []) if isinstance(c, dict)]
+    return {
+        "stitch_count": decoded.get("stitches") or stats.get("stitch_count"),
+        "width_mm": bbox.get("width_mm") or spec.width_mm,
+        "height_mm": bbox.get("height_mm") or spec.height_mm,
+        "color_stops": stops,
+        "color_changes": decoded.get("color_changes"),
+        "stops": decoded.get("stops"),
+        "trims": decoded.get("trims"),
+        "estimated_time_seconds": stats.get("estimated_time_seconds"),
+        "format": spec.output_format,
+        "mode": spec.mode,
+        "lint_findings": [{"severity": f.get("severity"), "check": f.get("check"),
+                           "message": f.get("message")} for f in findings][:50],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Entry point for routers (BackgroundTasks)
+# ---------------------------------------------------------------------------
+def _slots(settings: Settings) -> threading.BoundedSemaphore:
+    global _job_slots
+    if _job_slots is None:
+        _job_slots = threading.BoundedSemaphore(max(1, settings.max_concurrent_jobs))
+    return _job_slots
+
+
+def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Settings | None = None,
+                     catalog: FontCatalog | None = None) -> None:
+    """Digitize one job end to end. Never raises: failures are written to the row."""
+    store = store or get_store()
+    settings = settings or get_settings()
+    catalog = catalog or font_catalog()
+    ws = Workspace.for_job(settings.jobs_root, job_id)
+    runner = CliRunner(settings.cli_bin, ws.work, settings.cli_timeout_seconds)
+
+    with _slots(settings):
+        try:
+            job = store.get_job(job_id)
+            if job is None:
+                return
+            store.update_job(job_id, {"status": "processing", "error_message": None})
+            spec = build_spec(job, ws, catalog, settings.fonts_dir)
+            result = Digitizer(spec, ws, runner, settings.inkscape_bin).run()
+
+            preview = watermark_png(result.preview_png.read_bytes(), f"PREVIEW · {settings.brand_name}")
+            preview_key = f"{job_id}/preview.png"
+            store.upload(PREVIEWS_BUCKET, preview_key, preview, "image/png")
+
+            stitch_key = f"{job_id}/design.{spec.output_format}"
+            store.upload(STITCH_BUCKET, stitch_key, result.stitch_file.read_bytes(),
+                         "application/octet-stream")
+            bundle_key = None
+            if result.bundle_zip:
+                bundle_key = f"{job_id}/design-all-formats.zip"
+                store.upload(STITCH_BUCKET, bundle_key, result.bundle_zip.read_bytes(), "application/zip")
+
+            q = quote(pricing_table(), width_mm=spec.width_mm, height_mm=spec.height_mm,
+                      mode=spec.mode, vectorize_upgrade=spec.vectorize_upgrade)
+            store.update_job(job_id, {
+                "status": "preview_ready",
+                "stitch_metadata": {**result.metadata, "warnings": result.warnings},
+                "preview_path": preview_key,
+                "stitch_file_path": stitch_key,
+                "stitch_bundle_path": bundle_key,
+                "price_base_cents": q.base_cents,
+                "price_puff_cents": q.puff_cents,
+                "price_vectorize_cents": q.vectorize_cents,
+                "price_total_cents": q.total_cents,
+                "currency": q.currency,
+                "pipeline_log": runner.log,
+            })
+        except DigitizeError as exc:
+            log.warning("job %s failed: %s", job_id, exc.detail or exc.customer_message)
+            store.update_job(job_id, {"status": "failed", "error_message": exc.customer_message,
+                                      "pipeline_log": runner.log + [{"error": exc.detail[:2000]}]})
+        except Exception as exc:  # unexpected: keep the customer message generic
+            log.exception("job %s crashed", job_id)
+            store.update_job(job_id, {"status": "failed",
+                                      "error_message": "Something went wrong on our side. Please try again.",
+                                      "pipeline_log": runner.log + [{"error": repr(exc)[:2000]}]})
+        finally:
+            if not settings.keep_workspaces:
+                ws.remove()

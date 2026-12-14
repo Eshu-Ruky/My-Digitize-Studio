@@ -1,0 +1,17 @@
+{
+  "$comment": "Built-in lettering fonts. One file for the web app and the API. stem_ratio is the vertical stem width of a capital H divided by its cap height, measured by rendering each font (see fonts/README.md). 3D puff needs satin columns 3-7 mm wide (cli-anything-inkstitch skills/3d-puff/SKILL.md), so a puff font is usable at cap heights from 3/stem_ratio to 7/stem_ratio mm. puff_compatible is false for scripts, high-contrast serifs and thin strokes, whose hairlines would crush the foam at any size.",
+  "puff_column_min_mm": 3,
+  "puff_column_max_mm": 7,
+  "fonts": [
+    { "id": "archivo-black", "family": "Archivo Black", "file": "ArchivoBlack-Regular.ttf", "style": "Bold block", "stem_ratio": 0.319, "puff_compatible": true, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "alfa-slab-one", "family": "Alfa Slab One", "file": "AlfaSlabOne-Regular.ttf", "style": "Bold slab serif", "stem_ratio": 0.359, "puff_compatible": true, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "bungee", "family": "Bungee", "file": "Bungee-Regular.ttf", "style": "Bold block", "stem_ratio": 0.312, "puff_compatible": true, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "anton", "family": "Anton", "file": "Anton-Regular.ttf", "style": "Condensed block", "stem_ratio": 0.201, "puff_compatible": true, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "oswald", "family": "Oswald", "file": "Oswald-Variable.ttf", "style": "Condensed sans", "stem_ratio": 0.138, "puff_compatible": false, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "graduate", "family": "Graduate", "file": "Graduate-Regular.ttf", "style": "Collegiate", "stem_ratio": 0.123, "puff_compatible": false, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "playfair-display", "family": "Playfair Display", "file": "PlayfairDisplay-Variable.ttf", "style": "Classic serif", "stem_ratio": 0.225, "puff_compatible": false, "merge_joins": false, "license": "OFL-1.1" },
+    { "id": "lobster", "family": "Lobster", "file": "Lobster-Regular.ttf", "style": "Script", "stem_ratio": 0.123, "puff_compatible": false, "merge_joins": true, "license": "OFL-1.1" },
+    { "id": "pacifico", "family": "Pacifico", "file": "Pacifico-Regular.ttf", "style": "Script", "stem_ratio": 0.107, "puff_compatible": false, "merge_joins": true, "license": "OFL-1.1" },
+    { "id": "dancing-script", "family": "Dancing Script", "file": "DancingScript-Variable.ttf", "style": "Script", "stem_ratio": 0.087, "puff_compatible": false, "merge_joins": true, "license": "OFL-1.1" }
+  ]
+}
