@@ -293,6 +293,7 @@ class Digitizer:
         self.lettering: list[dict] = []
         self.puff_ids: set[str] = set()
         self.puff_shaded = False
+        self.flat_parts = 0
 
     # -- helpers -------------------------------------------------------------
     def _elements(self) -> list[dict]:
@@ -479,13 +480,21 @@ class Digitizer:
             raise DigitizeError("The shapes in this design are too thin or too wide for 3D puff at this "
                                 "size (puff needs columns 3-7 mm wide). Try a different size or Standard Flat.",
                                 json.dumps(plan.get("skipped", []))[:2000])
-        skipped = plan.get("skipped", [])
-        if skipped:
-            self.warnings.append(f"{len(skipped)} part(s) are too thin or too wide to puff and will sew flat.")
         self.cli.run("tools puff", ["tools", "puff", "--project", self.P, "--ids", ",".join(columns)])
+        elements = self._elements()
         # columns plus the end caps and joins `tools puff` adds (`<id>_puff_cap_start|end`)
-        self.puff_ids = {e["id"] for e in self._elements()
+        self.puff_ids = {e["id"] for e in elements
                          if e.get("id") in columns or "_puff_cap" in str(e.get("id"))}
+        # Everything else sews flat: shapes too wide for a satin column (they
+        # stay fills), columns `tools puff` refused, and outlines. Buyers should
+        # know before they pay, not when part of a word comes out flat.
+        self.flat_parts = sum(1 for e in elements
+                              if e.get("stitch_type") and e.get("id") not in self.puff_ids)
+        if self.flat_parts:
+            self.warnings.append(
+                f"Part of this design will sew flat, without foam: {self.flat_parts} shape(s) are too wide "
+                "or too thin to puff at this size. In the preview, raised parts have a shadow and flat "
+                "parts don't. To raise more of it, try a different size or a bolder design.")
 
     def check(self) -> list[dict]:
         self.cli.run("validate fix", ["validate", "fix", "--project", self.P], check=False)
@@ -587,6 +596,7 @@ class Digitizer:
             metadata["lettering_findings"] = self.lettering
         if self.spec.puff:
             metadata["puff_shaded"] = self.puff_shaded
+            metadata["puff_flat_parts"] = self.flat_parts
         return DigitizeResult(preview_png=png, stitch_file=primary, bundle_zip=bundle,
                               metadata=metadata,
                               warnings=self.warnings)

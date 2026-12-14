@@ -40,14 +40,18 @@ def add_puff_relief(image_png: bytes, mask: Image.Image, px_per_mm: float) -> by
     shift = max(3, int(round(0.9 * px_per_mm)))
     shadow_img = Image.fromarray((m * 255).astype(np.uint8)).transform(
         mask.size, Image.AFFINE, (1, 0, -shift, 0, 1, -shift), fillcolor=0)
-    shadow = np.asarray(shadow_img.filter(ImageFilter.GaussianBlur(shift * 1.2))).astype(np.float32) / 255.0
+    shadow = np.asarray(shadow_img.filter(ImageFilter.GaussianBlur(shift * 0.6))).astype(np.float32) / 255.0
     shadow *= (1 - m)
     a *= (1 - 0.6 * shadow)[..., None]
 
     # Edge lighting inside the raised part: light from the top left.
     soft = np.asarray(mask.filter(ImageFilter.GaussianBlur(max(1.5, 0.5 * px_per_mm)))).astype(np.float32) / 255.0
     gy, gx = np.gradient(soft)
-    light = -(gx + gy)  # positive on top-left facing edges
+    # Light comes from the top left, the same side the shadow falls away from.
+    # The mask rises from 0 to 1 going into the shape across its top and left
+    # edges, so the gradient is positive there: those edges catch the light,
+    # and the bottom and right edges (negative gradient) fall into shade.
+    light = gx + gy
     light = np.clip(light * (4.0 * px_per_mm / 8), -1, 1) * m
     a = np.where(light[..., None] > 0,
                  a + (1 - a) * 0.65 * light[..., None],

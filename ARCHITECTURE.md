@@ -122,8 +122,12 @@ still runs.
 flat, so puff looks like satin. After `tools puff`, the adapter repaints the
 design with the puff columns and caps white and everything else black
 (`svg_colors.paint_by_id`), renders that on black fabric (same geometry, so
-the same crop), thresholds and closes it into a solid mask, then adds a cast
-shadow and top-left edge light to the raised parts. Any failure leaves the
+the same crop), thresholds and closes it into a solid mask, then lights the
+raised parts from one top-left source: a shadow cast down and right, light on
+the top and left edges, shade on the bottom and right edges. Parts that stay
+flat in puff mode (fills too wide for a column, refused columns, outlines)
+are counted in `stitch_metadata.puff_flat_parts` and the buyer is told before
+paying. Any failure leaves the
 preview unshaded; `stitch_metadata.puff_shaded` tells the page which legend
 to show. This is a preview effect only; the stitch file is untouched.
 

@@ -41,3 +41,15 @@ def test_relief_casts_shadow_and_lights_top_left_edge():
     assert out[97, 110].sum() < src[97, 110].sum() - 30  # shadow below-right on the fabric
     assert out[33, 100].sum() > src[33, 100].sum()  # top edge lit
     assert abs(out[5, 5].sum() - src[5, 5].sum()) < 3  # far fabric untouched
+
+
+def test_light_and_shadow_agree_on_a_narrow_bar():
+    # One light from the top left: the top/left edges of a raised 3 mm bar are
+    # lighter than its bottom/right edges, and the cast shadow falls bottom right.
+    flat = Image.new("RGB", (200, 120), (128, 128, 128))
+    m = Image.new("L", (200, 120), 0)
+    ImageDraw.Draw(m).rectangle([90, 20, 113, 100], fill=255)
+    out = np.asarray(Image.open(io.BytesIO(add_puff_relief(_png(flat), m, px_per_mm=7.87))).convert("L")).astype(int)
+    assert out[60, 92] > 140 > out[60, 111]      # left edge lit, right edge shaded
+    assert out[22, 100] > out[98, 100]           # top edge lighter than bottom edge
+    assert out[60, 116] < 100 and out[60, 86] >= 125  # shadow right of the bar, none on the left

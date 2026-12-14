@@ -106,6 +106,13 @@ export default function PreviewPage() {
                   : "The raised 3D puff parts are sewn last, after the flat stitching."}
                 {" "}Your machine stops before the puff parts so you can lay the foam on top.
               </p>
+              {(job.stitch_metadata?.puff_flat_parts ?? 0) > 0 && (
+                <p className="mt-2">
+                  <strong>Not every part is raised.</strong> Shapes that are too wide or too thin for foam at this
+                  size sew flat so they stitch cleanly. If you want more of the design raised, try a different
+                  size or a bolder font.
+                </p>
+              )}
               {job.vectorize_upgrade && (
                 <p className="mt-2 text-sm text-muted">Vectorize Artwork Upgrade applied: your image was redrawn as clean shapes before digitizing.</p>
               )}
