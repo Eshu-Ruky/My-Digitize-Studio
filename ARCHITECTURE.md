@@ -97,11 +97,11 @@ Inside the module:
 | Size | `document resize --fit WxH`, `document set-hoop` (smallest hoop with 10 mm to spare) | same |
 | Context | `document set-context` (material, stretch, intent), `document set-fabric standard` | `set-context --intent "3D puff over 3 mm foam"` |
 | Stitch types | measure every filled shape (`services/shape_widths.py`), `tools shapes-to-satin --ids` on the thin ones (mean width ≤ 7 mm, widest point ≤ 9 mm); thicker shapes stay fills. `tools auto-run` on running stitches | same, with puff limits (mean ≤ 12 mm, widest ≤ 20 mm): `tools puff` warns, splits or refuses each column itself |
-| Lettering | `tools text-to-satin --font <ttf> --color <thread>`, centred 3 mm under the artwork's bounding box | same, puff-compatible fonts only |
+| Lettering | `tools text-to-satin --font <ttf> --color <thread>`, centred under the artwork's bounding box with a gap of max(5 mm, 0.4 × letter height); the lettering check below runs first | same, puff-compatible fonts only |
 | Order | `tools sequence --branch`, `tools optimize-trims` | same, **before** puff (the 3d-puff skill: never sequence after puff) |
 | Puff | – | `tools puff --dry-run` to drop refused columns, then `tools puff --ids <satins>` (foam settings, end caps, stop before puff) |
 | Check | `validate fix`, `validate lint`; every `jump_untrimmed` finding gets `params set --trim-after true` on the element before the move, then lint again | same |
-| Preview | `preview realistic --dpi 200` (the engine's thread render; falls back to `preview generate --raster`), `preview stats` | same |
+| Preview | `preview realistic --dpi 200` (the engine's thread render; falls back to `preview generate --raster`), `preview stats` | same, then puff shading (below) |
 | Export | `export file --format <fmt>` and `export zip --formats dst,pes,exp,jef --threadlist` | same |
 | Verify | `validate decode` on the primary file (stitches, size, colour changes) | same |
 
@@ -109,8 +109,33 @@ Inside the module:
 SVG, PNG and lettering) through the real engine in the API image; see
 `api/README.md`. Results from 2026-12-14 are in the PR that added it.
 
+**Lettering check** (`services/lettering_check.py`). Before `text-to-satin`,
+the adapter draws the customer's text from the font outlines at the ordered
+height and measures each letter's enclosed openings (the inside of A, B, e)
+and the gaps between neighbouring letters. Thread closes openings under
+1 mm and gaps under 0.5 mm; puff foam needs about 3 mm and 1.5 mm. Script
+fonts are meant to touch, so their gaps are skipped. Findings become
+plain-English warnings plus `stitch_metadata.lettering_findings`; the job
+still runs.
+
+**Puff shading** (`services/puff_relief.py`). The realistic render is lit
+flat, so puff looks like satin. After `tools puff`, the adapter repaints the
+design with the puff columns and caps white and everything else black
+(`svg_colors.paint_by_id`), renders that on black fabric (same geometry, so
+the same crop), thresholds and closes it into a solid mask, then lights the
+raised parts from one top-left source: a shadow cast down and right, light on
+the top and left edges, shade on the bottom and right edges. The preview is padded
+with fabric by the shadow's reach so a tight crop never cuts the shadow off,
+and highlights scale the thread colour up to a 240/255 ceiling instead of
+mixing in white, so pale and metallic thread keeps its colour. Parts that stay
+flat in puff mode (fills too wide for a column, refused columns, outlines)
+are counted in `stitch_metadata.puff_flat_parts` and the buyer is told before
+paying. Any failure leaves the
+preview unshaded; `stitch_metadata.puff_shaded` tells the page which legend
+to show. This is a preview effect only; the stitch file is untouched.
+
 Afterwards the adapter watermarks the PNG (`services/watermark.py`, Pillow:
-tiled diagonal semi-transparent text over the whole image), uploads it to
+tiled diagonal text, white at about a third opacity with a faint dark outline, sparse enough that the stitching stays readable), uploads it to
 `previews/<job_id>/preview.png`, uploads the unwatermarked primary file and
 bundle to `stitch-files/<job_id>/...`, writes metadata to the row and deletes
 the workspace. Any step's failure sets `status = failed` with a plain-English

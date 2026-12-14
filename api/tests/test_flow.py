@@ -218,3 +218,39 @@ def test_preview_falls_back_to_plan_raster(client, monkeypatch, tmp_path):
     job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
     assert job["status"] == "preview_ready"
     assert "preview generate" in [" ".join(c[:2]) for c in cli_calls(tmp_path)]
+
+
+@pytest.mark.parametrize("height, expected_cy", [(10, 50.0), (20, 58.0)])
+def test_text_sits_a_size_scaled_gap_under_the_artwork(client, tmp_path, monkeypatch, height, expected_cy):
+    # Artwork bottom edge at 40 mm; the gap is max(5 mm, 0.4 x letter height).
+    import app.services.digitizer as digitizer
+    monkeypatch.setattr(digitizer, "design_bbox_mm", lambda _svg: (0.0, 0.0, 100.0, 40.0))
+    r = upload(client, text="SMITH", font_id="anton", text_height_mm=str(height), target_height_mm="120")
+    assert r.status_code == 202, r.text
+    t2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "text-to-satin"]][0]
+    assert float(t2s[t2s.index("--cy-mm") + 1]) == expected_cy
+
+
+def test_small_puff_lettering_warns_with_findings(client):
+    r = upload(client, mode="3d_puff", text="ABE", font_id="archivo-black", text_height_mm="10")
+    assert r.status_code == 202, r.text
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    found = {(f["kind"], f["chars"]) for f in job["stitch_metadata"]["lettering_findings"]}
+    assert ("counter", "B") in found and ("gap", "AB") in found
+    assert any("B" in w and "mm" in w for w in job["stitch_metadata"]["warnings"])
+
+
+def test_script_lettering_too_small_warns_about_closed_loops(client):
+    r = upload(client, files={}, text="Amelia", font_id="lobster", text_height_mm="8")
+    assert r.status_code == 202, r.text
+    meta = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["stitch_metadata"]
+    assert [(f["kind"], f["chars"]) for f in meta["lettering_findings"]] == [("counter", "e")]
+
+
+def test_puff_tells_buyer_which_parts_sew_flat(client):
+    # Fake engine: s1, t1, t2 puff; the fill f1 and outlines r1, r2 stay flat.
+    r = upload(client, mode="3d_puff", text="ACE", font_id="archivo-black", text_height_mm="12")
+    meta = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["stitch_metadata"]
+    assert meta["puff_flat_parts"] == 3
+    assert any("sew flat" in w and "3 shape(s)" in w for w in meta["warnings"])

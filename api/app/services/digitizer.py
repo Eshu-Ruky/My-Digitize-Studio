@@ -30,6 +30,8 @@ from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
 from . import svg_colors
+from .lettering_check import check_lettering
+from .puff_relief import add_puff_relief, mask_from_render
 from .shape_widths import design_bbox_mm, filled_shape_widths
 from .watermark import watermark_png
 
@@ -42,7 +44,14 @@ FONT_EXTS = {".ttf", ".otf"}
 BUNDLE_FORMATS = ("dst", "pes", "exp", "jef")
 # Common hoop sizes in mm (Brother/Janome/Tajima/Barudan/Melco ranges).
 HOOPS_MM = [(100, 100), (130, 180), (160, 260), (200, 200), (200, 300), (300, 300), (360, 360)]
-TEXT_GAP_MM = 3.0
+# Space between the artwork and lettering under it: at least 5 mm, more for
+# tall letters, so the text reads as its own line rather than part of the badge.
+TEXT_GAP_MIN_MM = 5.0
+TEXT_GAP_RATIO = 0.4
+
+
+def text_gap_mm(cap_height_mm: float) -> float:
+    return max(TEXT_GAP_MIN_MM, TEXT_GAP_RATIO * cap_height_mm)
 # Which filled shapes are planned as satin (services/shape_widths.py): mean
 # width up to the satin limit, and no point wider than a machine stitch can
 # span. Standard: 7 mm (embroidery-digitization skill §2) and 9 mm at the
@@ -281,6 +290,10 @@ class Digitizer:
         self.spec, self.ws, self.cli, self.inkscape_bin = spec, ws, runner, inkscape_bin
         self.P = str(ws.project)
         self.warnings: list[str] = []
+        self.lettering: list[dict] = []
+        self.puff_ids: set[str] = set()
+        self.puff_shaded = False
+        self.flat_parts = 0
 
     # -- helpers -------------------------------------------------------------
     def _elements(self) -> list[dict]:
@@ -297,7 +310,7 @@ class Digitizer:
         s = self.spec
         art_box_h = s.height_mm
         if s.text and s.artwork:
-            text_block = s.text.height_mm * 1.4 + TEXT_GAP_MM
+            text_block = s.text.height_mm * 1.4 + text_gap_mm(s.text.height_mm)
             art_box_h = max(s.height_mm - text_block, s.height_mm * 0.4)
 
         if s.artwork is None:
@@ -408,6 +421,7 @@ class Digitizer:
         if t is None:
             return []
         before = {e["id"] for e in self._elements()}
+        self._check_lettering(t, min(t.height_mm, s.height_mm) if s.artwork is None else t.height_mm)
         if s.artwork is None:
             cx, cy = s.width_mm / 2, s.height_mm / 2
             height = min(t.height_mm, s.height_mm)
@@ -422,7 +436,7 @@ class Digitizer:
                 box = (0.0, 0.0, art_size[0] or s.width_mm, art_size[1] or s.height_mm)
             # centred under the artwork: --cx-mm/--cy-mm are the text's centre
             cx = (box[0] + box[2]) / 2
-            cy = box[3] + TEXT_GAP_MM + height / 2
+            cy = box[3] + text_gap_mm(height) + height / 2
         args = ["tools", "text-to-satin", "--project", self.P, "--font", str(t.font_path),
                 "--text", t.text, "--height-mm", f"{height:g}", "--color", t.color,
                 "--cx-mm", f"{cx:g}", "--cy-mm", f"{cy:g}"]
@@ -435,6 +449,18 @@ class Digitizer:
             return []
         elements = self._elements()
         return [i for i in self._ids("satin_column", elements) if i not in before]
+
+    def _check_lettering(self, t: TextSpec, height: float) -> None:
+        mode = "3d_puff" if t.puff else "standard"
+        try:
+            found = check_lettering(t.font_path, t.text, height, mode, t.letter_spacing_pct,
+                                    script=t.merge_joins)
+        except Exception as exc:  # odd font tables: skip the advice, not the job
+            log.warning("lettering check failed for %s: %s", self.spec.job_id, exc)
+            return
+        self.lettering = [{"kind": f.kind, "chars": f.chars, "size_mm": f.size_mm} for f in found]
+        for f in found[:4]:
+            self.warnings.append(f.message)
 
     def order_and_trim(self) -> None:
         # Sequence before puff, never after (3d-puff skill).
@@ -454,10 +480,21 @@ class Digitizer:
             raise DigitizeError("The shapes in this design are too thin or too wide for 3D puff at this "
                                 "size (puff needs columns 3-7 mm wide). Try a different size or Standard Flat.",
                                 json.dumps(plan.get("skipped", []))[:2000])
-        skipped = plan.get("skipped", [])
-        if skipped:
-            self.warnings.append(f"{len(skipped)} part(s) are too thin or too wide to puff and will sew flat.")
         self.cli.run("tools puff", ["tools", "puff", "--project", self.P, "--ids", ",".join(columns)])
+        elements = self._elements()
+        # columns plus the end caps and joins `tools puff` adds (`<id>_puff_cap_start|end`)
+        self.puff_ids = {e["id"] for e in elements
+                         if e.get("id") in columns or "_puff_cap" in str(e.get("id"))}
+        # Everything else sews flat: shapes too wide for a satin column (they
+        # stay fills), columns `tools puff` refused, and outlines. Buyers should
+        # know before they pay, not when part of a word comes out flat.
+        self.flat_parts = sum(1 for e in elements
+                              if e.get("stitch_type") and e.get("id") not in self.puff_ids)
+        if self.flat_parts:
+            self.warnings.append(
+                f"Part of this design will sew flat, without foam: {self.flat_parts} shape(s) are too wide "
+                "or too thin to puff at this size. In the preview, raised parts have a shadow and flat "
+                "parts don't. To raise more of it, try a different size or a bolder design.")
 
     def check(self) -> list[dict]:
         self.cli.run("validate fix", ["validate", "fix", "--project", self.P], check=False)
@@ -494,8 +531,35 @@ class Digitizer:
             png = Path(gen.get("raster") or svg_out.with_suffix(".png"))
         if not png.exists():
             raise DigitizeError("We couldn't draw the stitch preview.", "preview PNG missing")
+        if self.puff_ids and png.name == "preview.png":
+            self._shade_puff(png)
         stats = self.cli.run("preview stats", ["preview", "stats", "--project", self.P])
         return png, stats
+
+    def _shade_puff(self, png: Path) -> None:
+        """Render the design again with puff parts white and the rest black (same
+        geometry, so the same crop), and use it to light the raised parts."""
+        try:
+            src = self.ws.work / "design.svg"
+            mask_svg = self.ws.work / "puff-mask.svg"
+            mask_svg.write_bytes(svg_colors.paint_by_id(src.read_bytes(), self.puff_ids, "#ffffff", "#000000"))
+            mask_project = str(self.ws.work / "puff-mask.inkstitch-cli.json")
+            mask_png = self.ws.out / "puff-mask.png"
+            self.cli.run("document open (puff mask)", ["document", "open", "--project", mask_project,
+                                                       "--svg", str(mask_svg)])
+            self.cli.run("preview realistic (puff mask)", [
+                "preview", "realistic", "--project", mask_project, "--out", str(mask_png),
+                "--dpi", "200", "--fabric-color", "#000000"])
+            with Image.open(png) as im:
+                size = im.size
+            mask = mask_from_render(mask_png.read_bytes(), size)
+            if mask is None:
+                log.warning("puff mask size differs for %s; preview left unshaded", self.spec.job_id)
+                return
+            png.write_bytes(add_puff_relief(png.read_bytes(), mask, px_per_mm=200 / 25.4))
+            self.puff_shaded = True
+        except (DigitizeError, OSError, ValueError) as exc:
+            log.warning("puff shading skipped for %s: %s", self.spec.job_id, exc)
 
     def export(self) -> tuple[Path, Path | None, dict]:
         fmt = self.spec.output_format
@@ -527,8 +591,14 @@ class Digitizer:
         findings = self.check()
         png, stats = self.preview()
         primary, bundle, exported = self.export()
+        metadata = build_metadata(self.spec, stats, exported, findings)
+        if self.spec.text:
+            metadata["lettering_findings"] = self.lettering
+        if self.spec.puff:
+            metadata["puff_shaded"] = self.puff_shaded
+            metadata["puff_flat_parts"] = self.flat_parts
         return DigitizeResult(preview_png=png, stitch_file=primary, bundle_zip=bundle,
-                              metadata=build_metadata(self.spec, stats, exported, findings),
+                              metadata=metadata,
                               warnings=self.warnings)
 
 

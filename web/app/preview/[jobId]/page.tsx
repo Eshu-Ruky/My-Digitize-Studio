@@ -97,6 +97,27 @@ export default function PreviewPage() {
             )}
           </div>
           <p className="mt-2 text-sm text-muted">The watermark is only on this preview. Your purchased files have none.</p>
+          {job.mode === "3d_puff" && (
+            <div className="mt-4 rounded-md border border-line bg-white p-4">
+              <p className="font-semibold">How to read this 3D puff preview</p>
+              <p className="mt-1">
+                {job.stitch_metadata?.puff_shaded
+                  ? "Parts with a shadow along their lower edge are the raised 3D puff. Parts without one sew flat."
+                  : "The raised 3D puff parts are sewn last, after the flat stitching."}
+                {" "}Your machine stops before the puff parts so you can lay the foam on top.
+              </p>
+              {(job.stitch_metadata?.puff_flat_parts ?? 0) > 0 && (
+                <p className="mt-2">
+                  <strong>Not every part is raised.</strong> Shapes that are too wide or too thin for foam at this
+                  size sew flat so they stitch cleanly. If you want more of the design raised, try a different
+                  size or a bolder font.
+                </p>
+              )}
+              {job.vectorize_upgrade && (
+                <p className="mt-2 text-sm text-muted">Vectorize Artwork Upgrade applied: your image was redrawn as clean shapes before digitizing.</p>
+              )}
+            </div>
+          )}
           {warnings.length > 0 && (
             <ul className="mt-4 space-y-2 rounded-md border-2 border-warn-line bg-warn-bg p-4">
               {warnings.map((w) => <li key={w}>{w}</li>)}

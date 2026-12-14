@@ -9,3 +9,5 @@ Pillow>=10.0
 lxml>=5.0
 shapely>=2.1
 svgelements>=1.9
+fonttools>=4.40
+numpy>=1.24

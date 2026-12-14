@@ -103,3 +103,31 @@ def apply_color_overrides(svg_bytes: bytes, mapping: dict[str, str]) -> bytes:
     if clean:
         _walk(root, clean)
     return etree.tostring(root, xml_declaration=True, encoding="utf-8")
+
+
+def paint_by_id(svg_bytes: bytes, ids: set[str], inside: str, outside: str) -> bytes:
+    """Recolour every coloured fill/stroke: `inside` on elements in `ids` (and
+    their descendants), `outside` everywhere else. Used for render masks."""
+    root = parse(svg_bytes)
+
+    def paint(el, color):
+        for prop in ("fill", "stroke"):
+            val = el.get(prop)
+            if val is not None and normalize(val):
+                el.set(prop, color)
+        style = el.get("style")
+        if style:
+            el.set("style", _CSS_DECL_RE.sub(
+                lambda m: f"{m.group('prop')}:{color}" if normalize(m.group("val")) and
+                m.group("prop").lower() in ("fill", "stroke") else m.group(0), style))
+
+    def walk(el, inherited):
+        if not isinstance(el.tag, str):
+            return
+        mine = inherited or el.get("id") in ids
+        paint(el, inside if mine else outside)
+        for child in el:
+            walk(child, mine)
+
+    walk(root, False)
+    return etree.tostring(root, xml_declaration=True, encoding="utf-8")
