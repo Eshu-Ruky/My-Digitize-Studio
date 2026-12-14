@@ -37,7 +37,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().web_base_url],
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "X-Session-Token", "Content-Type"],
+    allow_headers=["Authorization", "X-Session-Token", "X-Order-Token", "Content-Type"],
 )
 
 app.include_router(digitize.router, prefix="/api")

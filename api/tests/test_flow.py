@@ -96,9 +96,10 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
     r = client.get(f"/api/jobs/{job_id}/download", headers=H())
     assert r.status_code == 200 and "stitch-files" in r.json()["url"]
     # another device with only the order's download token
-    r = client.get(f"/api/jobs/{job_id}/download?bundle=true&order_token={order['download_token']}")
+    r = client.get(f"/api/jobs/{job_id}/download?bundle=true",
+                   headers={"X-Order-Token": order["download_token"]})
     assert r.status_code == 200 and r.json()["filename"] == "design-all-formats.zip"
-    assert client.get(f"/api/jobs/{job_id}/download?order_token=wrong").status_code == 404
+    assert client.get(f"/api/jobs/{job_id}/download", headers={"X-Order-Token": "wrong"}).status_code == 404
 
 
 def test_puff_with_text_puffs_art_and_text_after_sequencing(client, tmp_path):

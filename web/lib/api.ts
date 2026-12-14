@@ -1,0 +1,101 @@
+"use client";
+import { API_URL } from "./config";
+import { getSessionToken } from "./session-token";
+import { supabaseBrowser } from "./supabase/client";
+
+export type ColorStop = { index: number; color: string; stitches: number };
+export type StitchMetadata = {
+  stitch_count: number;
+  width_mm: number;
+  height_mm: number;
+  color_stops: ColorStop[];
+  color_changes?: number;
+  trims?: number;
+  estimated_time_seconds?: number;
+  warnings?: string[];
+};
+export type Job = {
+  id: string;
+  created_at: string;
+  status: "queued" | "processing" | "preview_ready" | "failed";
+  error_message: string | null;
+  mode: "standard" | "3d_puff";
+  output_format: string;
+  target_width_mm: number;
+  target_height_mm: number;
+  artwork_filename: string | null;
+  text_params: { text: string; font_id: string | null; font_source: string; height_mm: number } | null;
+  vectorize_upgrade: boolean;
+  stitch_metadata: StitchMetadata | null;
+  price_base_cents: number | null;
+  price_puff_cents: number;
+  price_vectorize_cents: number;
+  price_total_cents: number | null;
+  currency: string;
+  is_paid: boolean;
+  watermarked_preview_url: string | null;
+};
+export type Order = {
+  id: string;
+  status: "pending" | "paid" | "refunded" | "expired";
+  amount_total_cents: number;
+  currency: string;
+  line_items: { name: string; amount_cents: number }[];
+  buyer_email: string | null;
+  claimed: boolean;
+  download_token: string | null;
+  job: Job | null;
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+/** Headers that prove who we are: the Supabase session if signed in, and the guest token. */
+async function authHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  const token = getSessionToken();
+  if (token) headers["X-Session-Token"] = token;
+  try {
+    const { data } = await supabaseBrowser().auth.getSession();
+    if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
+  } catch {
+    // Supabase not configured: guest only
+  }
+  return headers;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { ...(await authHeaders()), ...(init.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.";
+    throw new ApiError(res.status, detail);
+  }
+  return body as T;
+}
+
+export const api = {
+  createJob: (form: FormData) =>
+    request<{ job_id: string; status: string }>("/api/digitize", { method: "POST", body: form }),
+  getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
+  checkout: (jobId: string) =>
+    request<{ checkout_url: string; order_id: string }>("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: jobId }),
+    }),
+  getOrder: (orderId: string, sessionId?: string | null) =>
+    request<Order>(`/api/orders/${orderId}${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""}`),
+  download: (jobId: string, opts: { bundle?: boolean; orderToken?: string | null } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.bundle) q.set("bundle", "true");
+    const headers: Record<string, string> = opts.orderToken ? { "X-Order-Token": opts.orderToken } : {};
+    return request<{ url: string; filename: string }>(`/api/jobs/${jobId}/download?${q}`, { headers });
+  },
+};

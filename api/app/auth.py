@@ -3,8 +3,9 @@
 A caller can prove ownership three ways:
 * `Authorization: Bearer <supabase access token>` for a signed-in user;
 * `X-Session-Token: <guest token>` from the browser that uploaded;
-* an order's `download_token` (download endpoint only), which the order page
-  receives after the Stripe redirect, so a buyer can download on any device.
+* `X-Order-Token: <order download_token>` (download endpoint only), which the
+  order page receives after the Stripe redirect, so a buyer can download on any
+  device. A header, not a query parameter, so it stays out of access logs.
 """
 from __future__ import annotations
 

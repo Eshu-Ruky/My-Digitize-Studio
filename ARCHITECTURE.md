@@ -58,7 +58,7 @@ guest or signed in, and downloads production files.
 7. **Download** (`GET /api/jobs/{id}/download`). Allowed when `is_paid` and
    the caller proves ownership by one of: a Supabase access token whose user
    owns the job, the matching guest `session_token` (header
-   `X-Session-Token`), or the order's `download_token`. Returns a signed URL
+   `X-Session-Token`), or the order's `download_token` (header `X-Order-Token`). Returns a signed URL
    for the private `stitch-files` object that lives 5 minutes.
 
 ### Guest to account claiming

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hmac
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from ..auth import Caller, get_caller
 from ..config import get_settings
@@ -44,7 +44,7 @@ def get_job(job_id: str, caller: Caller = Depends(get_caller), store: Store = De
 def download(
     job_id: str,
     bundle: bool = Query(default=False, description="Zip with every format and a thread list"),
-    order_token: str | None = Query(default=None),
+    x_order_token: str | None = Header(default=None),
     caller: Caller = Depends(get_caller),
     store: Store = Depends(get_store),
 ):
@@ -53,9 +53,9 @@ def download(
         raise HTTPException(status_code=404, detail="Job not found")
 
     allowed = caller.owns(job)
-    if not allowed and order_token:
+    if not allowed and x_order_token:
         order = store.paid_order_for_job(job_id)
-        allowed = bool(order and hmac.compare_digest(order.get("download_token") or "", order_token))
+        allowed = bool(order and hmac.compare_digest(order.get("download_token") or "", x_order_token))
     if not allowed:
         raise HTTPException(status_code=404, detail="Job not found")
     if not job.get("is_paid"):
