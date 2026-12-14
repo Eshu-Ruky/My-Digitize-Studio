@@ -27,6 +27,21 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
    `<api>/api/webhooks/stripe` for `checkout.session.completed`,
    `checkout.session.async_payment_succeeded` and `checkout.session.expired`.
 3. **Env**: copy `.env.example` to `web/.env.local` and `api/.env` and fill in.
+
+   Where each Supabase value goes (dashboard → Project Settings → API Keys):
+
+   | Value | Variable | Where it lives |
+   |---|---|---|
+   | Project URL | `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL` | web host and API host |
+   | Publishable key `sb_publishable_...` | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web host (public; sent to browsers, RLS protects the data) |
+   | Secret key `sb_secret_...` | `SUPABASE_SECRET_KEY` | API host's environment settings only |
+
+   The project URL and publishable key are already in `web/.env` (public
+   values only, committed). The secret key bypasses Row Level Security: keep it out of the repo, out of
+   any `NEXT_PUBLIC_` variable and out of chat. The older names
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` still work.
+   `NEXT_PUBLIC_` values are built into the site, so redeploy the web app
+   after changing them.
 4. **API**: see [api/README.md](api/README.md) (Docker image recommended).
 5. **Web**:
    ```bash

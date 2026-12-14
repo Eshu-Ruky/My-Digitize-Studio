@@ -6,9 +6,8 @@ import { claimGuestSession } from "@/lib/claim";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { AuthModal } from "./AuthModal";
 
-export const supabaseConfigured = Boolean(
-  process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-);
+export { supabaseConfigured } from "@/lib/supabase/env";
+import { supabaseConfigured } from "@/lib/supabase/env";
 
 type AuthContextValue = {
   user: User | null;

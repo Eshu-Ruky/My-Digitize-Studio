@@ -2,6 +2,7 @@ import Link from "next/link";
 import { DownloadButton } from "@/components/DownloadButton";
 import { SignInPrompt } from "@/components/SignInPrompt";
 import { StatusBadge } from "@/components/StatusBadge";
+import { supabaseConfigured } from "@/lib/supabase/env";
 import { supabaseServer } from "@/lib/supabase/server";
 import { formatSize } from "@/lib/units";
 
@@ -27,7 +28,7 @@ type Row = {
 };
 
 export default async function Dashboard() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+  if (!supabaseConfigured) {
     return <Page><SignInPrompt /></Page>;
   }
   const supabase = await supabaseServer();
