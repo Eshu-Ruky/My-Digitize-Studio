@@ -19,7 +19,16 @@ class Settings(BaseSettings):
     web_base_url: str = "http://localhost:3000"
 
     supabase_url: str = ""
+    # Server-only key that bypasses Row Level Security. New Supabase projects
+    # call it the secret key (sb_secret_...); SUPABASE_SERVICE_ROLE_KEY is the
+    # older name and still works. Set it in the host's environment settings,
+    # never in a file in the repo.
+    supabase_secret_key: str = ""
     supabase_service_role_key: str = ""
+
+    @property
+    def supabase_admin_key(self) -> str:
+        return self.supabase_secret_key or self.supabase_service_role_key
 
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""

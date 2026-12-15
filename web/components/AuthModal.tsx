@@ -80,7 +80,7 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
         {reason && <p className="mb-4 text-muted">{reason}</p>}
         {notConfigured && (
           <p className="mb-4 rounded border border-warn-line bg-warn-bg p-3 text-sm">
-            Sign-in isn&apos;t set up yet (NEXT_PUBLIC_SUPABASE_URL is missing).
+            Sign-in isn&apos;t set up yet (the Supabase project URL or publishable key is missing).
           </p>
         )}
 

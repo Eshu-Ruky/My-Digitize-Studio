@@ -196,9 +196,9 @@ def set_store(store: Any) -> None:
 @lru_cache
 def _supabase_store() -> SupabaseStore:
     s = get_settings()
-    if not s.supabase_url or not s.supabase_service_role_key:
-        raise RuntimeError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set")
-    return SupabaseStore(s.supabase_url, s.supabase_service_role_key)
+    if not s.supabase_url or not s.supabase_admin_key:
+        raise RuntimeError("SUPABASE_URL and SUPABASE_SECRET_KEY must be set")
+    return SupabaseStore(s.supabase_url, s.supabase_admin_key)
 
 
 def get_store() -> Store:
