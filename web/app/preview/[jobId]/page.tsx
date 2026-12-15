@@ -162,7 +162,7 @@ export default function PreviewPage() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
+    <div className="container py-10 sm:py-14">
       <h1 className="mb-6 text-3xl font-bold">Your stitch preview</h1>
       {children}
     </div>

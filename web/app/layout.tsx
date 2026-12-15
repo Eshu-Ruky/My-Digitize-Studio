@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
-import { DM_Mono, Hanken_Grotesk, Libre_Caslon_Display } from "next/font/google";
+import { DM_Mono, DM_Sans, Fraunces } from "next/font/google";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/Navbar";
 import { BRAND_NAME } from "@/lib/config";
 import "./globals.css";
 
-const display = Libre_Caslon_Display({ weight: "400", subsets: ["latin"], variable: "--font-caslon", display: "swap" });
-const body = Hanken_Grotesk({ weight: ["400", "500", "600"], subsets: ["latin"], variable: "--font-hanken", display: "swap" });
+const display = Fraunces({ subsets: ["latin"], axes: ["SOFT", "WONK", "opsz"], variable: "--font-fraunces", display: "swap" });
+const body = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
 const mono = DM_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--font-dm-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body className="flex min-h-screen flex-col">
         <AuthProvider>
-          <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[var(--z-toast)] focus:bg-ink focus:p-2 focus:text-paper">
+          <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[var(--z-toast)] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-ink">
             Skip to content
           </a>
           <Navbar />

@@ -47,13 +47,13 @@ export function LoopSection() {
             <h3>See stitch preview</h3>
             <p className="mt-3 text-ink-2">We digitize the design and show you the stitches, the count, the size and the thread colors, with the price.</p>
             <figure className="m-0 mt-6">
-              <div data-slot="engine-preview" data-kind="product" className="bg-paper-2 bg-none">
+              <div data-slot="engine-preview" data-kind="product" className="bg-fabric-fleece bg-none py-6">
                 <Image
-                  src="/showcase/puff-lettering.png"
+                  src="/showcase/cut/puff-lettering.png"
                   alt="Stitch preview of raised navy block letters with a soft shadow beneath them"
-                  width={580}
-                  height={225}
-                  className="!static mx-auto !h-auto !w-full max-w-[580px] mix-blend-multiply !object-contain"
+                  width={574}
+                  height={230}
+                  className="!static mx-auto !h-auto !w-full max-w-[580px] !object-contain"
                 />
               </div>
               <figcaption className="mt-3 text-sm text-muted">A 3D puff preview from the stitch engine.</figcaption>

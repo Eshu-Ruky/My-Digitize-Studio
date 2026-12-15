@@ -6,9 +6,9 @@ import { BrandLogo } from "./BrandLogo";
 export function Navbar() {
   const { user, openAuth, signOut } = useAuth();
   return (
-    <header className="sticky top-0 z-[var(--z-sticky-nav)] border-b-2 border-rule-ink bg-paper">
+    <header className="sticky top-0 z-[var(--z-sticky-nav)] border-b border-rule bg-paper/90 backdrop-blur-md">
       <nav className="container flex min-h-[var(--nav-height)] items-center justify-between gap-3 sm:gap-6" aria-label="Main">
-        <Link href="/" className="min-w-0 text-ink no-underline">
+        <Link href="/" className="min-w-0 text-accent no-underline">
           <BrandLogo />
         </Link>
         <ul className="m-0 flex list-none items-center gap-x-4 p-0 sm:gap-x-7 text-sm font-medium">

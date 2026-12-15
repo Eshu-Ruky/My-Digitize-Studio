@@ -55,7 +55,7 @@ export default function OrderPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10">
+    <div className="container !max-w-[64rem] py-10 sm:py-14">
       {!order && !error && <p role="status">Loading your order…</p>}
       {error && !order && <p role="alert" className="text-lg">{error}</p>}
 

@@ -16,7 +16,7 @@ export function ModeToggle({ value, onChange }: { value: Mode; onChange: (m: Mod
           return (
             <label
               key={o.id}
-              className={`choice cursor-pointer border p-3 ${checked ? "border-navy bg-navy/5" : "border-muted bg-white hover:bg-paper-2"}`}
+              className={`choice cursor-pointer rounded-xl border p-3 ${checked ? "border-navy bg-navy/5" : "border-muted bg-white hover:bg-paper-2"}`}
             >
               <input type="radio" name="mode" value={o.id} checked={checked} onChange={() => onChange(o.id)} className="sr-only" />
               <span className="flex items-center gap-2 font-bold">

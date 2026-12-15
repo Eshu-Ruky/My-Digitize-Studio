@@ -4,7 +4,7 @@ import { BrandLogo } from "./BrandLogo";
 
 export function Footer() {
   return (
-    <footer className="border-t-2 border-rule-ink bg-paper-2">
+    <footer className="border-t border-rule bg-paper">
       <div className="container grid gap-x-[var(--gap-columns)] gap-y-8 py-16 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <BrandLogo />
