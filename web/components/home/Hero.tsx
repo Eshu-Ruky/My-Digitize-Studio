@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HeroGlow } from "./HeroGlow";
 import { HeroThread } from "./HeroThread";
 import { Showcase } from "./Showcase";
 
@@ -6,6 +7,7 @@ import { Showcase } from "./Showcase";
 export function Hero() {
   return (
     <section className="relative pt-10 pb-[var(--section-gap-s)] sm:pt-14">
+      <HeroGlow />
       <div className="container relative">
         <HeroThread />
         <div className="relative z-[2] mx-auto max-w-[60rem] text-center">
