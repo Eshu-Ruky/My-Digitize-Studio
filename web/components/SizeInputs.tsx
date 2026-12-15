@@ -35,14 +35,14 @@ export function SizeInputs({ widthMm, heightMm, aspect, onChange }: Props) {
   return (
     <fieldset>
       <legend className="label">Finished size</legend>
-      <div className="mb-2 inline-flex rounded-md border-2 border-line bg-white p-0.5" role="group" aria-label="Units">
+      <div className="mb-2 inline-flex gap-2" role="group" aria-label="Units">
         {(["in", "mm"] as Unit[]).map((u) => (
           <button
             key={u}
             type="button"
             aria-pressed={unit === u}
             onClick={() => setUnit(u)}
-            className={`rounded px-3 py-1 text-sm font-semibold ${unit === u ? "bg-navy text-white" : "text-ink"}`}
+            className="seg"
           >
             {u === "in" ? "Inches" : "Millimetres"}
           </button>

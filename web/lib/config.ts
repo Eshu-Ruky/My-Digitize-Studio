@@ -12,6 +12,9 @@ export const FORMATS = [
   { id: "exp", label: ".EXP", note: "Melco, Bernina" },
   { id: "jef", label: ".JEF", note: "Janome, Elna" },
 ] as const;
+/** Formats the stitch engine does not write yet. Move one into FORMATS once the API exports it. */
+export const PLANNED_FORMATS = [".VP3", ".XXX", ".HUS"] as const;
+
 export type FormatId = (typeof FORMATS)[number]["id"];
 
 export type Mode = "standard" | "3d_puff";

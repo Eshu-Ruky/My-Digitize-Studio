@@ -1,0 +1,35 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "page",
+  "shape": "Feature Stack",
+  "theme": "loom",
+  "axes": "light/roman-serif/cool",
+  "hero": "Banner",
+  "nav": "edge-aligned",
+  "footer": "colophon block",
+  "imagery": "the product",
+  "photos": [],
+  "entry": "app/page.tsx",
+  "fingerprint": "feature-stack/banner/edge/colophon/product/loom",
+  "sections": [
+   "Hero",
+   "Workbench studio",
+   "Comparison",
+   "Pinned rows",
+   "Grid",
+   "Table",
+   "Form",
+   "Rows",
+   "Footer"
+  ],
+  "signature": "the sample studio stitching a design live with its count and price",
+  "waived": [
+   "8",
+   "44c"
+  ],
+  "prompt": "online embroidery digitizing and stitch-editing studio for flat and 3D puff",
+  "date": "2026-12-15"
+ }
+]

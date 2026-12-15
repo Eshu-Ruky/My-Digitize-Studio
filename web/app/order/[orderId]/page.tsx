@@ -102,7 +102,7 @@ export default function OrderPage() {
                 Sign in or create a free account and this order is saved to My Files, so you can download it again
                 any time from any computer.
               </p>
-              <button className="btn-secondary mt-3" onClick={() => openAuth("Save this order to your library.")}>
+              <button className="btn-secondary mt-3 whitespace-nowrap" onClick={() => openAuth("Save this order to your library.")}>
                 Sign In or Create Account
               </button>
             </div>
