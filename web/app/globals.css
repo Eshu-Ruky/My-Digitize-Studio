@@ -220,6 +220,37 @@ html {
   }
 }
 
+/* Hero glow: four blurred floss lights drifting behind the headline. */
+.hero-glow {
+  position: absolute;
+  inset: -80px 0 auto;
+  height: 640px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.hero-glow i {
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 50%;
+  filter: blur(90px);
+  will-change: transform;
+  animation: var(--glow-move) ease-in-out infinite alternate;
+}
+.hero-glow i:nth-child(1) { background: var(--color-floss-pink); opacity: 0.38; left: 6%; top: -60px; --glow-move: glow-1 9s; }
+.hero-glow i:nth-child(2) { background: var(--color-floss-mustard); opacity: 0.16; right: 8%; top: 20px; --glow-move: glow-2 11s; }
+.hero-glow i:nth-child(3) { background: var(--color-floss-pink); opacity: 0.2; left: 40%; top: 240px; --glow-move: glow-3 10s; }
+.hero-glow i:nth-child(4) { background: var(--color-floss-sky); opacity: 0.28; right: 30%; top: -140px; --glow-move: glow-4 12s; }
+@keyframes glow-1 { to { transform: translate(220px, 90px); } }
+@keyframes glow-2 { to { transform: translate(-240px, 110px); } }
+@keyframes glow-3 { to { transform: translate(160px, -120px); } }
+@keyframes glow-4 { to { transform: translate(-120px, 160px); } }
+@media (max-width: 40rem) {
+  .hero-glow { height: 520px; }
+  .hero-glow i { width: 300px; height: 300px; filter: blur(60px); }
+}
+
 /* The showcase slider's range input is invisible over the picture: ring the picture instead. */
 figure:has(.showcase-range:focus-visible) {
   outline: 2px solid var(--color-focus);
