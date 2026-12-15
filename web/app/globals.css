@@ -1,63 +1,231 @@
+/* Hallmark · shape: Feature Stack · genre: editorial · theme: Loom (deal 1/3, seed online-embroidery-digitizing-studio-055c·b1b2c65c·2026-12-15·r0) · redesign: full · draw: 533c70 · job: try
+ * hero: Banner · nav: edge-aligned · footer: colophon block · imagery: the product (the sample studio built on canvas, 3 stitch-engine renders) · signature: the sample studio stitching a design live with its count and price · loom: ecru
+ * axes: light/roman-serif/cool · posture: committed · contrast: pass · fold: pass · hero-review: in-thread · finish-review: subagent · 6 findings · 5 resolved 1 partial · gap: the swatch row still wraps on a phone · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R3 V4 · weakest: R, the studio carries many controls; grouped them under one selected object and cut a separate lettering panel */
+/* Hallmark · waive 8 · the page keeps its upload, pricing and formats sequence in new compositions · a redesign keeps the order of the embroidery content it found */
+/* Hallmark · waive 44c · Banner posture, the hero ends at 59% of the screen · the sample studio has to start above the fold */
+/* Hallmark · reworded "Turn your artwork into embroidery files" to "Embroidery digitizing and stitch editing, online" · the owner's brief repositions the page as a studio */
+/* Hallmark · reworded "How it works" to "From artwork to machine file", "Customize Colors & Text" to "Edit the stitch pattern", "Pricing" to "One price per design", "Machine formats" to "Files your machine reads" · 54 names a bare label over a list */
+/* Hallmark · dropped works with, your files · the footer is one colophon paragraph and keeps both facts and links */
+/* Hallmark · dismissed 49 · both labels carry whitespace-nowrap and fit a 320px screen on one line */
 @import "tailwindcss";
+@import "./tokens.css";
+@import "./base.css" layer(base);
 
 /*
- * A plain, print-like palette: warm paper background, ink-dark text, one
- * navy for actions and one thread red for the few things that need attention.
- * Body text is 18px for older eyes; contrast is WCAG AA or better throughout.
+ * The project's older token names, pointed at the Loom tokens so the order,
+ * preview and dashboard screens share one system. Thread and fabric colours
+ * are the sample studio's material: the canvas reads them from here.
  */
-@theme {
-  --color-paper: #faf8f4;
-  --color-ink: #1c1f26;
-  --color-muted: #4a505c;
-  --color-line: #d9d4ca;
-  --color-navy: #1f3a5f;
-  --color-navy-dark: #15294a;
-  --color-thread: #9b2226;
-  --color-ok: #2f6b3a;
-  --color-warn-bg: #fff6e0;
-  --color-warn-line: #d9a441;
+@theme static {
+  --color-white: oklch(98.5% 0.006 85);
+  --color-line: var(--color-rule);
+  --color-navy: var(--color-accent);
+  --color-navy-dark: var(--color-accent-2);
+  --color-thread: var(--color-error);
+  --color-ok: var(--color-success);
+  --color-warn-bg: oklch(93% 0.05 90);
+  --color-warn-line: oklch(56% 0.11 80);
+  --color-check: oklch(90% 0.012 85);
 
-  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --font-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --color-thread-navy: oklch(31% 0.085 262);
+  --color-thread-red: oklch(47% 0.17 25);
+  --color-thread-gold: oklch(77% 0.14 88);
+  --color-thread-ecru: oklch(91% 0.03 90);
+  --color-thread-forest: oklch(40% 0.09 155);
+  --color-thread-sky: oklch(70% 0.09 235);
+  --color-thread-black: oklch(23% 0.01 60);
+
+  --color-fabric-twill: oklch(33% 0.02 255);
+  --color-fabric-fleece: oklch(72% 0.01 250);
+  --color-fabric-pique: oklch(93% 0.008 240);
+  --color-fabric-canvas: oklch(85% 0.04 85);
+
+  --font-display: var(--font-caslon), "Libre Caslon Text", ui-serif, Georgia, serif;
+  --font-body: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: var(--font-dm-mono), ui-monospace, monospace;
+  --font-sans: var(--font-body);
+  --font-serif: var(--font-display);
+  --font-mono: var(--font-outlier);
+
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+}
+
+:root {
+  --nav-height: 68px;
 }
 
 html {
   font-size: 18px;
+  scroll-padding-top: calc(var(--nav-height) + var(--space-lg));
 }
 
-body {
-  background: var(--color-paper);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  line-height: 1.55;
+/* Two body weights beside the regular: the older screens' semibold and bold step down to 500 and 600. */
+.font-semibold {
+  font-weight: 500;
+}
+.font-bold {
+  font-weight: 600;
 }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-serif);
-  line-height: 1.2;
-}
-
-:focus-visible {
-  outline: 3px solid var(--color-navy);
-  outline-offset: 2px;
+@layer base {
+  h3 {
+    font-family: var(--font-body);
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.25;
+  }
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-navy px-5 py-3 text-base font-semibold text-white hover:bg-navy-dark disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-accent bg-accent px-6 text-base font-medium whitespace-nowrap text-accent-ink no-underline;
+    transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+  .btn-primary:hover {
+    background: var(--color-accent-2);
+  }
+  .btn-primary:active {
+    transform: translateY(1px);
+  }
+  .btn-primary:disabled,
+  .btn-primary[aria-disabled="true"] {
+    @apply cursor-not-allowed border-muted bg-paper-3 text-ink-2;
+    transform: none;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md border-2 border-navy bg-white px-5 py-3 text-base font-semibold text-navy hover:bg-paper disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-ink bg-transparent px-5 text-base font-medium whitespace-nowrap text-ink no-underline;
+    transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+  }
+  .btn-secondary:hover {
+    background: var(--color-paper-2);
+  }
+  .btn-secondary:active {
+    transform: translateY(1px);
+  }
+  .btn-secondary:disabled {
+    @apply cursor-not-allowed border-rule text-muted;
+    transform: none;
+  }
+  .link {
+    @apply cursor-pointer border-b-2 border-current py-1 font-medium whitespace-nowrap no-underline;
+    transition: border-color var(--dur-short) var(--ease-out);
+  }
+  .link:hover {
+    border-color: var(--color-accent);
   }
   .field {
-    @apply block w-full rounded-md border-2 border-line bg-white px-3 py-2 text-base text-ink focus:border-navy focus:outline-none;
+    @apply block min-h-11 w-full border border-muted bg-white px-3 text-base text-ink;
+  }
+  .field:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .field:disabled {
+    @apply cursor-not-allowed bg-paper-2 text-muted;
   }
   .label {
-    @apply mb-1 block text-sm font-semibold text-ink;
+    @apply mb-1 block text-sm font-medium text-ink;
   }
   .card {
-    @apply rounded-lg border border-line bg-white;
+    @apply border border-rule bg-white;
   }
+  .num {
+    font-family: var(--font-outlier);
+    font-variant-numeric: tabular-nums;
+  }
+  .rule-ink {
+    border-top: var(--rule-ink) solid var(--color-rule-ink);
+  }
+  .section {
+    padding-block: var(--section-gap-s);
+  }
+  .section--wide {
+    padding-block: var(--section-gap);
+  }
+  .choice:has(input:focus-visible),
+  .dropzone:has(input:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .seg {
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center border border-muted bg-white px-4 text-sm font-medium whitespace-nowrap text-ink;
+    transition: background-color var(--dur-short) var(--ease-out);
+  }
+  .seg:hover {
+    background: var(--color-paper-2);
+  }
+  .seg:active {
+    transform: translateY(1px);
+  }
+  .seg[aria-pressed="true"],
+  .seg[aria-selected="true"] {
+    @apply border-ink bg-ink text-paper;
+  }
+  .seg:disabled {
+    @apply cursor-not-allowed border-rule bg-paper-2 text-muted;
+    transform: none;
+  }
+  .swatch {
+    @apply inline-block size-11 cursor-pointer border border-muted;
+  }
+  .swatch[aria-pressed="true"] {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  .swatch:active {
+    transform: translateY(1px);
+  }
+  .range {
+    @apply h-11 w-full cursor-pointer;
+    accent-color: var(--color-accent);
+  }
+  .range:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+  .faq summary {
+    @apply flex min-h-18 cursor-pointer list-none items-center justify-between gap-6 py-4;
+  }
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq summary::after {
+    content: "+";
+    font-family: var(--font-outlier);
+    font-size: var(--text-xl);
+    color: var(--color-muted);
+  }
+  .faq details[open] summary::after {
+    content: "\2212";
+  }
+  .faq summary:hover h3 {
+    color: var(--color-accent);
+  }
+  .check-ground {
+    background: repeating-conic-gradient(var(--color-check) 0 25%, var(--color-white) 0 50%) 0 0 / 16px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary,
+  .btn-secondary,
+  .seg,
+  .link {
+    transition: none;
+  }
+  .btn-primary:active,
+  .btn-secondary:active,
+  .seg:active,
+  .swatch:active {
+    transform: none;
+  }
+}
+
+/* Engine previews are shown as rendered: no photograph treatment. */
+[data-slot][data-kind="product"] > img {
+  filter: none;
 }

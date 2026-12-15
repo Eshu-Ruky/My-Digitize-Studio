@@ -4,28 +4,23 @@ import { BrandLogo } from "./BrandLogo";
 
 export function Footer() {
   return (
-    <footer className="mt-16 border-t border-line bg-white">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:grid-cols-3">
-        <div>
+    <footer className="border-t-2 border-rule-ink bg-paper-2">
+      <div className="container grid gap-x-[var(--gap-columns)] gap-y-8 py-16 lg:grid-cols-12">
+        <div className="lg:col-span-7">
           <BrandLogo />
-          <p className="mt-3 text-sm text-muted">
+          <p className="mt-4 text-base text-ink-2">
             Embroidery digitizing for shops and home embroiderers. Upload your artwork, check the stitch preview, pay
-            once, and download files for your machine.
+            once, and download files for your machine. Works with {MACHINE_BRANDS.join(", ")} and most other machines
+            that read DST, PES, EXP or JEF files.
           </p>
         </div>
-        <div>
-          <h2 className="text-base font-bold">Works with</h2>
-          <p className="mt-2 text-sm text-muted">{MACHINE_BRANDS.join(", ")} and most other machines that read DST, PES, EXP or JEF files.</p>
-        </div>
-        <div>
-          <h2 className="text-base font-bold">Your files</h2>
-          <ul className="mt-2 space-y-1 text-sm">
-            <li><Link href="/dashboard" className="underline">My Files</Link></li>
-            <li><Link href="/#pricing" className="underline">Pricing</Link></li>
-          </ul>
-        </div>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0 text-base lg:col-span-3 lg:col-start-10">
+          <li><Link href="/#upload" className="link">Upload artwork</Link></li>
+          <li><Link href="/dashboard" className="link">My Files</Link></li>
+          <li><Link href="/#pricing" className="link">Pricing</Link></li>
+        </ul>
       </div>
-      <p className="border-t border-line py-4 text-center text-sm text-muted">
+      <p className="container border-t border-rule py-5 text-sm text-ink-2">
         © {new Date().getFullYear()} {BRAND_NAME}
       </p>
     </footer>

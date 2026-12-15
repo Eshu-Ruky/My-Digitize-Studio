@@ -153,7 +153,7 @@ export function UploadForm() {
             <h3 className="mb-2 text-base font-bold">Your artwork</h3>
             {svgPreviewUrl || rasterUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={svgPreviewUrl ?? rasterUrl ?? undefined} alt="Your uploaded artwork" className="mx-auto max-h-64 w-auto bg-[repeating-conic-gradient(#eee_0_25%,#fff_0_50%)] bg-[length:16px_16px]" />
+              <img src={svgPreviewUrl ?? rasterUrl ?? undefined} alt="Your uploaded artwork" className="mx-auto max-h-64 w-auto check-ground" />
             ) : (
               <p className="text-sm text-muted">We&apos;ll show {ext.slice(1).toUpperCase()} files on the stitch preview page.</p>
             )}

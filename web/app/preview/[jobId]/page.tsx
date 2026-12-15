@@ -66,7 +66,7 @@ export default function PreviewPage() {
           <p className="text-xl font-semibold">We&apos;re digitizing your design…</p>
           <p className="mt-2 text-muted">This usually takes under a minute. You can leave this page open.</p>
           <div className="mx-auto mt-6 h-2 w-64 overflow-hidden rounded bg-line">
-            <div className="h-full w-1/3 animate-pulse rounded bg-navy" />
+            <div className="h-full w-1/3 motion-safe:animate-pulse bg-navy" />
           </div>
         </div>
       </Shell>

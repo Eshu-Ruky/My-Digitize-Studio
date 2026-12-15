@@ -110,9 +110,9 @@ export function TextCustomizer({ mode, value, onChange, onOutline }: Props) {
       : null;
 
   return (
-    <fieldset className="card p-4">
-      <legend className="px-1 text-base font-bold">Type a Name / Text</legend>
-      <label className="flex items-center gap-2 font-semibold">
+    <fieldset className="rule-ink pt-4">
+      <legend className="float-left mb-3 w-full text-base font-bold">Type a Name / Text</legend>
+      <label className="clear-both flex items-center gap-2 font-semibold">
         <input
           type="checkbox"
           className="h-5 w-5"
@@ -153,7 +153,7 @@ export function TextCustomizer({ mode, value, onChange, onOutline }: Props) {
               </p>
             ) : (
               <div className="mt-2">
-                <button type="button" className="text-sm font-semibold text-navy underline" onClick={() => fontInput.current?.click()}>
+                <button type="button" className="text-sm font-semibold whitespace-nowrap text-navy underline" onClick={() => fontInput.current?.click()}>
                   Upload your own font (.ttf or .otf)
                 </button>
                 <input
