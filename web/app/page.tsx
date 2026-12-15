@@ -27,7 +27,7 @@ export default function Home() {
       <MachinesSection />
       <PricingSection />
 
-      <section id="upload" className="section border-y-2 border-rule-ink bg-paper-2">
+      <section id="upload" className="section border-y border-rule bg-paper-2">
         <div className="container">
           <h2>Start with your own artwork</h2>
           <div className="mt-12">

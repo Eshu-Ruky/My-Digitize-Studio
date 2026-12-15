@@ -38,7 +38,7 @@ export function Dropzone({ file, onFile, error }: { file: File | null; onFile: (
           setOver(false);
           take(e.dataTransfer.files[0]);
         }}
-        className={`dropzone flex flex-col items-center justify-center border border-dashed px-6 py-8 text-center ${over ? "border-navy bg-navy/5" : "border-muted bg-white"}`}
+        className={`dropzone flex rounded-[var(--radius-card)] flex-col items-center justify-center border border-dashed px-6 py-8 text-center ${over ? "border-navy bg-navy/5" : "border-muted bg-white"}`}
       >
         {file ? (
           <>

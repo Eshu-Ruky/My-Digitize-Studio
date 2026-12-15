@@ -34,8 +34,8 @@ function css(expr: string): string {
 }
 
 const token = (name: string) => `var(${name})`;
-const darker = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-ink))`);
-const lighter = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-white))`);
+const darker = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-shade))`);
+const lighter = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-light))`);
 
 function seeded(seed: number) {
   let s = seed;
@@ -127,7 +127,7 @@ function paintThread(ctx: CanvasRenderingContext2D, o: RenderObject, scale: numb
   if (settings.stitch !== "run") {
     ctx.save();
     if (puff) {
-      ctx.shadowColor = css("color-mix(in oklab, var(--color-ink) 55%, transparent)");
+      ctx.shadowColor = css("color-mix(in oklab, var(--color-shade) 55%, transparent)");
       ctx.shadowBlur = 1.4 * pxPerMm * dpr;
       ctx.shadowOffsetX = 0.9 * pxPerMm * dpr;
       ctx.shadowOffsetY = 1.1 * pxPerMm * dpr;

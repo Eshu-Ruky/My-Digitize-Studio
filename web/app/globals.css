@@ -1,32 +1,26 @@
-/* Hallmark · shape: Feature Stack · genre: editorial · theme: Loom (deal 1/3, seed online-embroidery-digitizing-studio-055c·b1b2c65c·2026-12-15·r0) · redesign: full · draw: 533c70 · job: try
- * hero: Banner · nav: edge-aligned · footer: colophon block · imagery: the product (the sample studio built on canvas, 3 stitch-engine renders) · signature: the sample studio stitching a design live with its count and price · loom: ecru
- * axes: light/roman-serif/cool · posture: committed · contrast: pass · fold: pass · hero-review: in-thread · finish-review: subagent · 6 findings · 5 resolved 1 partial · gap: the swatch row still wraps on a phone · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S5 R3 V4 · weakest: R, the studio carries many controls; grouped them under one selected object and cut a separate lettering panel */
-/* Hallmark · waive 8 · the page keeps its upload, pricing and formats sequence in new compositions · a redesign keeps the order of the embroidery content it found */
-/* Hallmark · waive 44c · Banner posture, the hero ends at 59% of the screen · the sample studio has to start above the fold */
-/* Hallmark · reworded "Turn your artwork into embroidery files" to "Embroidery digitizing and stitch editing, online" · the owner's brief repositions the page as a studio */
-/* Hallmark · reworded "How it works" to "From artwork to machine file", "Customize Colors & Text" to "Edit the stitch pattern", "Pricing" to "One price per design", "Machine formats" to "Files your machine reads" · 54 names a bare label over a list */
-/* Hallmark · dropped works with, your files · the footer is one colophon paragraph and keeps both facts and links */
-/* Hallmark · dismissed 49 · both labels carry whitespace-nowrap and fit a 320px screen on one line */
+/*
+ * Floss box: dusk purple ground, cream buttons, floss-coloured thread accents.
+ * Fraunces heads, DM Sans body, DM Mono figures. Colour values live in tokens.css.
+ */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
 
 /*
- * The project's older token names, pointed at the Loom tokens so the order,
+ * The project's older token names, pointed at the Floss box tokens so the order,
  * preview and dashboard screens share one system. Thread and fabric colours
  * are the sample studio's material: the canvas reads them from here.
  */
 @theme static {
-  --color-white: oklch(98.5% 0.006 85);
+  --color-white: var(--color-paper-2);
   --color-line: var(--color-rule);
   --color-navy: var(--color-accent);
   --color-navy-dark: var(--color-accent-2);
-  --color-thread: var(--color-error);
+  --color-thread: var(--color-floss-pink);
   --color-ok: var(--color-success);
-  --color-warn-bg: oklch(93% 0.05 90);
-  --color-warn-line: oklch(56% 0.11 80);
-  --color-check: oklch(90% 0.012 85);
+  --color-warn-bg: #3A3150;
+  --color-warn-line: var(--color-floss-mustard);
+  --color-check: var(--color-paper-3);
 
   --color-thread-navy: oklch(31% 0.085 262);
   --color-thread-red: oklch(47% 0.17 25);
@@ -41,18 +35,18 @@
   --color-fabric-pique: oklch(93% 0.008 240);
   --color-fabric-canvas: oklch(85% 0.04 85);
 
-  --font-display: var(--font-caslon), "Libre Caslon Text", ui-serif, Georgia, serif;
-  --font-body: var(--font-hanken), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-body: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
   --font-outlier: var(--font-dm-mono), ui-monospace, monospace;
   --font-sans: var(--font-body);
   --font-serif: var(--font-display);
   --font-mono: var(--font-outlier);
 
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
 }
 
 :root {
@@ -83,7 +77,7 @@ html {
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-accent bg-accent px-6 text-base font-medium whitespace-nowrap text-accent-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-accent bg-accent px-7 text-base font-semibold whitespace-nowrap text-accent-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-primary:hover {
@@ -98,11 +92,12 @@ html {
     transform: none;
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-ink bg-transparent px-5 text-base font-medium whitespace-nowrap text-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-ink/60 bg-transparent px-6 text-base font-medium whitespace-nowrap text-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-secondary:hover {
     background: var(--color-paper-2);
+    border-color: var(--color-ink);
   }
   .btn-secondary:active {
     transform: translateY(1px);
@@ -116,10 +111,10 @@ html {
     transition: border-color var(--dur-short) var(--ease-out);
   }
   .link:hover {
-    border-color: var(--color-accent);
+    border-color: var(--color-floss-pink);
   }
   .field {
-    @apply block min-h-11 w-full border border-muted bg-white px-3 text-base text-ink;
+    @apply block min-h-11 w-full rounded-lg border border-rule-ink bg-paper-2 px-3 text-base text-ink;
   }
   .field:focus-visible {
     outline: 2px solid var(--color-focus);
@@ -132,7 +127,7 @@ html {
     @apply mb-1 block text-sm font-medium text-ink;
   }
   .card {
-    @apply border border-rule bg-white;
+    @apply rounded-[var(--radius-card)] border border-rule bg-paper-2;
   }
   .num {
     font-family: var(--font-outlier);
@@ -153,7 +148,7 @@ html {
     outline-offset: 2px;
   }
   .seg {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center border border-muted bg-white px-4 text-sm font-medium whitespace-nowrap text-ink;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-rule-ink bg-paper-2 px-4 text-sm font-medium whitespace-nowrap text-ink;
     transition: background-color var(--dur-short) var(--ease-out);
   }
   .seg:hover {
@@ -164,17 +159,17 @@ html {
   }
   .seg[aria-pressed="true"],
   .seg[aria-selected="true"] {
-    @apply border-ink bg-ink text-paper;
+    @apply border-accent bg-accent text-accent-ink;
   }
   .seg:disabled {
     @apply cursor-not-allowed border-rule bg-paper-2 text-muted;
     transform: none;
   }
   .swatch {
-    @apply inline-block size-11 cursor-pointer border border-muted;
+    @apply inline-block size-11 cursor-pointer rounded-full border border-rule-ink;
   }
   .swatch[aria-pressed="true"] {
-    outline: 2px solid var(--color-ink);
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
   .swatch:active {
@@ -203,7 +198,7 @@ html {
     content: "\2212";
   }
   .faq summary:hover h3 {
-    color: var(--color-accent);
+    color: var(--color-floss-pink);
   }
   .check-ground {
     background: repeating-conic-gradient(var(--color-check) 0 25%, var(--color-white) 0 50%) 0 0 / 16px 16px;
@@ -223,6 +218,12 @@ html {
   .swatch:active {
     transform: none;
   }
+}
+
+/* The showcase slider's range input is invisible over the picture: ring the picture instead. */
+figure:has(.showcase-range:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
 }
 
 /* Engine previews are shown as rendered: no photograph treatment. */

@@ -66,7 +66,7 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
       ref={dialog}
       onClose={onClose}
       aria-labelledby="auth-title"
-      className="m-auto w-full max-w-md rounded-lg border border-line bg-white p-0 text-ink backdrop:bg-black/50"
+      className="m-auto w-full max-w-md rounded-[var(--radius-card)] border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
     >
       <div className="p-6">
         <div className="mb-4 flex items-start justify-between gap-4">
