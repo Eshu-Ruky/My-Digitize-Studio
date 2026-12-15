@@ -1,19 +1,13 @@
 "use client";
-import type { Provider } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { SITE_URL } from "@/lib/config";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "./AuthProvider";
 
 /**
- * Sign in / create account. Exactly four ways in: Google, Apple, Facebook,
- * and email + password. No magic links.
+ * Sign in / create account. Exactly two ways in: Google, and email +
+ * password. No magic links.
  */
-const PROVIDERS: { id: Provider; label: string }[] = [
-  { id: "google", label: "Continue with Google" },
-  { id: "apple", label: "Continue with Apple" },
-  { id: "facebook", label: "Continue with Facebook" },
-];
 
 export function AuthModal({ reason, onClose }: { reason?: string; onClose: () => void }) {
   const [tab, setTab] = useState<"signin" | "signup">("signin");
@@ -31,11 +25,11 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
   const notConfigured = !supabaseConfigured;
   const next = typeof window !== "undefined" ? window.location.pathname + window.location.search : "/";
 
-  async function oauth(provider: Provider) {
+  async function signInWithGoogle() {
     setError(null);
     setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOAuth({
-      provider,
+      provider: "google",
       options: { redirectTo: `${SITE_URL}/auth/callback?next=${encodeURIComponent(next)}` },
     });
     if (error) {
@@ -90,13 +84,9 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
           </p>
         )}
 
-        <div className="space-y-3">
-          {PROVIDERS.map((p) => (
-            <button key={p.id} type="button" className="btn-secondary w-full" disabled={busy || notConfigured} onClick={() => oauth(p.id)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
+        <button type="button" className="btn-secondary w-full" disabled={busy || notConfigured} onClick={signInWithGoogle}>
+          Continue with Google
+        </button>
 
         <div className="my-5 flex items-center gap-3 text-sm text-muted">
           <span className="h-px flex-1 bg-line" /> or use your email <span className="h-px flex-1 bg-line" />

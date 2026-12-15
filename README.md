@@ -20,8 +20,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 ## Setup
 
 1. **Supabase**: create a project, run `supabase/migrations/*.sql` (or
-   `supabase db push`). In Authentication → Providers enable Email (password),
-   Google, Apple and Facebook, and add `<site>/auth/callback` to the redirect
+   `supabase db push`). In Authentication → Providers enable Email (password)
+   and Google only, and add `<site>/auth/callback` to the redirect
    URLs. Leave magic links off.
 2. **Stripe**: test keys in `.env`; webhook endpoint
    `<api>/api/webhooks/stripe` for `checkout.session.completed`,

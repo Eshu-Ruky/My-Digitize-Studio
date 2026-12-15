@@ -3,7 +3,7 @@ import { SESSION_COOKIE } from "@/lib/session-token";
 import { supabaseServer } from "@/lib/supabase/server";
 
 /**
- * OAuth (Google, Apple, Facebook) and email-confirmation return here with a
+ * Google sign-in and email-confirmation return here with a
  * `code`. Exchange it for a session, attach this browser's guest designs and
  * orders to the account, and go back to the page the customer came from.
  */
