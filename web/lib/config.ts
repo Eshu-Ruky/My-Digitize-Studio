@@ -1,10 +1,10 @@
-/** Brand placeholder: set NEXT_PUBLIC_BRAND_NAME once a name is chosen. */
-export const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "BRAND_NAME";
+/** Brand name: FlossBox (Ruky, 2026-12-15). NEXT_PUBLIC_BRAND_NAME overrides it. */
+export const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "FlossBox";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
 
-export const MACHINE_BRANDS = ["Brother", "Tajima", "Barudan", "Janome", "Melco"] as const;
+export const MACHINE_BRANDS = ["Tajima", "Barudan", "Brother", "Melco", "Janome"] as const;
 
 export const FORMATS = [
   { id: "dst", label: ".DST", note: "Tajima, Barudan, most commercial machines" },

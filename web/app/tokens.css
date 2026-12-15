@@ -14,36 +14,45 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --color-error: #FF9B9B;
-  --color-success: #8FC1A0;
-  --color-paper: #1F1A2E;
-  --color-paper-2: #2A2440;
-  --color-paper-3: #352D50;
-  --color-ink: #FBF6FF;
-  --color-ink-2: #E4DAF0;
-  --color-muted: #C9BEDD;
-  --color-rule: #463C66;
-  --color-rule-ink: #6A5D94;
-  --color-accent: #FFF1D6;
-  --color-accent-2: #FFE2AE;
-  --color-accent-ink: #2A2440;
-  --color-focus: #F2C14E;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
-  --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: "DM Mono", ui-monospace, monospace;
-  --radius-card: 20px;
+  --color-error: #FCA5A5;
+  --color-success: #34D399;
+  --color-paper: #080B10;
+  --color-paper-2: #111621;
+  --color-paper-3: #171E2E;
+  --color-ink: #F8FAFC;
+  --color-ink-2: #CBD5E1;
+  --color-muted: #94A3B8;
+  --color-rule: #1F2737;
+  --color-rule-ink: #334058;
+  --color-accent: #F3D38A;
+  --color-accent-2: #F8DF9F;
+  --color-accent-ink: #0A0D12;
+  --color-focus: #F3D38A;
+  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, monospace;
+  --radius-card: 16px;
   --radius-pill: 999px;
   --shadow-card: none;
-  --tracking-display: -0.015em;
-  /* Floss box: the thread colours of the hero and showcase. */
-  --color-floss-pink: #F28CA6;
+  --tracking-display: -0.03em;
+  /* Studio: the CAD line colour (periwinkle) and the thread accents of the older sections. */
+  --color-floss-pink: #8E9BFF;
   --color-floss-mustard: #F2C14E;
   --color-floss-sage: #8FC1A0;
   --color-floss-sky: #8DB8E8;
-  --color-glow: #3A2F55;
+  --color-glow: #0D121B;
   /* Fixed shade and light for the studio canvas, whatever the theme. */
-  --color-shade: #120E1C;
+  --color-shade: #05070B;
   --color-light: #FFFFFF;
+  /* Industrial studio hero */
+  --color-obsidian: #080B10;
+  --color-periwinkle: #8E9BFF;
+  --color-periwinkle-glow: rgba(142, 155, 255, 0.45);
+  --color-gold: #F3D38A;
+  --color-gold-hover: #F8DF9F;
+  --color-gold-ink: #0A0D12;
+  --color-emerald: #34D399;
+  --color-slate-ink: #94A3B8;
 }
 :root {
   color-scheme: dark;

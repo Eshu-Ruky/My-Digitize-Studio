@@ -1,6 +1,7 @@
 import { Faq } from "@/components/home/Faq";
 import { FlatPuffShowcase } from "@/components/home/FlatPuffShowcase";
-import { Hero } from "@/components/home/Hero";
+import { Showcase } from "@/components/home/Showcase";
+import { HeroSection } from "@/components/hero/HeroSection";
 import { LoopSection } from "@/components/home/LoopSection";
 import { MachinesSection } from "@/components/home/MachinesSection";
 import { PricingSection } from "@/components/home/PricingSection";
@@ -10,7 +11,14 @@ import { UploadForm } from "@/components/UploadForm";
 export default function Home() {
   return (
     <>
-      <Hero />
+      <HeroSection />
+
+      <section id="examples" className="pt-[var(--section-gap-s)]">
+        <div className="container">
+          <h2 className="mb-10">More artwork, stitched by the same engine</h2>
+          <Showcase />
+        </div>
+      </section>
 
       <section id="studio" className="pt-12 pb-[var(--section-gap-s)]">
         <div className="container">

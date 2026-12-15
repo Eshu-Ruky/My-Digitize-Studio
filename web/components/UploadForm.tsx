@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ARTWORK_HANDOFF_EVENT } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
 import { money, PRICING, quote } from "@/lib/pricing";
@@ -68,6 +69,17 @@ export function UploadForm() {
       img.src = url;
     }
   }
+
+  // A file checked in the hero's upload panel arrives here.
+  const chooseRef = useRef(chooseFile);
+  useEffect(() => {
+    chooseRef.current = chooseFile;
+  });
+  useEffect(() => {
+    const take = (e: Event) => chooseRef.current((e as CustomEvent<File>).detail);
+    window.addEventListener(ARTWORK_HANDOFF_EVENT, take);
+    return () => window.removeEventListener(ARTWORK_HANDOFF_EVENT, take);
+  }, []);
 
   // Live preview of the SVG with the customer's colours. Shown through <img>, which never runs scripts.
   const svgPreviewUrl = useMemo(() => {

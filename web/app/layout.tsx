@@ -1,24 +1,23 @@
 import type { Metadata } from "next";
-import { DM_Mono, DM_Sans, Fraunces } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Footer } from "@/components/Footer";
-import { Navbar } from "@/components/Navbar";
+import { Navbar } from "@/components/hero/Navbar";
 import { BRAND_NAME } from "@/lib/config";
 import "./globals.css";
 
-const display = Fraunces({ subsets: ["latin"], axes: ["SOFT", "WONK", "opsz"], variable: "--font-fraunces", display: "swap" });
-const body = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
-const mono = DM_Mono({ weight: ["400", "500"], subsets: ["latin"], variable: "--font-dm-mono", display: "swap" });
+const sans = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata: Metadata = {
-  title: `${BRAND_NAME}: Online Embroidery Digitizing and Stitch Editing`,
+  title: `${BRAND_NAME}: Vector Logo to Embroidery File Digitizing`,
   description:
     "Upload your art, preview the stitches, download your embroidery file today. Flat and 3D puff digitizing with machine-ready DST, PES, EXP and JEF files at a flat price.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body className="flex min-h-screen flex-col">
         <AuthProvider>
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[var(--z-toast)] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-ink">
