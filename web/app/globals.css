@@ -1,10 +1,11 @@
 /*
- * Floss box: dusk purple ground, cream buttons, floss-coloured thread accents.
- * Fraunces heads, DM Sans body, DM Mono figures. Colour values live in tokens.css.
+ * Industrial studio: obsidian ground, gold actions, periwinkle CAD lines.
+ * Inter heads and body, JetBrains Mono figures. Colour values live in tokens.css.
  */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
+@import "./hero.css";
 
 /*
  * The project's older token names, pointed at the Floss box tokens so the order,
@@ -35,9 +36,9 @@
   --color-fabric-pique: oklch(93% 0.008 240);
   --color-fabric-canvas: oklch(85% 0.04 85);
 
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
-  --font-body: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: var(--font-dm-mono), ui-monospace, monospace;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: var(--font-jetbrains), ui-monospace, monospace;
   --font-sans: var(--font-body);
   --font-serif: var(--font-display);
   --font-mono: var(--font-outlier);
@@ -77,7 +78,7 @@ html {
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-accent bg-accent px-7 text-base font-semibold whitespace-nowrap text-accent-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-6 text-base font-semibold whitespace-nowrap text-accent-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-primary:hover {
@@ -92,7 +93,7 @@ html {
     transform: none;
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-ink/60 bg-transparent px-6 text-base font-medium whitespace-nowrap text-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-paper-2/90 px-6 text-base font-medium whitespace-nowrap text-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-secondary:hover {
@@ -218,37 +219,6 @@ html {
   .swatch:active {
     transform: none;
   }
-}
-
-/* Hero glow: four blurred floss lights drifting behind the headline. */
-.hero-glow {
-  position: absolute;
-  inset: -80px 0 auto;
-  height: 640px;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-.hero-glow i {
-  position: absolute;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  filter: blur(90px);
-  will-change: transform;
-  animation: var(--glow-move) ease-in-out infinite alternate;
-}
-.hero-glow i:nth-child(1) { background: var(--color-floss-pink); opacity: 0.38; left: 6%; top: -60px; --glow-move: glow-1 9s; }
-.hero-glow i:nth-child(2) { background: var(--color-floss-mustard); opacity: 0.16; right: 8%; top: 20px; --glow-move: glow-2 11s; }
-.hero-glow i:nth-child(3) { background: var(--color-floss-pink); opacity: 0.2; left: 40%; top: 240px; --glow-move: glow-3 10s; }
-.hero-glow i:nth-child(4) { background: var(--color-floss-sky); opacity: 0.28; right: 30%; top: -140px; --glow-move: glow-4 12s; }
-@keyframes glow-1 { to { transform: translate(220px, 90px); } }
-@keyframes glow-2 { to { transform: translate(-240px, 110px); } }
-@keyframes glow-3 { to { transform: translate(160px, -120px); } }
-@keyframes glow-4 { to { transform: translate(-120px, 160px); } }
-@media (max-width: 40rem) {
-  .hero-glow { height: 520px; }
-  .hero-glow i { width: 300px; height: 300px; filter: blur(60px); }
 }
 
 /* The showcase slider's range input is invisible over the picture: ring the picture instead. */
