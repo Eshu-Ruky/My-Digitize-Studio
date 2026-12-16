@@ -31,6 +31,8 @@ from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
 from . import svg_colors
 from .lettering_check import check_lettering
+from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
+                           true_stop_colors)
 from .puff_relief import add_puff_relief, mask_from_render
 from .shape_widths import design_bbox_mm, filled_shape_widths
 from .watermark import watermark_png
@@ -531,10 +533,63 @@ class Digitizer:
             png = Path(gen.get("raster") or svg_out.with_suffix(".png"))
         if not png.exists():
             raise DigitizeError("We couldn't draw the stitch preview.", "preview PNG missing")
+        if png.name == "preview.png":
+            self._restore_light_threads(png)
         if self.puff_ids and png.name == "preview.png":
             self._shade_puff(png)
         stats = self.cli.run("preview stats", ["preview", "stats", "--project", self.P])
+        self._true_stop_colors(stats)
         return png, stats
+
+    def _design_colors(self) -> list[str]:
+        try:
+            return svg_colors.list_colors((self.ws.work / "design.svg").read_bytes())
+        except (OSError, ValueError) as exc:
+            log.warning("design colours unreadable for %s: %s", self.spec.job_id, exc)
+            return []
+
+    def _true_stop_colors(self, stats: dict) -> None:
+        """The engine reads stop colours off its drawing, where light thread is
+        darkened (white shows as pale blue); put the sewn colours back."""
+        stops = [c for c in stats.get("color_stops", []) if isinstance(c, dict)]
+        fixed = true_stop_colors([c.get("rgb") for c in stops], self._design_colors())
+        for stop, color in zip(stops, fixed):
+            if color and color.lower() != str(stop.get("rgb") or "").lower():
+                stop["rgb"] = color
+
+    def _restore_light_threads(self, png: Path) -> None:
+        """Repaint white and near-white thread in its own colour (the engine
+        draws it tinted, see light_thread.py). One extra engine render per
+        three light colours, only when the design has any."""
+        light = [c for c in self._design_colors() if is_light(c)]
+        if not light:
+            return
+        try:
+            src = (self.ws.work / "design.svg").read_bytes()
+            with Image.open(png) as im:
+                size = im.size
+            masks = []
+            for n in range(0, len(light), len(MARKERS)):
+                batch = light[n:n + len(MARKERS)]
+                mark_svg = self.ws.work / f"light-mask-{n}.svg"
+                mark_svg.write_bytes(svg_colors.paint_by_color(src, dict(zip(batch, MARKERS)), "#000000"))
+                mark_project = str(self.ws.work / f"light-mask-{n}.inkstitch-cli.json")
+                mark_png = self.ws.out / f"light-mask-{n}.png"
+                self.cli.run("document open (light thread mask)", [
+                    "document", "open", "--project", mark_project, "--svg", str(mark_svg)])
+                self.cli.run("preview realistic (light thread mask)", [
+                    "preview", "realistic", "--project", mark_project, "--out", str(mark_png),
+                    "--dpi", "200", "--fabric-color", "#000000"])
+                render = mark_png.read_bytes()
+                for channel, color in enumerate(batch):
+                    mask = marker_mask(render, channel, size)
+                    if mask is None:
+                        log.warning("light thread mask size differs for %s; left as drawn", self.spec.job_id)
+                        return
+                    masks.append((color, mask))
+            png.write_bytes(restore_light_threads(png.read_bytes(), masks))
+        except (DigitizeError, OSError, ValueError) as exc:
+            log.warning("light thread repaint skipped for %s: %s", self.spec.job_id, exc)
 
     def _shade_puff(self, png: Path) -> None:
         """Render the design again with puff parts white and the rest black (same

@@ -33,3 +33,13 @@ def test_entities_are_not_resolved():
 <svg xmlns="http://www.w3.org/2000/svg"><text fill="#000">&x;</text></svg>"""
     out = apply_color_overrides(evil, {"#000": "#fff"})
     assert b"root:" not in out
+
+
+def test_paint_by_color_marks_chosen_colours():
+    from app.services.svg_colors import paint_by_color
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg"><style>.w{fill:#F8FAFC}</style>'
+           b'<path fill="#f8fafc"/><path style="fill:#1b2a4a;stroke:white"/><path class="w"/>'
+           b'<path fill="none"/></svg>')
+    out = paint_by_color(svg, {"#F8FAFC": "#ff0000", "#ffffff": "#00ff00"}, "#000000").decode()
+    assert 'fill="#ff0000"' in out and "fill:#000000" in out and "stroke:#00ff00" in out
+    assert ".w{fill:#ff0000}" in out and 'fill="none"' in out
