@@ -2,7 +2,17 @@
 export const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "FlossBox";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
-export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+/**
+ * The site's own address, for sign-in redirects. NEXT_PUBLIC_SITE_URL wins
+ * when set; otherwise the browser's current address is used, so a host only
+ * needs NEXT_PUBLIC_API_URL. Call it in the browser (event handlers).
+ */
+export function siteUrl(): string {
+  const fromEnv = process.env.NEXT_PUBLIC_SITE_URL;
+  if (fromEnv) return fromEnv.replace(/\/$/, "");
+  if (typeof window !== "undefined") return window.location.origin;
+  return "http://localhost:3000";
+}
 
 export const MACHINE_BRANDS = ["Tajima", "Barudan", "Brother", "Melco", "Janome"] as const;
 
