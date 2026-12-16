@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { SITE_URL } from "@/lib/config";
+import { siteUrl } from "@/lib/config";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { supabaseConfigured } from "./AuthProvider";
 
@@ -30,7 +30,7 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
     setBusy(true);
     const { error } = await supabaseBrowser().auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${SITE_URL}/auth/callback?next=${encodeURIComponent(next)}` },
+      options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` },
     });
     if (error) {
       setError(error.message);
@@ -52,7 +52,7 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: `${SITE_URL}/auth/callback?next=${encodeURIComponent(next)}` },
+        options: { emailRedirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` },
       });
       if (error) setError(error.message);
       else if (data.session) onClose();
