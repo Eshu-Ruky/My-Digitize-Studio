@@ -11,3 +11,9 @@ shapely>=2.1
 svgelements>=1.9
 fonttools>=4.40
 numpy>=1.24
+# Google (STORE_BACKEND=google, JOB_RUNNER=cloud_tasks)
+google-cloud-firestore>=2.19
+google-cloud-storage>=2.18
+google-cloud-tasks>=2.16
+google-auth>=2.35
+requests>=2.31

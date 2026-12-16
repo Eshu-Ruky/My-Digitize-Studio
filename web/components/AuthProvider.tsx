@@ -1,16 +1,18 @@
 "use client";
-import type { User } from "@supabase/supabase-js";
+import { onAuthStateChanged, signOut as firebaseSignOut } from "firebase/auth";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { claimGuestSession } from "@/lib/claim";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import { firebaseAuth, firebaseConfigured } from "@/lib/firebase";
 import { AuthModal } from "./AuthModal";
 
-export { supabaseConfigured } from "@/lib/supabase/env";
-import { supabaseConfigured } from "@/lib/supabase/env";
+export { firebaseConfigured } from "@/lib/firebase";
+
+/** The signed-in customer, as the pages need it. */
+export type AuthUser = { id: string; email: string | null };
 
 type AuthContextValue = {
-  user: User | null;
+  user: AuthUser | null;
   ready: boolean;
   /** Open the sign-in modal; `reason` is shown at the top. */
   openAuth: (reason?: string) => void;
@@ -29,32 +31,30 @@ export function useAuth() {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [ready, setReady] = useState(!supabaseConfigured);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [ready, setReady] = useState(!firebaseConfigured);
   const [modal, setModal] = useState<{ open: boolean; reason?: string }>({ open: false });
   const router = useRouter();
+  const lastUid = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!supabaseConfigured) return;
-    const supabase = supabaseBrowser();
-    supabase.auth.getUser().then(({ data }) => {
-      setUser(data.user);
+    if (!firebaseConfigured) return;
+    return onAuthStateChanged(firebaseAuth(), async (fbUser) => {
+      const uid = fbUser?.uid ?? null;
+      const changed = uid !== lastUid.current;
+      lastUid.current = uid;
+      // Guest designs and orders follow the customer into their account
+      // before the pages that list them load.
+      if (uid && changed) await claimGuestSession();
+      setUser(fbUser ? { id: fbUser.uid, email: fbUser.email } : null);
       setReady(true);
-      if (data.user) void claimGuestSession();
+      if (changed) router.refresh();
     });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      setUser(session?.user ?? null);
-      // Guest designs and orders follow the customer into their account,
-      // then server-rendered pages (My Files) re-render for the new user.
-      if (event === "SIGNED_IN" && session) void claimGuestSession().then(() => router.refresh());
-      if (event === "SIGNED_OUT") router.refresh();
-    });
-    return () => sub.subscription.unsubscribe();
   }, [router]);
 
   const openAuth = useCallback((reason?: string) => setModal({ open: true, reason }), []);
   const signOut = useCallback(async () => {
-    if (supabaseConfigured) await supabaseBrowser().auth.signOut();
+    if (firebaseConfigured) await firebaseSignOut(firebaseAuth());
     setUser(null);
   }, []);
 

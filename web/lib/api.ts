@@ -1,7 +1,7 @@
 "use client";
 import { API_URL } from "./config";
 import { getSessionToken } from "./session-token";
-import { supabaseBrowser } from "./supabase/client";
+import { firebaseAuth, firebaseConfigured } from "./firebase";
 
 export type ColorStop = { index: number; color: string; stitches: number };
 export type StitchMetadata = {
@@ -55,16 +55,21 @@ export class ApiError extends Error {
   }
 }
 
-/** Headers that prove who we are: the Supabase session if signed in, and the guest token. */
+/** Headers that prove who we are: the Firebase ID token if signed in, and the guest token. */
 async function authHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
   const token = getSessionToken();
   if (token) headers["X-Session-Token"] = token;
-  try {
-    const { data } = await supabaseBrowser().auth.getSession();
-    if (data.session) headers["Authorization"] = `Bearer ${data.session.access_token}`;
-  } catch {
-    // Supabase not configured: guest only
+  if (firebaseConfigured) {
+    try {
+      const auth = firebaseAuth();
+      await auth.authStateReady();
+      // refreshed by the SDK when it is about to expire
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+    } catch {
+      // not signed in: guest only
+    }
   }
   return headers;
 }
@@ -100,4 +105,8 @@ export const api = {
     const headers: Record<string, string> = opts.orderToken ? { "X-Order-Token": opts.orderToken } : {};
     return request<{ url: string; filename: string }>(`/api/jobs/${jobId}/download?${q}`, { headers });
   },
+  /** The signed-in customer's designs, newest first. */
+  myJobs: () => request<{ jobs: Job[] }>("/api/me/jobs"),
+  /** Attach this browser's guest designs and orders to the signed-in account. */
+  claim: () => request<{ claimed_jobs: number; claimed_orders: number }>("/api/claim", { method: "POST" }),
 };

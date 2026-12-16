@@ -1,7 +1,8 @@
 """Who is calling, and do they own this job or order.
 
 A caller can prove ownership three ways:
-* `Authorization: Bearer <supabase access token>` for a signed-in user;
+* `Authorization: Bearer <token>` for a signed-in user: a Firebase ID token
+  (STORE_BACKEND=google) or a Supabase access token;
 * `X-Session-Token: <guest token>` from the browser that uploaded;
 * `X-Order-Token: <order download_token>` (download endpoint only), which the
   order page receives after the Stripe redirect, so a buyer can download on any

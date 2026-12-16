@@ -1,13 +1,48 @@
 "use client";
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+} from "firebase/auth";
 import { useEffect, useRef, useState } from "react";
-import { siteUrl } from "@/lib/config";
-import { supabaseBrowser } from "@/lib/supabase/client";
-import { supabaseConfigured } from "./AuthProvider";
+import { firebaseAuth } from "@/lib/firebase";
+import { firebaseConfigured } from "./AuthProvider";
 
 /**
  * Sign in / create account. Exactly two ways in: Google, and email +
  * password. No magic links.
  */
+
+/** Firebase error codes in plain English. */
+function message(e: unknown): string {
+  const code = (e as { code?: string })?.code ?? "";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+    case "auth/invalid-login-credentials":
+      return "That email and password don't match.";
+    case "auth/email-already-in-use":
+      return "There's already an account with that email. Sign in instead.";
+    case "auth/weak-password":
+      return "Please choose a password of at least 8 characters.";
+    case "auth/invalid-email":
+      return "Please check the email address.";
+    case "auth/too-many-requests":
+      return "Too many tries. Please wait a minute and try again.";
+    case "auth/network-request-failed":
+      return "We couldn't reach the sign-in service. Check your connection and try again.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return "";
+    default:
+      return "Sign-in didn't work. Please try again.";
+  }
+}
 
 export function AuthModal({ reason, onClose }: { reason?: string; onClose: () => void }) {
   const [tab, setTab] = useState<"signin" | "signup">("signin");
@@ -22,20 +57,25 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
     dialog.current?.showModal();
   }, []);
 
-  const notConfigured = !supabaseConfigured;
-  const next = typeof window !== "undefined" ? window.location.pathname + window.location.search : "/";
+  const notConfigured = !firebaseConfigured;
 
   async function signInWithGoogle() {
     setError(null);
     setBusy(true);
-    const { error } = await supabaseBrowser().auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` },
-    });
-    if (error) {
-      setError(error.message);
-      setBusy(false);
+    const auth = firebaseAuth();
+    const provider = new GoogleAuthProvider();
+    try {
+      await signInWithPopup(auth, provider);
+      onClose();
+    } catch (e) {
+      // Some phone browsers block pop-ups: go to Google and come back instead.
+      if ((e as { code?: string })?.code === "auth/popup-blocked") {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
+      setError(message(e) || null);
     }
+    setBusy(false);
   }
 
   async function submit(e: React.FormEvent) {
@@ -43,20 +83,37 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
     setError(null);
     setNotice(null);
     setBusy(true);
-    const supabase = supabaseBrowser();
-    if (tab === "signin") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setError(error.message === "Invalid login credentials" ? "That email and password don't match." : error.message);
-      else onClose();
-    } else {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` },
-      });
-      if (error) setError(error.message);
-      else if (data.session) onClose();
-      else setNotice("Account created. Check your email for a link to confirm your address, then sign in.");
+    const auth = firebaseAuth();
+    try {
+      if (tab === "signin") {
+        await signInWithEmailAndPassword(auth, email, password);
+      } else {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        // A confirmation email; the account works straight away.
+        sendEmailVerification(cred.user).catch(() => {});
+      }
+      onClose();
+    } catch (err) {
+      setError(message(err) || null);
+    }
+    setBusy(false);
+  }
+
+  async function resetPassword() {
+    setError(null);
+    setNotice(null);
+    if (!email) {
+      setError("Type your email address above first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await sendPasswordResetEmail(firebaseAuth(), email);
+      setNotice("If there's an account for that email, a link to choose a new password is on its way.");
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === "auth/invalid-email") setError(message(err));
+      else setNotice("If there's an account for that email, a link to choose a new password is on its way.");
     }
     setBusy(false);
   }
@@ -80,7 +137,7 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
         {reason && <p className="mb-4 text-muted">{reason}</p>}
         {notConfigured && (
           <p className="mb-4 rounded border border-warn-line bg-warn-bg p-3 text-sm">
-            Sign-in isn&apos;t set up yet (the Supabase project URL or publishable key is missing).
+            Sign-in isn&apos;t set up yet (the Firebase settings are missing).
           </p>
         )}
 
@@ -110,6 +167,11 @@ export function AuthModal({ reason, onClose }: { reason?: string; onClose: () =>
               onChange={(e) => setPassword(e.target.value)}
             />
             {tab === "signup" && <p className="mt-1 text-sm text-muted">At least 8 characters.</p>}
+            {tab === "signin" && (
+              <button type="button" className="mt-1 text-sm font-semibold text-navy underline" disabled={busy || notConfigured} onClick={resetPassword}>
+                Forgot your password?
+              </button>
+            )}
           </div>
           {error && <p role="alert" className="text-sm font-semibold text-thread">{error}</p>}
           {notice && <p role="status" className="text-sm font-semibold text-ok">{notice}</p>}

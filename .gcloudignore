@@ -1,0 +1,7 @@
+# What `gcloud builds submit` leaves out of the upload (the API image needs
+# api/, fonts/ and shared/ only).
+.git
+.github
+web/
+**/__pycache__/
+**/.pytest_cache/
