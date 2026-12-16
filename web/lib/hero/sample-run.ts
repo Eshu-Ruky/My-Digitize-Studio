@@ -16,9 +16,9 @@ export const SAMPLE_RUN = {
   satinBorderMm: 3.3,
   format: ".DST",
   threads: [
-    { hex: "#D4A852", name: "Gold", stitches: 10624 },
-    { hex: "#1B294A", name: "Navy", stitches: 7244 },
-    { hex: "#C9D8E8", name: "Pale blue", stitches: 3563 },
+    { hex: "#D4A853", name: "Gold", stitches: 10624 },
+    { hex: "#1B2A4A", name: "Navy", stitches: 7244 },
+    { hex: "#F8FAFC", name: "White", stitches: 3563 },
   ],
   /** Stitches per cm² in 24 columns, left to right, read from the DST. */
   density: [218, 160, 263, 363, 327, 291, 366, 356, 436, 380, 384, 403, 408, 365, 392, 363, 353, 376, 293, 385, 335, 265, 144, 215],

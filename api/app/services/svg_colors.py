@@ -131,3 +131,36 @@ def paint_by_id(svg_bytes: bytes, ids: set[str], inside: str, outside: str) -> b
 
     walk(root, False)
     return etree.tostring(root, xml_declaration=True, encoding="utf-8")
+
+
+def paint_by_color(svg_bytes: bytes, colors: dict[str, str], outside: str) -> bytes:
+    """Recolour every coloured fill/stroke: colours in `colors` ({"#old": "#new"})
+    get their new colour, every other colour gets `outside`. Used for render masks."""
+    clean = {normalize(k): v for k, v in colors.items() if normalize(k)}
+    root = parse(svg_bytes)
+
+    def pick(val: str) -> str | None:
+        norm = normalize(val)
+        if not norm:
+            return None
+        return clean.get(norm, outside)
+
+    for el in root.iter():
+        if not isinstance(el.tag, str):
+            continue
+        for prop in ("fill", "stroke"):
+            val = el.get(prop)
+            if val is not None and pick(val):
+                el.set(prop, pick(val))
+        style = el.get("style")
+        if style:
+            el.set("style", _CSS_DECL_RE.sub(
+                lambda m: f"{m.group('prop')}:{pick(m.group('val'))}"
+                if m.group("prop").lower() in ("fill", "stroke") and pick(m.group("val")) else m.group(0),
+                style))
+        if etree.QName(el).localname == "style" and el.text:
+            el.text = _CSS_DECL_RE.sub(
+                lambda m: f"{m.group('prop')}:{pick(m.group('val'))}"
+                if m.group("prop").lower() in ("fill", "stroke") and pick(m.group("val")) else m.group(0),
+                el.text)
+    return etree.tostring(root, xml_declaration=True, encoding="utf-8")
