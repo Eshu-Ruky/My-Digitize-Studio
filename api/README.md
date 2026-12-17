@@ -31,6 +31,14 @@ pip install "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-R
 cli-anything-inkstitch doctor
 ```
 
+The Docker image installs the CLI at the commit pinned in `api/cli-version.txt`
+(use `@<that commit>` above to match it). The **Update stitch engine** workflow
+(`.github/workflows/cli-update.yml`) checks the CLI every hour; when it has
+changed, it builds the image, runs the real-engine samples from
+`scripts/smoke_real_engine.py`, and only if they all finish commits the new pin
+to `main`, which redeploys the API. A failing CLI version opens an issue and is
+not deployed.
+
 `libwayland-server0` matters: the Ink/Stitch release bundles `libgbm.so.1`,
 which links against it, and every engine call fails without it.
 

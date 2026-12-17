@@ -8,7 +8,6 @@ FROM python:3.12-slim-bookworm
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG INKSTITCH_VERSION=3.3.0
-ARG CLI_REF=main
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -48,8 +47,17 @@ RUN python -m venv "$VIRTUAL_ENV"
 
 # The CLI with the extras the pipeline uses: trace (document import-image) and
 # satin (tools text-to-satin / shapes-to-satin).
-RUN pip install --no-cache-dir \
-    "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@${CLI_REF}"
+# api/cli-version.txt pins the CLI commit. The "Update stitch engine" workflow
+# moves the pin once a new CLI version passes the sample jobs, and that commit
+# redeploys the site. Copying the file here means a new pin rebuilds from this
+# step on; with a branch name, a cached layer would keep the old CLI forever.
+# --build-arg CLI_REF=<branch or commit> overrides the pin for a one-off test.
+ARG CLI_REF=
+COPY --chown=app api/cli-version.txt /tmp/cli-version.txt
+RUN ref="${CLI_REF:-$(tr -d '[:space:]' < /tmp/cli-version.txt)}" \
+ && echo "Installing cli-anything-inkstitch at $ref" \
+ && pip install --no-cache-dir \
+    "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@${ref}"
 
 # Exact param schemas (engine clamps, dropdown values) mined from the matching
 # engine source; without it the CLI falls back to a bootstrap schema and says

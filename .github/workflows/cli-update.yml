@@ -1,0 +1,126 @@
+# Keeps the stitch engine on the latest cli-anything-inkstitch.
+#
+# Every hour (and whenever "Run workflow" is pressed) this compares the CLI's
+# newest commit on main with the pin in api/cli-version.txt. When they differ
+# it builds the API image with the new CLI, runs sample jobs through the real
+# engine, and only if every sample finishes does it commit the new pin to main.
+# That commit is what redeploys the API (Render auto-deploys pushes to main).
+# A CLI version that fails stays out: the site keeps the last good one, and an
+# issue names the failing commit so it isn't retried until the CLI moves again.
+#
+# The hourly check takes seconds; the build and samples (about 10-15 minutes)
+# only run when the CLI has actually changed. The repository is public, so
+# GitHub Actions minutes are free.
+name: Update stitch engine
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  # Lets the CLI repository announce a change at once instead of waiting for
+  # the hourly check (needs a token there; optional).
+  repository_dispatch:
+    types: [cli-updated]
+
+concurrency:
+  group: cli-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  CLI_REPO: https://github.com/Eshu-Ruky/cli-anything-inkstitch
+  PIN_FILE: api/cli-version.txt
+  # Real-engine samples from api/scripts/smoke_real_engine.py: artwork, 3D puff
+  # lettering, plain lettering, and white thread.
+  SMOKE_CASES: std_svg puff_svg text_only puff_text wolf
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Look for a new CLI version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(git ls-remote "$CLI_REPO" refs/heads/main | cut -f1)"
+          pinned="$(tr -d '[:space:]' < "$PIN_FILE")"
+          [ -n "$latest" ] || { echo "Could not read the CLI's main branch"; exit 1; }
+          echo "Pinned: $pinned  Latest: $latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "short=${latest:0:7}" >> "$GITHUB_OUTPUT"
+          if [ "$latest" = "$pinned" ]; then
+            echo "Already up to date."; echo "update=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # A version that already failed has an open issue; don't rebuild it every hour.
+          known="$(gh issue list --state open --search "\"${latest:0:7}\" in:title" --json number --jq 'length')"
+          if [ "$known" != "0" ]; then
+            echo "CLI ${latest:0:7} already failed the samples (open issue). Skipping."
+            echo "update=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "update=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the engine image with the new CLI
+        if: steps.check.outputs.update == 'true'
+        run: |
+          echo "${{ steps.check.outputs.latest }}" > "$PIN_FILE"
+          docker build -f api/Dockerfile -t digitize-api .
+
+      - name: Run sample jobs through the real engine
+        if: steps.check.outputs.update == 'true'
+        run: |
+          mkdir -p smoke-out && chmod 777 smoke-out
+          docker run --rm -v "$PWD/api/scripts:/scripts:ro" -v "$PWD/smoke-out:/out" digitize-api \
+            python /scripts/smoke_real_engine.py $SMOKE_CASES
+          failed=0
+          for c in $SMOKE_CASES; do
+            status="$(jq -r .status "smoke-out/$c/job.json" 2>/dev/null || echo missing)"
+            echo "$c: $status"
+            [ "$status" = "preview_ready" ] || failed=1
+          done
+          [ "$failed" = 0 ] || { echo "::error::A sample job did not finish with the new CLI"; exit 1; }
+
+      - name: Keep the sample previews
+        if: always() && steps.check.outputs.update == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: samples-cli-${{ steps.check.outputs.short }}
+          path: smoke-out/*/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Commit the new pin (redeploys the site)
+        if: steps.check.outputs.update == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$PIN_FILE"
+          git commit -m "Update the stitch engine CLI to ${{ steps.check.outputs.short }}" \
+            -m "Sample jobs ($SMOKE_CASES) passed with $CLI_REPO/commit/${{ steps.check.outputs.latest }}"
+          for i in 1 2 3; do
+            git pull --rebase -q origin main && git push origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
+
+      - name: Report a CLI version that failed
+        if: failure() && steps.check.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "New CLI version ${{ steps.check.outputs.short }} failed the sample jobs" \
+            --body "The site is still on the last good CLI version (api/cli-version.txt); nothing was deployed.
+
+          CLI commit: $CLI_REPO/commit/${{ steps.check.outputs.latest }}
+          Run log and sample previews: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Fix the CLI and push again: the next hourly check picks up the new commit. Close this issue to retry this same commit."
