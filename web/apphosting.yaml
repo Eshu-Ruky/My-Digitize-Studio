@@ -1,0 +1,16 @@
+# Firebase App Hosting settings for the website (backend root directory: web).
+# The API address is set in the Firebase console (App Hosting > flossbox >
+# Settings > Environment > NEXT_PUBLIC_API_URL), because it is only known once
+# deploy/google/setup.sh has run; console values override this file.
+# The Firebase web settings arrive automatically (FIREBASE_WEBAPP_CONFIG,
+# mapped in next.config.ts). No secrets are needed here.
+runConfig:
+  minInstances: 0   # scale to zero when nobody is visiting: no idle cost
+  maxInstances: 3   # a ceiling on surprise bills
+  cpu: 1
+  memoryMiB: 512
+  concurrency: 80
+
+env:
+  - variable: NEXT_PUBLIC_BRAND_NAME
+    value: FlossBox

@@ -1,8 +1,7 @@
 /**
  * Anonymous guest token, created on first upload and kept in localStorage and
- * a cookie (the cookie lets the OAuth callback route claim guest jobs on the
- * server). Signing in attaches every job and order with this token to the
- * account (supabase function claim_guest_session).
+ * a cookie. Signing in attaches every job and order with this token to the
+ * account (POST /api/claim, lib/claim.ts).
  */
 const KEY = "dm_session_token";
 export const SESSION_COOKIE = KEY;

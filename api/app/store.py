@@ -1,9 +1,11 @@
 """Database and storage access.
 
-Everything the routers and the digitizer need from Supabase goes through the
-`Store` protocol, so tests run against `MemoryStore` and the Supabase client
-is created in one place. The service-role key bypasses RLS: never expose this
-client's results to a caller without an ownership check (app/auth.py).
+Everything the routers and the digitizer need from the database, file
+storage and sign-in goes through the `Store` protocol. Three implementations:
+`SupabaseStore` (the original setup), `GoogleStore` (Firestore, Cloud Storage
+and Firebase Authentication, in google_store.py) and `MemoryStore` for tests.
+Both real stores use admin credentials that bypass client-side rules: never
+expose their results to a caller without an ownership check (app/auth.py).
 """
 from __future__ import annotations
 
@@ -34,10 +36,16 @@ class Store(Protocol):
     def get_order_by_stripe_session(self, stripe_session_id: str) -> dict | None: ...
     def update_order(self, order_id: str, fields: dict) -> dict: ...
     def paid_order_for_job(self, job_id: str) -> dict | None: ...
+    def list_jobs_for_user(self, user_id: str, limit: int = 100) -> list[dict]: ...
+    def claim_guest_session(self, user_id: str, session_token: str) -> tuple[int, int]:
+        """Give unowned jobs and orders with this guest token to the user.
+        Returns (jobs, orders) claimed. Never moves another user's rows."""
+        ...
     # storage
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None: ...
     def public_url(self, bucket: str, path: str) -> str: ...
     def signed_url(self, bucket: str, path: str, seconds: int, download_name: str | None = None) -> str: ...
+    def download(self, bucket: str, path: str) -> bytes: ...
     # auth
     def user_id_for_access_token(self, token: str) -> str | None: ...
 
@@ -88,6 +96,18 @@ class SupabaseStore:
         return self._one(self.client.table("orders").select("*").eq("job_id", job_id)
                          .eq("status", "paid").limit(1).execute())
 
+    def list_jobs_for_user(self, user_id: str, limit: int = 100) -> list[dict]:
+        resp = (self.client.table("digitize_jobs").select("*").eq("user_id", user_id)
+                .order("created_at", desc=True).limit(limit).execute())
+        return list(resp.data or [])
+
+    def claim_guest_session(self, user_id: str, session_token: str) -> tuple[int, int]:
+        jobs = (self.client.table("digitize_jobs").update({"user_id": user_id})
+                .eq("session_token", session_token).is_("user_id", "null").execute())
+        orders = (self.client.table("orders").update({"user_id": user_id})
+                  .eq("session_token", session_token).is_("user_id", "null").execute())
+        return len(jobs.data or []), len(orders.data or [])
+
     # -- storage ------------------------------------------------------------
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
         self.client.storage.from_(bucket).upload(
@@ -101,6 +121,9 @@ class SupabaseStore:
         resp = self.client.storage.from_(bucket).create_signed_url(path, seconds, options)
         # supabase-py has used both spellings across releases
         return resp.get("signedURL") or resp.get("signedUrl") or resp["signed_url"]
+
+    def download(self, bucket: str, path: str) -> bytes:
+        return self.client.storage.from_(bucket).download(path)
 
     # -- auth ---------------------------------------------------------------
     def user_id_for_access_token(self, token: str) -> str | None:
@@ -169,8 +192,29 @@ class MemoryStore:
                 return copy.deepcopy(row)
         return None
 
+    def list_jobs_for_user(self, user_id: str, limit: int = 100) -> list[dict]:
+        rows = [r for r in self.jobs.values() if r.get("user_id") == user_id]
+        rows.sort(key=lambda r: r["created_at"], reverse=True)
+        return copy.deepcopy(rows[:limit])
+
+    def claim_guest_session(self, user_id: str, session_token: str) -> tuple[int, int]:
+        counts = []
+        for table in (self.jobs, self.orders):
+            n = 0
+            for row in table.values():
+                if row.get("session_token") == session_token and not row.get("user_id"):
+                    row["user_id"] = user_id
+                    n += 1
+            counts.append(n)
+        return counts[0], counts[1]
+
     def upload(self, bucket: str, path: str, data: bytes, content_type: str) -> None:
         self.objects[(bucket, path)] = (data, content_type)
+
+    def download(self, bucket: str, path: str) -> bytes:
+        if (bucket, path) not in self.objects:
+            raise FileNotFoundError(path)
+        return self.objects[(bucket, path)][0]
 
     def public_url(self, bucket: str, path: str) -> str:
         return f"memory://{bucket}/{path}"
@@ -201,5 +245,16 @@ def _supabase_store() -> SupabaseStore:
     return SupabaseStore(s.supabase_url, s.supabase_admin_key)
 
 
+@lru_cache
+def _google_store():
+    from .google_store import GoogleStore  # Google client libraries load only when used
+
+    return GoogleStore.from_settings(get_settings())
+
+
 def get_store() -> Store:
-    return _override if _override is not None else _supabase_store()
+    if _override is not None:
+        return _override
+    if get_settings().store_backend == "google":
+        return _google_store()
+    return _supabase_store()

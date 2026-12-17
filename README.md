@@ -12,41 +12,50 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 | Path | What |
 |---|---|
 | `web/` | Next.js App Router, React, TypeScript, Tailwind. Landing + upload, `/preview/[jobId]`, `/order/[orderId]`, `/dashboard`, auth modal |
-| `api/` | FastAPI: `POST /api/digitize`, `GET /api/jobs/{id}`, `POST /api/checkout`, `POST /api/webhooks/stripe`, `GET /api/orders/{id}`, `GET /api/jobs/{id}/download`. CLI adapter in `app/services/digitizer.py`. Dockerfile |
-| `supabase/migrations/` | Tables, RLS, guest claiming, storage buckets |
+| `api/` | FastAPI: `POST /api/digitize`, `GET /api/jobs/{id}`, `POST /api/checkout`, `POST /api/webhooks/stripe`, `GET /api/orders/{id}`, `GET /api/jobs/{id}/download`, `GET /api/me/jobs`, `POST /api/claim`; worker: `POST /internal/jobs/{id}/run`. CLI adapter in `app/services/digitizer.py`. Dockerfile |
+| `deploy/google/`, `firebase/` | Google setup and deploy scripts, Firestore rules and indexes |
+| `supabase/migrations/` | The original Supabase schema (until the data is copied to Google) |
 | `fonts/` | Built-in OFL fonts and `catalog.json` (3D puff compatibility) |
 | `shared/pricing.json` | Prices (placeholders), read by both apps |
 
-## Setup
+## Hosting (Google)
 
-1. **Supabase**: create a project, run `supabase/migrations/*.sql` (or
-   `supabase db push`). In Authentication → Providers enable Email (password)
-   and Google only, and add `<site>/auth/callback` to the redirect
-   URLs. Leave magic links off.
-2. **Stripe**: test keys in `.env`; webhook endpoint
-   `<api>/api/webhooks/stripe` for `checkout.session.completed`,
-   `checkout.session.async_payment_succeeded` and `checkout.session.expired`.
-3. **Env**: copy `.env.example` to `web/.env.local` and `api/.env` and fill in.
+Everything runs on one Google/Firebase project (see
+[deploy/google/README.md](deploy/google/README.md)):
 
-   Where each Supabase value goes (dashboard → Project Settings → API Keys):
+| Part | Google service |
+|---|---|
+| Website (`web/`) | Firebase App Hosting, root directory `web`, backend id `flossbox` |
+| API (`api/`, `SERVICE_ROLE=api`) | Cloud Run service `flossbox-api` (public) |
+| Stitch engine (same image, `SERVICE_ROLE=worker`) | Cloud Run service `flossbox-worker` (private), fed by the Cloud Tasks queue `flossbox-digitize` |
+| Sign-in | Firebase Authentication: Google and email/password only, no magic links |
+| Designs and orders | Firestore (rules deny every browser; only the API reads and writes) |
+| Previews, stitch files, uploads | Cloud Storage: `<project>-flossbox-previews` (public), `<project>-flossbox-files` (private, signed links) |
+| Stripe keys | Secret Manager |
 
-   | Value | Variable | Where it lives |
-   |---|---|---|
-   | Project URL | `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_URL` | web host and API host |
-   | Publishable key `sb_publishable_...` | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | web host (public; sent to browsers, RLS protects the data) |
-   | Secret key `sb_secret_...` | `SUPABASE_SECRET_KEY` | API host's environment settings only |
+First time: `bash deploy/google/setup.sh <project-id>` in Cloud Shell. After
+that, every change on `main` deploys itself: the website through App Hosting,
+the API and engine through `.github/workflows/deploy-google.yml` (also after
+each stitch-engine pin move). `bash deploy/google/deploy.sh` redeploys by hand.
 
-   The project URL and publishable key are already in `web/.env` (public
-   values only, committed). The secret key bypasses Row Level Security: keep it out of the repo, out of
-   any `NEXT_PUBLIC_` variable and out of chat. The older names
-   `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` still work.
-   `NEXT_PUBLIC_` values are built into the site, so redeploy the web app
-   after changing them.
-4. **API**: see [api/README.md](api/README.md) (Docker image recommended).
-5. **Web**:
+The Supabase code (`STORE_BACKEND=supabase`, `supabase/migrations/`) stays
+until the data has been copied with `api/scripts/migrate_supabase_to_google.py`.
+
+## Local development
+
+1. **API**: see [api/README.md](api/README.md). Without Google credentials it
+   still runs its tests against an in-memory store; `STORE_BACKEND=google`
+   needs `GOOGLE_PROJECT_ID`, `GCS_PREVIEWS_BUCKET`, `GCS_FILES_BUCKET` and
+   Application Default Credentials (`gcloud auth application-default login`).
+2. **Web**: set the `NEXT_PUBLIC_FIREBASE_*` values from Firebase console >
+   Project settings > Your apps (public values) and `NEXT_PUBLIC_API_URL` in
+   `web/.env.local`, then:
    ```bash
    cd web && npm install && npm run dev
    ```
+3. **Stripe**: test keys; webhook endpoint `<api>/api/webhooks/stripe` for
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`
+   and `checkout.session.expired`.
 
 ## Brand
 
@@ -58,5 +67,8 @@ placeholder.
 
 ```bash
 cd api && pytest                      # pipeline, auth, checkout, webhook, download (fake CLI)
+# Firestore tests run when the emulator is up:
+#   gcloud emulators firestore start --host-port=127.0.0.1:8085 &
+#   FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 pytest tests/test_google.py
 cd web && npm run typecheck && npm run lint && npm run build
 ```

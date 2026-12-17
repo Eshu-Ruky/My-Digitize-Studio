@@ -1,0 +1,13 @@
+# Builds the API/engine image from the repository root (it copies fonts/ and
+# shared/) and pushes it to Artifact Registry. Used by deploy.sh, and can be
+# attached to a Cloud Build trigger on pushes to main.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "api/Dockerfile",
+           "-t", "us-central1-docker.pkg.dev/$PROJECT_ID/flossbox/api:latest", "."]
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/flossbox/api:latest
+timeout: 3600s
+options:
+  # required when the build runs as its own service account (flossbox-build)
+  logging: CLOUD_LOGGING_ONLY

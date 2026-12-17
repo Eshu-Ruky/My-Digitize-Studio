@@ -1,7 +1,8 @@
-"""POST /api/digitize: take the upload, create the job, start the background task."""
+"""POST /api/digitize: take the upload, create the job, start it (services/job_queue.py)."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Literal
@@ -12,11 +13,13 @@ from ..auth import Caller, get_caller
 from ..catalog import font_catalog, pricing_table
 from ..config import get_settings
 from ..pricing import SizeTooLarge, quote
-from ..services.digitizer import FONT_EXTS, RASTER_EXTS, VECTOR_EXTS, Workspace, run_digitize_job
+from ..services.digitizer import FONT_EXTS, RASTER_EXTS, VECTOR_EXTS, Workspace
+from ..services.job_queue import start_job
 from ..services.svg_colors import normalize
 from ..store import Store, get_store
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 40
 
@@ -172,5 +175,12 @@ async def create_job(
         store.update_job(job_id, {"status": "failed", "error_message": "Upload too large."})
         raise
 
-    background.add_task(run_digitize_job, job_id)
+    try:
+        start_job(job_id, ws, settings=settings, store=store, background=background)
+    except Exception as exc:
+        log.exception("could not start job %s", job_id)
+        ws.remove()
+        store.update_job(job_id, {"status": "failed",
+                                  "error_message": "We couldn't start on your design. Please try again."})
+        raise HTTPException(status_code=503, detail="We couldn't start on your design. Please try again.") from exc
     return {"job_id": job_id, "status": "queued"}

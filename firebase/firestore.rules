@@ -1,0 +1,11 @@
+rules_version = '2';
+// No browser reads or writes Firestore. Every order and design goes through
+// the API (Cloud Run), which checks who owns what and uses its own service
+// account, which these rules do not apply to.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

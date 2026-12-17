@@ -18,6 +18,36 @@ class Settings(BaseSettings):
     # Public URL of the web app, for Stripe redirects and CORS.
     web_base_url: str = "http://localhost:3000"
 
+    # Where rows, files and sign-in live: "supabase" (the original setup) or
+    # "google" (Firestore, Cloud Storage and Firebase Authentication).
+    store_backend: str = "supabase"
+
+    # ---- Google (store_backend=google) ----
+    # The Google Cloud / Firebase project id. Firebase ID tokens are checked
+    # against it, and Firestore lives in it.
+    google_project_id: str = ""
+    # Cloud Storage buckets. Previews are public (watermarked); stitch files
+    # and uploaded artwork are private and reached only through signed URLs.
+    gcs_previews_bucket: str = ""
+    gcs_files_bucket: str = ""
+    # Service account that signs download URLs (Cloud Run's runtime account).
+    # Blank = the account the credentials belong to.
+    gcs_signing_service_account: str = ""
+
+    # ---- How a digitize job is run ----
+    # "background": in this process after the upload returns (one server).
+    # "cloud_tasks": queued in Google Cloud Tasks, which calls the worker
+    # service's /internal/jobs/{id}/run and keeps it busy until the job ends.
+    # Cloud Run gives no CPU to work left running after a response, so
+    # "background" must not be used there.
+    job_runner: str = "background"
+    # "api" serves the public routes; "worker" serves only the job route that
+    # Cloud Tasks calls (a separate Cloud Run service that is not public).
+    service_role: str = "api"
+    tasks_queue: str = ""            # projects/<p>/locations/<region>/queues/<q>
+    tasks_worker_url: str = ""       # https://<worker>.run.app
+    tasks_service_account: str = ""  # account Cloud Tasks signs its calls as
+
     supabase_url: str = ""
     # Server-only key that bypasses Row Level Security. New Supabase projects
     # call it the secret key (sb_secret_...); SUPABASE_SERVICE_ROLE_KEY is the

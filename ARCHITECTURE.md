@@ -6,19 +6,27 @@ format, sees a watermarked stitch preview with an upfront price, pays as a
 guest or signed in, and downloads production files.
 
 ```
-┌──────────────┐  multipart   ┌───────────────────────────┐ subprocess ┌──────────────────────────┐
-│  web/        │ ───────────▶ │  api/  (FastAPI)          │ ─────────▶ │ cli-anything-inkstitch   │
-│  Next.js     │ ◀─── JSON ── │  routers/  →  services/   │            │ + Ink/Stitch + Inkscape  │
-│  App Router  │              │  digitizer.py (adapter)   │ ◀── JSON ─ │ (headless, per-job dir)  │
-└─────┬────────┘              └──────┬──────────┬─────────┘            └──────────────────────────┘
-      │ @supabase/ssr                │ service  │ Stripe SDK
-      ▼                              ▼ role key ▼
-┌──────────────────────────────────────────┐  ┌──────────────┐
-│ Supabase: Auth, Postgres (RLS), Storage  │  │ Stripe       │
-│  previews (public)  stitch-files (priv.) │  │ Checkout +   │
-└──────────────────────────────────────────┘  │ webhooks     │
-                                              └──────────────┘
+ Firebase App Hosting          Cloud Run: flossbox-api          Cloud Tasks          Cloud Run: flossbox-worker
+┌──────────────┐  multipart   ┌───────────────────────┐ task  ┌──────────────┐ POST ┌────────────────────────────┐
+│  web/        │ ───────────▶ │  api/ (FastAPI)       │ ────▶ │ flossbox-    │ ───▶ │ same image, SERVICE_ROLE=  │
+│  Next.js     │ ◀─── JSON ── │  routers/ → services/ │       │ digitize     │      │ worker: digitizer.py →     │
+│  App Router  │              │  SERVICE_ROLE=api     │       └──────────────┘      │ cli-anything-inkstitch     │
+└─────┬────────┘              └──────┬─────────┬──────┘                             └────────────┬───────────────┘
+      │ Firebase Auth                │ admin   │ Stripe SDK                                      │ admin
+      │ (ID token → API)             ▼         ▼                                                 ▼
+      │                 ┌──────────────────────────────────────────────────────────────────────────────────┐
+      └───────────────▶ │ Firebase Authentication · Firestore (rules deny browsers) · Cloud Storage        │
+                        │   <project>-flossbox-previews (public)   <project>-flossbox-files (private)      │
+                        └──────────────────────────────────────────────────────────────────────────────────┘
+                                         Stripe Checkout + webhooks → flossbox-api
 ```
+
+`app/store.py` hides where rows, files and sign-in live: `STORE_BACKEND=google`
+(`app/google_store.py`) or `supabase` (the original setup, kept until the data
+is copied). `JOB_RUNNER=cloud_tasks` sends each job through the queue
+(`services/job_queue.py`): Cloud Run gives a container no CPU after it has
+answered, so a job must run inside a request. Locally and on a single server,
+`JOB_RUNNER=background` runs it in the API process as before.
 
 ## Repository layout
 
@@ -37,8 +45,9 @@ guest or signed in, and downloads production files.
    size in mm, output format, colour overrides, text parameters and the
    `vectorize_upgrade` flag. The API writes the files into a fresh per-job
    workspace (`$JOBS_ROOT/<job_id>/`), inserts a `digitize_jobs` row
-   (`status = queued`) and schedules `run_digitize_job` with FastAPI
-   `BackgroundTasks`.
+   (`status = queued`) and starts `run_digitize_job`: through the Cloud Tasks
+   queue on Google (the inputs are copied to `inputs/<job>/` in the private
+   bucket for the worker), or with FastAPI `BackgroundTasks` on one server.
 2. **Digitize** (`api/app/services/digitizer.py`, below).
 3. **Preview** (`/preview/[jobId]` polls `GET /api/jobs/{id}` every 2 s). The
    API returns status, stitch metadata, price and `watermarked_preview_url`.
@@ -56,20 +65,19 @@ guest or signed in, and downloads production files.
    `GET /api/orders/{id}` until paid, then unlocks **Download**. It offers an
    optional sign-in so the files stay in the library.
 7. **Download** (`GET /api/jobs/{id}/download`). Allowed when `is_paid` and
-   the caller proves ownership by one of: a Supabase access token whose user
+   the caller proves ownership by one of: a Firebase ID token whose user
    owns the job, the matching guest `session_token` (header
    `X-Session-Token`), or the order's `download_token` (header `X-Order-Token`). Returns a signed URL
    for the private `stitch-files` object that lives 5 minutes.
 
 ### Guest to account claiming
 
-`claim_guest_session(token)` (SQL, `security definer`) sets `user_id =
-auth.uid()` on every `digitize_jobs` and `orders` row with that
-`session_token` and no owner. The web app calls it right after any sign-in or
-sign-up (`web/lib/claim.ts`, from the OAuth callback route and after
-email/password sign-in), so a guest who signs in before or after paying finds
-their designs in `/dashboard`. Rows already owned by another user are never
-moved.
+`POST /api/claim` (Firebase ID token + `X-Session-Token`) sets `user_id` on
+every job and order with that `session_token` and no owner. The web app calls
+it whenever a customer signs in (`web/components/AuthProvider.tsx` →
+`web/lib/claim.ts`), so a guest who signs in before or after paying finds
+their designs in `/dashboard`, which lists them from `GET /api/me/jobs`. Rows
+already owned by another user are never moved.
 
 ## The CLI adapter boundary (`api/app/services/digitizer.py`)
 
@@ -207,11 +215,14 @@ mounted volume shared with a worker container.
 
 ## Scaling notes
 
-* `BackgroundTasks` runs in the API process. One Ink/Stitch call takes about
-  a second and a full job tens of seconds, so `MAX_CONCURRENT_JOBS` (a
-  semaphore, default 2) keeps a small box responsive. Past that, run more API
-  replicas or move `run_digitize_job` to a worker as above.
-* Jobs left in `processing` by a crash are reset to `failed` at start-up.
+* On Google, the worker service runs one job per instance (concurrency 1,
+  1 CPU, 2 GiB) and scales from zero to 3; the queue sends at most 3 at once.
+  Raise both together. A job that outlives its worker is retried once by
+  Cloud Tasks.
+* With `JOB_RUNNER=background`, `BackgroundTasks` runs in the API process and
+  `MAX_CONCURRENT_JOBS` (a semaphore, default 2) keeps a small box
+  responsive; jobs left in `processing` by a crash are reset to `failed` at
+  start-up.
 * Workspaces are deleted after each job; `KEEP_WORKSPACES=1` keeps them for
   debugging.
 * Previews are public (watermarked); stitch files are only ever reached

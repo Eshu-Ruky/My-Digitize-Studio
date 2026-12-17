@@ -1,0 +1,31 @@
+# Build and roll out: what .github/workflows/deploy-google.yml runs for every
+# change on main (including the stitch-engine pin moves), after setup.sh has
+# created both Cloud Run services. Cloud Run keeps each service's settings;
+# only the image changes.
+#   gcloud builds submit --config deploy/google/cloudbuild-main.yaml \
+#     --substitutions _TAG=<commit> .
+substitutions:
+  _TAG: manual
+  _REGION: us-central1
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "api/Dockerfile",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api:${_TAG}",
+           "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api:latest", "."]
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "--all-tags", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api"]
+  - id: worker
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ["run", "services", "update", "flossbox-worker", "--region", "${_REGION}", "--quiet",
+           "--image", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api:${_TAG}"]
+  - id: api
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ["run", "services", "update", "flossbox-api", "--region", "${_REGION}", "--quiet",
+           "--image", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api:${_TAG}"]
+timeout: 3600s
+options:
+  logging: CLOUD_LOGGING_ONLY

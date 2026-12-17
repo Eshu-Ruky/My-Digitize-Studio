@@ -1,7 +1,7 @@
 # Checks every pull request and every push to main: the API's tests and the
 # website's type check, lint and production build. No secrets are needed: the
-# API tests use a fake engine and the site builds with its committed public
-# Supabase values.
+# API tests use a fake engine and an in-memory store, and the site builds
+# without Firebase settings (sign-in then shows "not set up").
 name: CI
 
 on:
