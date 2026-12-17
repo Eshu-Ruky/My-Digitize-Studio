@@ -34,8 +34,9 @@ Everything runs on one Google/Firebase project (see
 | Stripe keys | Secret Manager |
 
 First time: `bash deploy/google/setup.sh <project-id>` in Cloud Shell. After
-changes to the API: `bash deploy/google/deploy.sh`. The website redeploys
-itself from `main`.
+that, every change on `main` deploys itself: the website through App Hosting,
+the API and engine through `.github/workflows/deploy-google.yml` (also after
+each stitch-engine pin move). `bash deploy/google/deploy.sh` redeploys by hand.
 
 The Supabase code (`STORE_BACKEND=supabase`, `supabase/migrations/`) stays
 until the data has been copied with `api/scripts/migrate_supabase_to_google.py`.

@@ -61,7 +61,7 @@ if ! curl -fsS -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: appl
 fi
 
 step "Service accounts"
-for sa in flossbox-run flossbox-tasks flossbox-build; do
+for sa in flossbox-run flossbox-tasks flossbox-build flossbox-deploy; do
   gcloud iam service-accounts describe "$sa@$PROJECT_ID.iam.gserviceaccount.com" >/dev/null 2>&1 \
     || gcloud iam service-accounts create "$sa" --display-name "FlossBox ${sa#flossbox-}"
 done
@@ -75,6 +75,11 @@ for role in roles/artifactregistry.writer roles/logging.logWriter roles/storage.
   gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$BUILD_SA" \
     --role "$role" --condition=None --quiet >/dev/null
 done
+# ...and roll the new image out to both services (as flossbox-run)
+gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$BUILD_SA" \
+  --role roles/run.developer --condition=None --quiet >/dev/null
+gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --member "serviceAccount:$BUILD_SA" \
+  --role roles/iam.serviceAccountUser --quiet >/dev/null
 # sign download links as itself, and queue tasks that run as the tasks account
 gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --member "serviceAccount:$RUN_SA" \
   --role roles/iam.serviceAccountTokenCreator --quiet >/dev/null
@@ -107,6 +112,18 @@ else
   gcloud tasks queues create flossbox-digitize --location "$REGION" \
     --max-concurrent-dispatches 3 --max-attempts 2
 fi
+
+step "Build source uploads (deleted after 7 days)"
+gcloud storage buckets describe "gs://$PROJECT_ID-flossbox-build" >/dev/null 2>&1 \
+  || gcloud storage buckets create "gs://$PROJECT_ID-flossbox-build" --location "$REGION" \
+       --uniform-bucket-level-access --public-access-prevention
+cat > /tmp/flossbox-build-lifecycle.json <<'JSON'
+{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7}}]}
+JSON
+gcloud storage buckets update "gs://$PROJECT_ID-flossbox-build" --lifecycle-file=/tmp/flossbox-build-lifecycle.json >/dev/null
+gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-flossbox-build" \
+  --member "serviceAccount:flossbox-build@$PROJECT_ID.iam.gserviceaccount.com" \
+  --role roles/storage.objectViewer --quiet >/dev/null
 
 step "Image storage (Artifact Registry)"
 gcloud artifacts repositories describe flossbox --location "$REGION" >/dev/null 2>&1 \
@@ -152,6 +169,31 @@ PY
 step "First deploy"
 bash deploy/google/deploy.sh
 
+step "Automatic deploys from GitHub (main branch of Eshu-Ruky/digitize-me only)"
+PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+DEPLOY_SA="flossbox-deploy@$PROJECT_ID.iam.gserviceaccount.com"
+REPO="Eshu-Ruky/digitize-me"
+gcloud iam workload-identity-pools describe github --location global >/dev/null 2>&1 \
+  || gcloud iam workload-identity-pools create github --location global --display-name "GitHub"
+gcloud iam workload-identity-pools providers describe github --workload-identity-pool github \
+    --location global >/dev/null 2>&1 \
+  || gcloud iam workload-identity-pools providers create-oidc github --workload-identity-pool github \
+       --location global --issuer-uri "https://token.actions.githubusercontent.com" \
+       --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+       --attribute-condition "assertion.repository == '$REPO' && assertion.ref == 'refs/heads/main'"
+gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO" \
+  --quiet >/dev/null
+# start builds as flossbox-build, upload the source, and follow the build log
+for role in roles/cloudbuild.builds.editor roles/serviceusage.serviceUsageConsumer roles/logging.viewer; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$DEPLOY_SA" \
+    --role "$role" --condition=None --quiet >/dev/null
+done
+gcloud iam service-accounts add-iam-policy-binding "$BUILD_SA" --member "serviceAccount:$DEPLOY_SA" \
+  --role roles/iam.serviceAccountUser --quiet >/dev/null
+gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-flossbox-build" \
+  --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectAdmin --quiet >/dev/null
+
 API_URL="$(gcloud run services describe flossbox-api --region "$REGION" --format='value(status.url)')"
 echo
 echo "------------------------------------------------------------------"
@@ -168,6 +210,9 @@ if [ -n "$WHSEC" ]; then
     --update-secrets "STRIPE_WEBHOOK_SECRET=STRIPE_WEBHOOK_SECRET:latest" --quiet >/dev/null
   echo "Saved."
 fi
+echo
+echo "Send this line to Claude in the thread (not secret), to switch on automatic deploys:"
+echo "  GCP_PROJECT_ID=$PROJECT_ID GCP_PROJECT_NUMBER=$PROJECT_NUMBER"
 echo
 echo "Done. In the Firebase console, App Hosting > flossbox > Settings > Environment,"
 echo "set NEXT_PUBLIC_API_URL to:"

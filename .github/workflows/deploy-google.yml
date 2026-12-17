@@ -1,0 +1,67 @@
+# Rolls every change on main out to Google Cloud Run (the API and the stitch
+# engine worker), the way Render auto-deployed before. Also runs after the
+# "Update stitch engine" workflow moves the CLI pin: its push uses the
+# workflow's own token, which doesn't start other workflows by itself.
+#
+# No secrets: GitHub proves who it is to Google (Workload Identity
+# Federation, created by deploy/google/setup.sh), and only this repository's
+# main branch may deploy. Does nothing until deploy/google/project.env exists.
+# The website deploys itself through Firebase App Hosting.
+name: Deploy to Google
+
+on:
+  push:
+    branches: [main]
+    paths: ["api/**", "fonts/**", "shared/**", "deploy/google/**", ".github/workflows/deploy-google.yml"]
+  workflow_run:
+    workflows: ["Update stitch engine"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-google
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Read the Google project
+        id: project
+        run: |
+          if [ ! -f deploy/google/project.env ]; then
+            echo "deploy/google/project.env is missing: Google hosting isn't set up yet, nothing to deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          set -a; . deploy/google/project.env; set +a
+          {
+            echo "ready=true"
+            echo "id=$GCP_PROJECT_ID"
+            echo "provider=projects/$GCP_PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github"
+            echo "deployer=flossbox-deploy@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+            echo "builder=projects/$GCP_PROJECT_ID/serviceAccounts/flossbox-build@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+            echo "sha=$(git rev-parse --short=12 HEAD)"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.project.outputs.ready == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ steps.project.outputs.provider }}
+          service_account: ${{ steps.project.outputs.deployer }}
+      - if: steps.project.outputs.ready == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+      - name: Build the image and roll it out (about 10 minutes)
+        if: steps.project.outputs.ready == 'true'
+        run: |
+          gcloud builds submit --project "${{ steps.project.outputs.id }}" --region us-central1 \
+            --config deploy/google/cloudbuild-main.yaml \
+            --gcs-source-staging-dir "gs://${{ steps.project.outputs.id }}-flossbox-build/source" \
+            --service-account "${{ steps.project.outputs.builder }}" \
+            --substitutions "_TAG=${{ steps.project.outputs.sha }}" .
