@@ -17,7 +17,25 @@ if [ -z "$PROJECT_ID" ]; then
 fi
 REGION="${REGION:-us-central1}"     # Cloud Run, Storage and Firestore free amounts apply here
 export PROJECT_ID REGION
-gcloud config set project "$PROJECT_ID" >/dev/null
+
+# Stop early, in plain words, if the project ID is wrong or billing is off.
+if ! gcloud projects describe "$PROJECT_ID" >/dev/null 2>&1; then
+  echo
+  echo "There's no project with the ID \"$PROJECT_ID\" that you can use."
+  echo "Your project IDs (the first column):"
+  gcloud projects list --format='table(projectId, name)' 2>/dev/null || true
+  echo "Run the line again with the right ID at the end."
+  exit 1
+fi
+gcloud config set project "$PROJECT_ID" >/dev/null 2>&1
+gcloud services enable cloudbilling.googleapis.com >/dev/null 2>&1 || true
+BILLING="$(gcloud billing projects describe "$PROJECT_ID" --format='value(billingEnabled)' 2>/dev/null || echo unknown)"
+if [ "$BILLING" = "False" ] || [ "$BILLING" = "false" ]; then
+  echo
+  echo "Billing isn't on for $PROJECT_ID yet. In the Firebase console, switch the"
+  echo "project from Spark to Blaze, then run this line again."
+  exit 1
+fi
 
 RUN_SA="flossbox-run@$PROJECT_ID.iam.gserviceaccount.com"
 TASKS_SA="flossbox-tasks@$PROJECT_ID.iam.gserviceaccount.com"
