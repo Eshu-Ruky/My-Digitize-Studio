@@ -217,8 +217,12 @@ for role in roles/cloudbuild.builds.editor roles/serviceusage.serviceUsageConsum
 done
 gcloud iam service-accounts add-iam-policy-binding "$BUILD_SA" --member "serviceAccount:$DEPLOY_SA" \
   --role roles/iam.serviceAccountUser --quiet >/dev/null
-gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-flossbox-build" \
-  --member "serviceAccount:$DEPLOY_SA" --role roles/storage.objectAdmin --quiet >/dev/null
+# objectAdmin to upload; legacyBucketReader because `gcloud builds submit`
+# also reads the bucket itself (storage.buckets.get) before uploading
+for role in roles/storage.objectAdmin roles/storage.legacyBucketReader; do
+  gcloud storage buckets add-iam-policy-binding "gs://$PROJECT_ID-flossbox-build" \
+    --member "serviceAccount:$DEPLOY_SA" --role "$role" --quiet >/dev/null
+done
 
 API_URL="$(gcloud run services describe flossbox-api --region "$REGION" --format='value(status.url)')"
 echo
