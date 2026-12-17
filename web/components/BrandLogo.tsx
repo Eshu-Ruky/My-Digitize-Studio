@@ -15,7 +15,7 @@ export function BrandLogo({ className = "" }: { className?: string }) {
   return (
     <span className={`inline-flex max-w-full items-center gap-2.5 ${className}`}>
       <BoxMark />
-      <span className="text-[1.05rem] font-bold leading-[1.1] tracking-[-0.025em] text-ink [text-wrap:balance] sm:whitespace-nowrap sm:text-xl">{BRAND_NAME}</span>
+      <span className="font-serif text-[0.9rem] font-extrabold leading-[1.1] tracking-[-0.02em] text-ink [font-stretch:112%] [text-wrap:balance] sm:whitespace-nowrap sm:text-xl">{BRAND_NAME}</span>
     </span>
   );
 }

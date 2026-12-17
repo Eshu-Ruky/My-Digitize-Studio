@@ -1,10 +1,9 @@
 import { Faq } from "@/components/home/Faq";
-import { FlatPuffShowcase } from "@/components/home/FlatPuffShowcase";
-import { Showcase } from "@/components/home/Showcase";
+import { FlatPuff } from "@/components/home/FlatPuff";
+import { OrderBar } from "@/components/home/OrderBar";
+import { PriceBoard } from "@/components/home/PriceBoard";
+import { RunSheet } from "@/components/home/RunSheet";
 import { HeroSection } from "@/components/hero/HeroSection";
-import { LoopSection } from "@/components/home/LoopSection";
-import { MachinesSection } from "@/components/home/MachinesSection";
-import { PricingSection } from "@/components/home/PricingSection";
 import { Studio } from "@/components/studio/Studio";
 import { UploadForm } from "@/components/UploadForm";
 
@@ -13,31 +12,24 @@ export default function Home() {
     <>
       <HeroSection />
 
-      <section id="examples" className="pt-[var(--section-gap-s)]">
-        <div className="container">
-          <h2 className="mb-10">More artwork, stitched by the same engine</h2>
-          <Showcase />
+      <section id="studio" className="section">
+        <div className="container mb-10 grid items-end gap-x-[var(--gap-columns)] gap-y-4 lg:grid-cols-12">
+          <h2 className="lg:col-span-7">Type a name. Watch it stitch.</h2>
+          <p className="lead text-ink-2 lg:col-span-5">A sample that sews as you type. The stitch count, the run time and the price keep up.</p>
         </div>
+        <Studio />
       </section>
 
-      <section id="studio" className="pt-12 pb-[var(--section-gap-s)]">
+      <FlatPuff />
+      <RunSheet />
+      <PriceBoard />
+
+      <section id="upload" className="order-sheet section">
         <div className="container">
-          <div className="mb-10 grid items-end gap-x-[var(--gap-columns)] gap-y-4 lg:grid-cols-12">
-            <h2 className="lg:col-span-7">Try the studio on a sample</h2>
-            <p className="lead text-ink-2 lg:col-span-5">Change a stitch setting and the count, run time and price follow.</p>
+          <div className="grid items-end gap-x-[var(--gap-columns)] gap-y-4 lg:grid-cols-12">
+            <h2 className="lg:col-span-7">Start your order.</h2>
+            <p className="lead text-ink-2 lg:col-span-5">Free until you have seen the stitch preview and like it. No account needed.</p>
           </div>
-          <Studio />
-        </div>
-      </section>
-
-      <FlatPuffShowcase />
-      <LoopSection />
-      <MachinesSection />
-      <PricingSection />
-
-      <section id="upload" className="section border-y border-rule bg-paper-2">
-        <div className="container">
-          <h2>Start with your own artwork</h2>
           <div className="mt-12">
             <UploadForm />
           </div>
@@ -45,6 +37,7 @@ export default function Home() {
       </section>
 
       <Faq />
+      <OrderBar />
     </>
   );
 }

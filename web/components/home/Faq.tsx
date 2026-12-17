@@ -3,6 +3,7 @@ import { money, PRICING } from "@/lib/pricing";
 const QUESTIONS: { q: string; a: string }[] = [
   { q: "Do I need an account?", a: "No. You can pay once as a guest, or sign in to keep your files in one place." },
   { q: "When do I pay?", a: "Only after you have seen the stitch preview, with its stitch count, size, thread colors and price." },
+  { q: "How long does the preview take?", a: "Usually one to two minutes. You can leave the page open while the stitch engine works." },
   {
     q: "What artwork suits 3D puff?",
     a: `Bold shapes and lettering whose strokes are 3 to 7 mm wide, from clean vector artwork. For a JPG or PNG you can add the Vectorize Artwork Upgrade for ${money(PRICING.vectorize_upgrade_cents)}.`,
@@ -17,7 +18,7 @@ const QUESTIONS: { q: string; a: string }[] = [
 /** Questions as ruled rows beside their heading. */
 export function Faq() {
   return (
-    <section id="questions" className="section--wide">
+    <section id="questions" className="section">
       <div className="container grid gap-x-[var(--gap-columns)] gap-y-10 lg:grid-cols-12">
         <div className="lg:col-span-4">
           <h2>Questions before you upload</h2>

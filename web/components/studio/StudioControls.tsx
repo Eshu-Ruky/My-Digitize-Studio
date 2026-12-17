@@ -1,9 +1,8 @@
 "use client";
-import { BUILTIN_FONTS } from "@/lib/fonts";
-import { FABRICS, MAX_TEXT_LENGTH, STITCH_TYPES, THREADS, WIDTH_RANGE_MM, type FabricId } from "@/lib/studio/presets";
+import { FABRICS, STITCH_TYPES, type FabricId } from "@/lib/studio/presets";
 import type { Studio } from "./useStudio";
 
-function Slider({
+export function Slider({
   id, label, value, unit, min, max, step, disabled, onChange,
 }: {
   id: string; label: string; value: number; unit: string; min: number; max: number; step: number; disabled?: boolean; onChange: (v: number) => void;
@@ -29,55 +28,19 @@ function Slider({
   );
 }
 
-/** Edit controls for the selected object and for the whole design. */
-export function StudioControls({ studio, selectedId, onSelect }: { studio: Studio; selectedId: string; onSelect: (id: string) => void }) {
+/**
+ * The finer stitch settings for the selected object: stitch type, density, angle, pull
+ * compensation, underlay and fabric. Lettering, font, thread and width sit beside the canvas.
+ */
+export function StudioControls({ studio, selectedId }: { studio: Studio; selectedId: string }) {
   const { state, preset } = studio;
   const object = preset.objects.find((o) => o.id === selectedId) ?? preset.objects[0];
   const s = state.settings[object.id];
   const isRun = s.stitch === "run";
   const isSatin = s.stitch === "satin" || s.stitch === "puff";
-  const hasText = preset.objects.some((o) => o.kind === "text");
 
   return (
-    <div className="space-y-6">
-      {preset.objects.length > 1 && (
-        <fieldset>
-          <legend className="label">Object layers</legend>
-          <div className="flex flex-wrap gap-2">
-            {preset.objects.map((o) => (
-              <button key={o.id} type="button" className="seg" aria-pressed={o.id === object.id} onClick={() => onSelect(o.id)}>
-                {o.name}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      )}
-
-      {hasText && (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="studio-text" className="label">Lettering</label>
-            <input
-              id="studio-text"
-              className="field"
-              value={state.text}
-              maxLength={MAX_TEXT_LENGTH}
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(e) => studio.set("text", e.target.value)}
-            />
-          </div>
-          <div>
-            <label htmlFor="studio-font" className="label">Font</label>
-            <select id="studio-font" className="field" value={state.fontId ?? ""} onChange={(e) => studio.set("fontId", e.target.value)}>
-              {BUILTIN_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>{f.family}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
-
+    <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
       <div>
         <label htmlFor="studio-stitch" className="label">Stitch type</label>
         <select
@@ -92,24 +55,7 @@ export function StudioControls({ studio, selectedId, onSelect }: { studio: Studi
         </select>
       </div>
 
-      <fieldset>
-        <legend className="label">Thread color</legend>
-        <div className="flex flex-wrap gap-2">
-          {THREADS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`swatch ${t.swatch}`}
-              aria-label={t.label}
-              title={t.label}
-              aria-pressed={s.thread === t.id}
-              onClick={() => studio.setObject(object.id, { thread: t.id })}
-            />
-          ))}
-        </div>
-      </fieldset>
-
-      <div className="grid gap-x-4 gap-y-2 sm:max-lg:grid-cols-2">
+      <div className="grid gap-x-4 gap-y-2 md:row-span-3">
         <Slider
           id="studio-density"
           label={isRun ? "Stitch length" : "Density"}
@@ -122,7 +68,6 @@ export function StudioControls({ studio, selectedId, onSelect }: { studio: Studi
         />
         <Slider id="studio-angle" label="Stitch angle" unit="°" value={s.angleDeg} min={0} max={175} step={5} disabled={isRun} onChange={(v) => studio.setObject(object.id, { angleDeg: v })} />
         <Slider id="studio-pull" label="Pull compensation" unit=" mm" value={s.pullCompMm} min={0} max={0.8} step={0.1} disabled={isRun} onChange={(v) => studio.setObject(object.id, { pullCompMm: v })} />
-        <Slider id="studio-width" label="Design width" unit=" mm" value={state.widthMm} min={WIDTH_RANGE_MM.min} max={WIDTH_RANGE_MM.max} step={WIDTH_RANGE_MM.step} onChange={(v) => studio.set("widthMm", v)} />
       </div>
 
       <div className="flex flex-wrap gap-x-6 gap-y-2">

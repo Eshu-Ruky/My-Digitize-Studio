@@ -1,4 +1,4 @@
-/** Geometry of the hero CAD viewport, shared by the server-rendered hero and the client viewport. */
+/** Geometry of the hero's sew-out viewport, shared by the server-rendered hero and the client viewport. */
 import { SAMPLE_RUN } from "./sample-run";
 
 /* Local drawing space: 800 x 620. The measuring frame runs 40..790 by 40..580. */
@@ -10,14 +10,24 @@ export const FH = F.y1 - F.y0;
 export const S = 450 / 356;
 export const T = { x: 190 - 22 * S, y: 70 - 22 * S };
 export const MM = SAMPLE_RUN.widthMm / 450; // mm per local unit, so the rulers are true to the sample
-export const HANDLE_Y = 295;
+export const HANDLE_Y = 310;
+/** Left and right edge of the design, in local units. */
+export const DESIGN = { x0: 190, x1: 640 };
 
-const at = (x: number, y: number) => [T.x + x * S, T.y + y * S] as const;
+const COLUMNS = SAMPLE_RUN.density;
+const DENSITY_SUM = COLUMNS.reduce((a, b) => a + b, 0);
 
-/** The four CAD callouts: label row (local y) and the artwork point each one names. */
-export const CALLOUTS = [
-  { y: 82, node: at(112, 22), title: "Bézier Node:", detail: "Apex Corner" },
-  { y: 238, node: at(62, 170), title: "Satin Column", detail: `Path: ${SAMPLE_RUN.satinBorderMm}mm` },
-  { y: 352, node: at(112, 198), title: "Fill Underlay", detail: "Layer" },
-  { y: 468, node: at(160, 350), title: "Tatami Fill", detail: "Vector" },
-] as const;
+/**
+ * Share of the sample's stitches that lie left of the needle bar (local x), read from the
+ * engine's density columns. Only the full count is the engine's own figure; the running
+ * count between the edges follows the columns.
+ */
+export function sewnShare(localX: number): number {
+  const f = Math.min(1, Math.max(0, (localX - DESIGN.x0) / (DESIGN.x1 - DESIGN.x0)));
+  const at = f * COLUMNS.length;
+  const whole = Math.floor(at);
+  let sum = 0;
+  for (let i = 0; i < whole; i++) sum += COLUMNS[i];
+  if (whole < COLUMNS.length) sum += COLUMNS[whole] * (at - whole);
+  return sum / DENSITY_SUM;
+}

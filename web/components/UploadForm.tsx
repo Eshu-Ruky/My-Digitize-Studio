@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ARTWORK_HANDOFF_EVENT } from "@/hooks/useUploadProcessor";
+import { ARTWORK_HANDOFF_EVENT, LETTERING_HANDOFF_EVENT, type LetteringHandoff } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
 import { rememberUpload } from "@/lib/last-upload";
 import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
@@ -82,6 +82,17 @@ export function UploadForm() {
     const take = (e: Event) => chooseRef.current((e as CustomEvent<File>).detail);
     window.addEventListener(ARTWORK_HANDOFF_EVENT, take);
     return () => window.removeEventListener(ARTWORK_HANDOFF_EVENT, take);
+  }, []);
+
+  // Lettering tried out in the sample studio arrives here, ready to order.
+  useEffect(() => {
+    const take = (e: Event) => {
+      const l = (e as CustomEvent<LetteringHandoff>).detail;
+      setMode(l.puff ? "3d_puff" : "standard");
+      setText((t) => ({ ...t, enabled: true, text: l.text, fontId: l.fontId, heightMm: Math.round(l.heightMm * 10) / 10, customFont: null }));
+    };
+    window.addEventListener(LETTERING_HANDOFF_EVENT, take);
+    return () => window.removeEventListener(LETTERING_HANDOFF_EVENT, take);
   }, []);
 
   // Live preview of the SVG with the customer's colours. Shown through <img>, which never runs scripts.
