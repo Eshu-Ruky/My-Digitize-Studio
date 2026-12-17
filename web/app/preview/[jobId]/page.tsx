@@ -64,7 +64,7 @@ export default function PreviewPage() {
       <Shell>
         <div className="card p-8 text-center" role="status" aria-live="polite">
           <p className="text-xl font-semibold">We&apos;re digitizing your design…</p>
-          <p className="mt-2 text-muted">This usually takes under a minute. You can leave this page open.</p>
+          <p className="mt-2 text-muted">This usually takes one to two minutes. You can leave this page open.</p>
           <div className="mx-auto mt-6 h-2 w-64 overflow-hidden rounded bg-line">
             <div className="h-full w-1/3 motion-safe:animate-pulse bg-navy" />
           </div>

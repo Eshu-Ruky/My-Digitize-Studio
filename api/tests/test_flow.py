@@ -254,3 +254,26 @@ def test_puff_tells_buyer_which_parts_sew_flat(client):
     meta = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["stitch_metadata"]
     assert meta["puff_flat_parts"] == 3
     assert any("sew flat" in w and "3 shape(s)" in w for w in meta["warnings"])
+
+
+def test_checkout_stripe_errors_are_plain_and_cors_readable(client, settings, monkeypatch):
+    import stripe
+    job_id = upload(client).json()["job_id"]
+    origin = {"Origin": settings.web_base_url}
+
+    def bad_key(**kw):
+        raise stripe.AuthenticationError("Invalid API Key provided: sk_test_****")
+
+    monkeypatch.setattr("stripe.checkout.Session.create", bad_key)
+    r = client.post("/api/checkout", json={"job_id": job_id}, headers={**H(), **origin})
+    assert r.status_code == 503 and "payment key was refused" in r.json()["detail"]
+    assert r.headers["access-control-allow-origin"] == settings.web_base_url
+
+    def crash(**kw):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("stripe.checkout.Session.create", crash)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.post("/api/checkout", json={"job_id": job_id}, headers={**H(), **origin})
+    assert r.status_code == 500 and "Your design is saved" in r.json()["detail"]
+    assert r.headers["access-control-allow-origin"] == settings.web_base_url

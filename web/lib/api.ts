@@ -75,10 +75,16 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { ...(await authHeaders()), ...(init.headers || {}) },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { ...(await authHeaders()), ...(init.headers || {}) },
+    });
+  } catch {
+    // The browser's own "Failed to fetch": no connection, or the server failed hard.
+    throw new ApiError(0, "We couldn't reach our server. Please check your connection and try again.");
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.";
