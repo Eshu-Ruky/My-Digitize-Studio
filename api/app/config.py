@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     # Public URL of the web app, for Stripe redirects and CORS.
     web_base_url: str = "http://localhost:3000"
+    # Other site addresses the browser may call from (comma separated), e.g. the
+    # hosted.app address after the site moves to its own domain.
+    cors_extra_origins: str = ""
 
     # Where rows, files and sign-in live: "supabase" (the original setup) or
     # "google" (Firestore, Cloud Storage and Firebase Authentication).

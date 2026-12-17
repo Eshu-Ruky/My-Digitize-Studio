@@ -6,7 +6,9 @@
 # Safe to run again after every change to api/, fonts/ or shared/.
 set -euo pipefail
 
-PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}"
+# WEB_URL (the site's own domain) lives here once the domain is connected
+[ -f deploy/google/project.env ] && . deploy/google/project.env
+PROJECT_ID="${PROJECT_ID:-${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}}"
 REGION="${REGION:-us-central1}"
 [ -n "$PROJECT_ID" ] || { echo "Set the project first: gcloud config set project YOUR-PROJECT-ID"; exit 1; }
 gcloud config set project "$PROJECT_ID" >/dev/null
@@ -15,7 +17,9 @@ PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(project
 IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/flossbox/api:latest"
 RUN_SA="flossbox-run@$PROJECT_ID.iam.gserviceaccount.com"
 TASKS_SA="flossbox-tasks@$PROJECT_ID.iam.gserviceaccount.com"
-WEB_URL="${WEB_URL:-https://flossbox--$PROJECT_ID.$REGION.hosted.app}"
+HOSTED_URL="https://flossbox--$PROJECT_ID.$REGION.hosted.app"
+# The site's own domain once it's connected (deploy/google/project.env), else the hosted.app address
+WEB_URL="${WEB_URL:-$HOSTED_URL}"
 PREVIEWS_BUCKET="$PROJECT_ID-flossbox-previews"
 FILES_BUCKET="$PROJECT_ID-flossbox-files"
 QUEUE="projects/$PROJECT_ID/locations/$REGION/queues/flossbox-digitize"
@@ -25,7 +29,7 @@ gcloud builds submit --config deploy/google/cloudbuild.yaml --region "$REGION" \
   --gcs-source-staging-dir "gs://$PROJECT_ID-flossbox-build/source" \
   --service-account "projects/$PROJECT_ID/serviceAccounts/flossbox-build@$PROJECT_ID.iam.gserviceaccount.com" .
 
-COMMON_ENV="STORE_BACKEND=google,GOOGLE_PROJECT_ID=$PROJECT_ID,GCS_PREVIEWS_BUCKET=$PREVIEWS_BUCKET,GCS_FILES_BUCKET=$FILES_BUCKET,GCS_SIGNING_SERVICE_ACCOUNT=$RUN_SA,BRAND_NAME=My Digitize Studio,WEB_BASE_URL=$WEB_URL,JOBS_ROOT=/tmp/digitize-jobs"
+COMMON_ENV="STORE_BACKEND=google,GOOGLE_PROJECT_ID=$PROJECT_ID,GCS_PREVIEWS_BUCKET=$PREVIEWS_BUCKET,GCS_FILES_BUCKET=$FILES_BUCKET,GCS_SIGNING_SERVICE_ACCOUNT=$RUN_SA,BRAND_NAME=My Digitize Studio,WEB_BASE_URL=$WEB_URL,CORS_EXTRA_ORIGINS=$HOSTED_URL,JOBS_ROOT=/tmp/digitize-jobs"
 
 echo "==> Deploying the worker (runs the stitch engine; not public)"
 gcloud run deploy flossbox-worker \

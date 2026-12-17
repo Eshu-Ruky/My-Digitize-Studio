@@ -54,7 +54,8 @@ async def plain_server_errors(request: Request, call_next):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[get_settings().web_base_url],
+    allow_origins=[get_settings().web_base_url.rstrip("/"),
+                   *[o.strip().rstrip("/") for o in get_settings().cors_extra_origins.split(",") if o.strip()]],
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "X-Session-Token", "X-Order-Token", "Content-Type"],
 )

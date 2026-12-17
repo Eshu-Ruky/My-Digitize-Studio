@@ -324,3 +324,25 @@ def test_sizes_outside_the_range_are_refused(client):
     assert r.status_code == 422 and "too small" in r.json()["detail"]
     r = upload(client, target_width_mm="400", target_height_mm="80")
     assert r.status_code == 422 and "too large" in r.json()["detail"]
+
+
+def test_cors_allows_the_extra_site_address(monkeypatch, settings, store):
+    import importlib
+
+    import app.main as main
+    monkeypatch.setenv("WEB_BASE_URL", "https://shop.example")
+    monkeypatch.setenv("CORS_EXTRA_ORIGINS", "https://old.example/")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    m = importlib.reload(main)
+    try:
+        with TestClient(m.app) as c:
+            for origin in ("https://shop.example", "https://old.example"):
+                r = c.get("/api/health", headers={"Origin": origin})
+                assert r.headers["access-control-allow-origin"] == origin
+            r = c.get("/api/health", headers={"Origin": "https://evil.example"})
+            assert "access-control-allow-origin" not in r.headers
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+        importlib.reload(main)
