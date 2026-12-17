@@ -100,6 +100,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  measureSvg: (file: File) => {
+    const form = new FormData();
+    form.set("artwork", file);
+    return request<import("./puff-fit").SvgMeasure>("/api/measure-svg", { method: "POST", body: form });
+  },
   createJob: (form: FormData) =>
     request<{ job_id: string; status: string }>("/api/digitize", { method: "POST", body: form }),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
