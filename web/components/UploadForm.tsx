@@ -3,8 +3,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ARTWORK_HANDOFF_EVENT } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
+import { rememberUpload } from "@/lib/last-upload";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
-import { money, PRICING, quote } from "@/lib/pricing";
+import { MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
 import { ensureSessionToken } from "@/lib/session-token";
 import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
 import { ColorCustomizer } from "./ColorCustomizer";
@@ -95,7 +96,8 @@ export function UploadForm() {
   const problem =
     (!file && !hasText ? "Upload your artwork or add a name/text to continue." : null) ||
     textProblem(mode, text) ||
-    (!price ? "Choose a smaller size." : null);
+    (!price ? "Choose a smaller size." : null) ||
+    (Math.min(size.w, size.h) < MIN_SIDE_MM - 0.05 ? "Choose a larger size: each side must be at least 0.25 in." : null);
 
   async function submit() {
     if (problem) return;
@@ -126,6 +128,7 @@ export function UploadForm() {
         if (text.outline) form.set("text_svg", text.outline.svg);
       }
       const { job_id } = await api.createJob(form);
+      rememberUpload(job_id, form);
       router.push(`/preview/${job_id}`);
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Upload failed. Please try again.");

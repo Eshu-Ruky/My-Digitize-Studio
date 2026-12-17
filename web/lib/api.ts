@@ -15,6 +15,12 @@ export type StitchMetadata = {
   warnings?: string[];
   puff_shaded?: boolean;
   puff_flat_parts?: number;
+  /** Only on a failed job: what the customer can try instead. */
+  retry?: RetryOptions;
+};
+export type RetryOptions = {
+  flat?: boolean;
+  puff?: { width_mm: number; height_mm: number };
 };
 export type Job = {
   id: string;

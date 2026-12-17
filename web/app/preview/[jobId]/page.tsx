@@ -4,8 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { StitchDetails } from "@/components/StitchDetails";
+import { useRouter } from "next/navigation";
 import { api, ApiError, type Job } from "@/lib/api";
-import { money } from "@/lib/pricing";
+import { rememberUpload, retryForm } from "@/lib/last-upload";
+import { money, quote } from "@/lib/pricing";
+import { formatSize } from "@/lib/units";
 
 const POLL_MS = 2000;
 
@@ -78,7 +81,7 @@ export default function PreviewPage() {
         <div className="card p-8">
           <h2 className="text-xl font-bold">We couldn&apos;t digitize this design</h2>
           <p className="mt-2">{job.error_message}</p>
-          <Link href="/" className="btn-primary mt-6">Upload Artwork Again</Link>
+          <RetryChoices job={job} />
         </div>
       </Shell>
     );
@@ -168,3 +171,81 @@ function Shell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+
+/** The other sizes or modes a failed design can be tried at, one tap each. */
+function RetryChoices({ job }: { job: Job }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const retry = job.stitch_metadata?.retry;
+  const choices: { key: string; label: string; detail: string; changes: Record<string, string | null> }[] = [];
+  if (retry?.puff) {
+    const { width_mm: w, height_mm: h } = retry.puff;
+    const q = quote(w, h, "3d_puff", job.vectorize_upgrade);
+    choices.push({
+      key: "puff",
+      label: `Try 3D Puff at ${inches(w)} × ${inches(h)} in`,
+      detail: `${formatSize(w)} × ${formatSize(h)}${q ? `, ${money(q.totalCents)}` : ""}`,
+      changes: { target_width_mm: w.toFixed(2), target_height_mm: h.toFixed(2) },
+    });
+  }
+  if (retry?.flat && job.mode === "3d_puff") {
+    const q = quote(job.target_width_mm, job.target_height_mm, "standard", false);
+    choices.push({
+      key: "flat",
+      label: "Sew It Flat at This Size",
+      detail: `Standard Flat, ${formatSize(job.target_width_mm)} × ${formatSize(job.target_height_mm)}${q ? `, ${money(q.totalCents)}` : ""}`,
+      changes: { mode: "standard", vectorize_upgrade: null },
+    });
+  }
+
+  async function tryAgain(key: string, changes: Record<string, string | null>) {
+    const form = retryForm(job.id, changes);
+    if (!form) return;
+    setBusy(key);
+    setError(null);
+    try {
+      const { job_id } = await api.createJob(form);
+      rememberUpload(job_id, form);
+      router.push(`/preview/${job_id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+      setBusy(null);
+    }
+  }
+
+  // Without the file in memory (page reloaded, other device) we can only say what to pick.
+  const canRetry = choices.length > 0 && retryForm(job.id, {}) !== null;
+  return (
+    <div className="mt-6">
+      {choices.length > 0 && (
+        <ul className="mb-6 space-y-3">
+          {choices.map((c) => (
+            <li key={c.key}>
+              {canRetry ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={busy !== null}
+                  onClick={() => tryAgain(c.key, c.changes)}
+                >
+                  {busy === c.key ? "Uploading…" : c.label}
+                </button>
+              ) : (
+                <p className="font-semibold">{c.label}</p>
+              )}
+              <p className="mt-1 text-sm text-muted tabular-nums">{c.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {choices.length > 0 && !canRetry && (
+        <p className="mb-4 text-sm">Upload your artwork again and choose one of the options above.</p>
+      )}
+      {error && <p role="alert" className="mb-4 text-sm font-semibold text-thread">{error}</p>}
+      <Link href="/" className={canRetry ? "btn-secondary" : "btn-primary"}>Upload Artwork Again</Link>
+    </div>
+  );
+}
+
+const inches = (mm: number) => (mm / 25.4).toFixed(1);

@@ -62,6 +62,10 @@ def text_gap_mm(cap_height_mm: float) -> float:
 # itself, and sews whatever stays a fill flat.
 SATIN_LIMITS_MM = {"standard": {"mean": 7.0, "inscribed": 9.0},
                    "3d_puff": {"mean": 12.0, "inscribed": 20.0}}
+# 3D puff columns must be 3-7 mm wide (3d-puff skill). A size suggestion aims a
+# little above the minimum so tapered ends still clear the engine's check.
+PUFF_MIN_MM = 3.0
+PUFF_TARGET_MM = 4.0
 HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
 DEFAULT_TEXT_COLOR = "#000000"
 
@@ -74,10 +78,12 @@ _job_slots: threading.BoundedSemaphore | None = None
 class DigitizeError(Exception):
     """A failure with a message fit for the customer, plus detail for staff."""
 
-    def __init__(self, customer_message: str, detail: str = ""):
+    def __init__(self, customer_message: str, detail: str = "", retry: dict | None = None):
         super().__init__(detail or customer_message)
         self.customer_message = customer_message
         self.detail = detail
+        # sizes or modes the customer can try instead, shown on the failure page
+        self.retry = retry
 
 
 class CliError(DigitizeError):
@@ -407,6 +413,7 @@ class Digitizer:
             log.warning("shape widths failed for %s: %s", s.job_id, exc)
             widths = {}
         self.cli.log.append({"step": "measure shapes", "widths_mm": widths})
+        self.widths = widths
         satin_ids = [i for i, w in widths.items()
                      if w["mean"] <= limit["mean"] and w["inscribed"] <= limit["inscribed"]]
         if satin_ids:
@@ -469,15 +476,48 @@ class Digitizer:
         self.cli.run("tools sequence", ["tools", "sequence", "--project", self.P, "--branch"])
         self.cli.run("tools optimize-trims", ["tools", "optimize-trims", "--project", self.P])
 
+    def _thin_shapes(self) -> list[float]:
+        """Mean widths (mm) of artwork shapes too thin to puff at this size."""
+        if self.spec.artwork is None:
+            return []
+        return [w["mean"] for w in getattr(self, "widths", {}).values() if 0 < w["mean"] < PUFF_MIN_MM]
+
+    def puff_retry(self) -> dict:
+        """What to offer when nothing puffs: Standard Flat at the chosen size, and
+        3D puff at a larger size when scaling the artwork up would bring its
+        thickest thin shape to PUFF_TARGET_MM without passing the largest size.
+        An estimate from the measured shapes, not a promise: the engine checks again."""
+        s = self.spec
+        retry: dict = {"flat": True}
+        # (lettering size is set by the text height, not the design size)
+        thin = self._thin_shapes()
+        if not thin:
+            return retry
+        k = PUFF_TARGET_MM / max(thin)
+        w, h = s.width_mm * k, s.height_mm * k
+        if max(w, h) <= float(pricing_table()["max_side_mm"]) + 1e-6:
+            retry["puff"] = {"width_mm": round(w, 1), "height_mm": round(h, 1)}
+        return retry
+
     def apply_puff(self, text_ids: list[str], art_satins: list[str]) -> None:
         candidates = art_satins + [i for i in text_ids if i not in art_satins]
         if not candidates:
             raise DigitizeError("Nothing in this design is shaped for 3D puff. Puff needs bold shapes "
-                                "or letters 3-7 mm wide. Try Standard Flat, a larger size or a bolder font.")
+                                "or letters 3-7 mm wide. Try Standard Flat, a larger size or a bolder font.",
+                                retry=self.puff_retry())
         ids = ",".join(candidates)
+        retry = self.puff_retry()
         too_thin = ("The shapes in this design are too thin or too wide for 3D puff at this "
                     "size (puff needs columns 3-7 mm wide). Try a larger size, a bolder design "
                     "or Standard Flat.")
+        if retry.get("puff"):
+            too_thin = ("The shapes in this design are too thin for 3D puff at this size "
+                        "(puff needs columns 3-7 mm wide). It should puff at the larger size below, "
+                        "or you can sew it flat at the size you chose.")
+        elif self._thin_shapes():
+            too_thin = ("The shapes in this design are too thin or too wide for 3D puff, even at the "
+                        "largest size we digitize (puff needs columns 3-7 mm wide). You can sew it "
+                        "flat at the size you chose, or try a bolder design.")
         try:
             plan = self.cli.run("tools puff (dry run)", ["tools", "puff", "--project", self.P,
                                                          "--ids", ids, "--dry-run"])
@@ -485,11 +525,11 @@ class Digitizer:
             # Newer CLI releases refuse outright (exit 1) instead of returning
             # an empty plan when nothing can be puffed.
             if exc.code == 1 and "no column can be puffed" in exc.detail:
-                raise DigitizeError(too_thin, exc.detail) from exc
+                raise DigitizeError(too_thin, exc.detail, retry) from exc
             raise
         columns = [c.get("id") for c in plan.get("columns", []) if c.get("id")]
         if not columns:
-            raise DigitizeError(too_thin, json.dumps(plan.get("skipped", []))[:2000])
+            raise DigitizeError(too_thin, json.dumps(plan.get("skipped", []))[:2000], retry)
         self.cli.run("tools puff", ["tools", "puff", "--project", self.P, "--ids", ",".join(columns)])
         elements = self._elements()
         # columns plus the end caps and joins `tools puff` adds (`<id>_puff_cap_start|end`)
@@ -756,6 +796,7 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
         except DigitizeError as exc:
             log.warning("job %s failed: %s", job_id, exc.detail or exc.customer_message)
             store.update_job(job_id, {"status": "failed", "error_message": exc.customer_message,
+                                      "stitch_metadata": {"retry": exc.retry} if exc.retry else None,
                                       "pipeline_log": runner.log + [{"error": exc.detail[:2000]}]})
         except Exception as exc:  # unexpected: keep the customer message generic
             log.exception("job %s crashed", job_id)
