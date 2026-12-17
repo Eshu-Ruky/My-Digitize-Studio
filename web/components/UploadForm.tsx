@@ -3,8 +3,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ARTWORK_HANDOFF_EVENT } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
+import { rememberUpload } from "@/lib/last-upload";
+import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
-import { money, PRICING, quote } from "@/lib/pricing";
+import { MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
 import { ensureSessionToken } from "@/lib/session-token";
 import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
 import { ColorCustomizer } from "./ColorCustomizer";
@@ -32,6 +34,7 @@ export function UploadForm() {
   const [vectorize, setVectorize] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [measure, setMeasure] = useState<{ file: File; m: SvgMeasure } | null>(null);
 
   const ext = file ? fileExt(file.name) : "";
   const isRaster = RASTER_EXTS.includes(ext);
@@ -90,12 +93,27 @@ export function UploadForm() {
     if (svgPreviewUrl) URL.revokeObjectURL(svgPreviewUrl);
   }, [svgPreviewUrl]);
 
+  // Measure an SVG's shapes once, so 3D puff can be checked before uploading.
+  useEffect(() => {
+    if (!file || mode !== "3d_puff" || ext !== ".svg" || measure?.file === file) return;
+    let live = true;
+    api.measureSvg(file).then(
+      (m) => live && setMeasure({ file, m }),
+      () => undefined, // can't measure: no warning, the engine still checks
+    );
+    return () => {
+      live = false;
+    };
+  }, [file, mode, ext, measure]);
+  const fit = mode === "3d_puff" && measure && measure.file === file ? puffFit(measure.m, size.w, size.h) : null;
+
   const price = quote(size.w, size.h, mode, puffRaster && vectorize);
   const hasText = text.enabled && text.text.trim().length > 0;
   const problem =
     (!file && !hasText ? "Upload your artwork or add a name/text to continue." : null) ||
     textProblem(mode, text) ||
-    (!price ? "Choose a smaller size." : null);
+    (!price ? "Choose a smaller size." : null) ||
+    (Math.min(size.w, size.h) < MIN_SIDE_MM - 0.05 ? "Choose a larger size: each side must be at least 0.25 in." : null);
 
   async function submit() {
     if (problem) return;
@@ -126,6 +144,7 @@ export function UploadForm() {
         if (text.outline) form.set("text_svg", text.outline.svg);
       }
       const { job_id } = await api.createJob(form);
+      rememberUpload(job_id, form);
       router.push(`/preview/${job_id}`);
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Upload failed. Please try again.");
@@ -185,6 +204,31 @@ export function UploadForm() {
         <SizeInputs widthMm={size.w} heightMm={size.h} aspect={file ? aspect : null} onChange={(w, h) => setSize({ w, h })} />
         <FormatSelect value={format} onChange={setFormat} />
         <PriceSummary quote={price} />
+        {fit && !fit.ok && (
+          <div className="rounded-md border-2 border-warn-line bg-warn-bg p-4" role="alert">
+            <p className="font-semibold">
+              {fit.reason === "thin"
+                ? "This design is too thin for 3D puff at this size."
+                : "This design is too wide for 3D puff at this size."}
+            </p>
+            <p className="mt-1 text-sm">
+              Puff needs shapes about 3 to 7 mm (⅛ to ¼ in) wide; at this size nothing in it is.{" "}
+              {fit.suggest
+                ? `At about ${inches(fit.suggest.w)} × ${inches(fit.suggest.h)} in it should puff.`
+                : "No size we digitize fixes that, so it would sew flat."}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {fit.suggest && (
+                <button type="button" className="btn-primary" onClick={() => fit.suggest && setSize({ w: fit.suggest.w, h: fit.suggest.h })}>
+                  Use {inches(fit.suggest.w)} × {inches(fit.suggest.h)} in
+                </button>
+              )}
+              <button type="button" className="btn-secondary" onClick={() => setMode("standard")}>
+                Switch to Standard Flat
+              </button>
+            </div>
+          </div>
+        )}
         <div>
           <button type="button" className="btn-primary w-full text-lg" disabled={Boolean(problem) || submitting} onClick={submit}>
             {submitting ? "Uploading…" : "See Stitch Preview"}
@@ -196,3 +240,5 @@ export function UploadForm() {
     </div>
   );
 }
+
+const inches = (mm: number) => (mm / 25.4).toFixed(1);

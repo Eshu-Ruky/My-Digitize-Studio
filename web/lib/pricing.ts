@@ -30,3 +30,6 @@ export function quote(widthMm: number, heightMm: number, mode: Mode, vectorize: 
 export function money(cents: number, currency = table.currency): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
 }
+
+/** Smallest side we digitize: 0.25 in. The API refuses anything under 6.3 mm. */
+export const MIN_SIDE_MM = 6.35;

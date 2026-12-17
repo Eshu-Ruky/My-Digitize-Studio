@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { PRICING } from "@/lib/pricing";
+import { MIN_SIDE_MM, PRICING } from "@/lib/pricing";
 import { fromMm, round, toMm, type Unit } from "@/lib/units";
 
 type Props = {
@@ -30,6 +30,7 @@ export function SizeInputs({ widthMm, heightMm, aspect, onChange }: Props) {
 
   const max = PRICING.max_side_mm;
   const tooBig = Math.max(widthMm, heightMm) > max + 1e-6;
+  const tooSmall = Math.min(widthMm, heightMm) < MIN_SIDE_MM - 0.05;
   const other: Unit = unit === "in" ? "mm" : "in";
 
   return (
@@ -74,6 +75,11 @@ export function SizeInputs({ widthMm, heightMm, aspect, onChange }: Props) {
           <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} className="h-4 w-4" />
           Keep my artwork&apos;s proportions
         </label>
+      )}
+      {tooSmall && (
+        <p role="alert" className="mt-2 text-sm font-semibold text-thread">
+          The smallest size we digitize is 0.25 in (6.35 mm) on each side.
+        </p>
       )}
       {tooBig && (
         <p role="alert" className="mt-2 text-sm font-semibold text-thread">

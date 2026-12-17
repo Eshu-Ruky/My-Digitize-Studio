@@ -22,6 +22,7 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 40
+MIN_SIDE_MM = 6.3  # 0.25 in (6.35 mm) is the smallest the size boxes allow; a little slack for rounding
 
 
 def _bad(msg: str) -> HTTPException:
@@ -90,6 +91,8 @@ async def create_job(
               mode=mode, vectorize_upgrade=vectorize_upgrade)
     except SizeTooLarge as exc:
         raise _bad(f"That size is too large: {exc}.") from exc
+    if min(target_width_mm, target_height_mm) < MIN_SIDE_MM:
+        raise _bad("That size is too small: each side must be at least 0.25 in (6.35 mm).")
 
     # --- artwork ---------------------------------------------------------
     art_ext = None

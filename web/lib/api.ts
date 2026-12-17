@@ -15,6 +15,12 @@ export type StitchMetadata = {
   warnings?: string[];
   puff_shaded?: boolean;
   puff_flat_parts?: number;
+  /** Only on a failed job: what the customer can try instead. */
+  retry?: RetryOptions;
+};
+export type RetryOptions = {
+  flat?: boolean;
+  puff?: { width_mm: number; height_mm: number };
 };
 export type Job = {
   id: string;
@@ -75,10 +81,16 @@ async function authHeaders(): Promise<Record<string, string>> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { ...(await authHeaders()), ...(init.headers || {}) },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { ...(await authHeaders()), ...(init.headers || {}) },
+    });
+  } catch {
+    // The browser's own "Failed to fetch": no connection, or the server failed hard.
+    throw new ApiError(0, "We couldn't reach our server. Please check your connection and try again.");
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof body.detail === "string" ? body.detail : "Something went wrong. Please try again.";
@@ -88,6 +100,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  measureSvg: (file: File) => {
+    const form = new FormData();
+    form.set("artwork", file);
+    return request<import("./puff-fit").SvgMeasure>("/api/measure-svg", { method: "POST", body: form });
+  },
   createJob: (form: FormData) =>
     request<{ job_id: string; status: string }>("/api/digitize", { method: "POST", body: form }),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),

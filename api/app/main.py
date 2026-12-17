@@ -4,12 +4,13 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from .catalog import font_catalog, pricing_table
 from .config import get_settings
-from .routers import account, checkout, digitize, internal, jobs
+from .routers import account, checkout, digitize, internal, jobs, measure
 from .store import get_store
 
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +38,20 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Digitizing API", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def plain_server_errors(request: Request, call_next):
+    """Turn a crash into a plain JSON 500. This sits inside the CORS layer, so
+    the browser can read the message instead of showing "Failed to fetch"."""
+    try:
+        return await call_next(request)
+    except Exception:  # noqa: BLE001
+        log.exception("unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={
+            "detail": "Something went wrong on our side. Your design is saved; please try again."})
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().web_base_url],
@@ -52,6 +67,7 @@ else:
     app.include_router(jobs.router, prefix="/api")
     app.include_router(checkout.router, prefix="/api")
     app.include_router(account.router, prefix="/api")
+    app.include_router(measure.router, prefix="/api")
 
 
 @app.get("/api/health")

@@ -62,7 +62,26 @@ def create_checkout(body: CheckoutRequest, caller: Caller = Depends(get_caller),
     elif job.get("session_token"):
         metadata["session_token"] = job["session_token"]
 
-    session = stripe.checkout.Session.create(
+    try:
+        session = _create_session(q, order, job, metadata, web)
+    except stripe.AuthenticationError as exc:
+        log.error("Stripe refused the secret key: %s", exc)
+        store.update_order(order["id"], {"status": "expired"})
+        raise HTTPException(status_code=503, detail=(
+            "Payments aren't set up correctly yet (the payment key was refused). "
+            "Your design is saved; please try again later.")) from exc
+    except stripe.StripeError as exc:
+        log.error("Stripe checkout failed: %s", exc)
+        store.update_order(order["id"], {"status": "expired"})
+        raise HTTPException(status_code=502, detail=(
+            "We couldn't open the payment page just now. Your design is saved; "
+            "please try again in a minute.")) from exc
+    store.update_order(order["id"], {"stripe_session_id": session.id})
+    return {"checkout_url": session.url, "order_id": order["id"]}
+
+
+def _create_session(q, order: dict, job: dict, metadata: dict, web: str):
+    return stripe.checkout.Session.create(
         mode="payment",
         line_items=[{
             "quantity": 1,
@@ -76,8 +95,6 @@ def create_checkout(body: CheckoutRequest, caller: Caller = Depends(get_caller),
         success_url=f"{web}/order/{order['id']}?session_id={{CHECKOUT_SESSION_ID}}",
         cancel_url=f"{web}/preview/{job['id']}?canceled=1",
     )
-    store.update_order(order["id"], {"stripe_session_id": session.id})
-    return {"checkout_url": session.url, "order_id": order["id"]}
 
 
 @router.post("/webhooks/stripe")

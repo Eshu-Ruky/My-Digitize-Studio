@@ -41,9 +41,10 @@ if os.environ.get("FAKE_CLI_FAIL") == f"{group} {cmd}":
     out({"error": {"type": "EngineError", "message": "engine exploded"}}, 3)
 
 if group == "document" and cmd == "import-image":
-    # one narrow bar (satin) and one big block (fill), px units
+    # one narrow bar (satin) and one big block (fill), fitted to --width-mm
+    _w = float(opt("--width-mm") or 100)
     Path(opt("--svg-out")).write_text(
-        "<svg xmlns='http://www.w3.org/2000/svg' width='378' height='189' viewBox='0 0 378 189'>"
+        f"<svg xmlns='http://www.w3.org/2000/svg' width='{_w}mm' height='{_w / 2:g}mm' viewBox='0 0 378 189'>"
         "<path id='color_0' fill='#ff0000' d='M0 0h378v15h-378z'/>"
         "<path id='color_1' fill='#0000ff' d='M0 40h378v149h-378z'/></svg>")
     state["elements"] = [{"id": "color_0", "stitch_type": "auto_fill"}]
@@ -79,6 +80,9 @@ if group == "tools" and cmd == "text-to-satin":
     save()
     out({"letters": 2, "failed_plans": []})
 if group == "tools" and cmd == "puff":
+    if os.environ.get("FAKE_CLI_NO_PUFF"):
+        out({"error": {"type": "UserError", "message": "no column can be puffed: s1: 0.4 mm at "
+                       "its narrowest"}}, 1)
     ids = opt("--ids").split(",")
     out({"dry_run": "--dry-run" in args, "columns": [{"id": i} for i in ids], "skipped": [],
          "findings": []})

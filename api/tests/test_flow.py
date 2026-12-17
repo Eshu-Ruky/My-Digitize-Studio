@@ -254,3 +254,73 @@ def test_puff_tells_buyer_which_parts_sew_flat(client):
     meta = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["stitch_metadata"]
     assert meta["puff_flat_parts"] == 3
     assert any("sew flat" in w and "3 shape(s)" in w for w in meta["warnings"])
+
+
+def test_checkout_stripe_errors_are_plain_and_cors_readable(client, settings, monkeypatch):
+    import stripe
+    job_id = upload(client).json()["job_id"]
+    origin = {"Origin": settings.web_base_url}
+
+    def bad_key(**kw):
+        raise stripe.AuthenticationError("Invalid API Key provided: sk_test_****")
+
+    monkeypatch.setattr("stripe.checkout.Session.create", bad_key)
+    r = client.post("/api/checkout", json={"job_id": job_id}, headers={**H(), **origin})
+    assert r.status_code == 503 and "payment key was refused" in r.json()["detail"]
+    assert r.headers["access-control-allow-origin"] == settings.web_base_url
+
+    def crash(**kw):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("stripe.checkout.Session.create", crash)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.post("/api/checkout", json={"job_id": job_id}, headers={**H(), **origin})
+    assert r.status_code == 500 and "Your design is saved" in r.json()["detail"]
+    assert r.headers["access-control-allow-origin"] == settings.web_base_url
+
+
+def test_puff_with_nothing_wide_enough_gets_the_puff_message(client, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_NO_PUFF", "1")
+    r = upload(client, mode="3d_puff", text="ACE", font_id="archivo-black", text_height_mm="12")
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "failed"
+    assert "too thin or too wide for 3D puff" in job["error_message"]
+
+
+def _png(w=300, h=150):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), "red").save(buf, format="PNG")
+    return {"artwork": ("logo.png", buf.getvalue(), "image/png")}
+
+
+def test_puff_too_thin_suggests_a_size_that_should_puff(client, monkeypatch):
+    # Fake trace at 40 mm wide: the bar is about 1.6 mm, too thin to puff.
+    monkeypatch.setenv("FAKE_CLI_NO_PUFF", "1")
+    r = upload(client, mode="3d_puff", target_width_mm="40", target_height_mm="20", files=_png())
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "failed"
+    assert "larger size below" in job["error_message"]
+    retry = job["stitch_metadata"]["retry"]
+    assert retry["flat"] is True
+    w, h = retry["puff"]["width_mm"], retry["puff"]["height_mm"]
+    assert 95 < w < 105 and abs(w / h - 2) < 0.01   # bar scaled to about 4 mm, proportions kept
+
+
+def test_puff_too_thin_even_at_the_largest_size_offers_flat_only(client, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_NO_PUFF", "1")
+    # a target no size up to 12 in can reach
+    monkeypatch.setattr("app.services.digitizer.PUFF_TARGET_MM", 200.0)
+    r = upload(client, mode="3d_puff", target_width_mm="40", target_height_mm="20", files=_png())
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "failed", job
+    assert job["stitch_metadata"]["retry"] == {"flat": True}
+    assert "even at the largest size" in job["error_message"]
+
+
+def test_sizes_outside_the_range_are_refused(client):
+    r = upload(client, target_width_mm="5", target_height_mm="80")
+    assert r.status_code == 422 and "too small" in r.json()["detail"]
+    r = upload(client, target_width_mm="400", target_height_mm="80")
+    assert r.status_code == 422 and "too large" in r.json()["detail"]
