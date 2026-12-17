@@ -1,0 +1,183 @@
+/* Home page sections below the hero. */
+
+/* ---------- Sample studio ---------- */
+.studio-band {
+  border-block: 1px solid var(--color-rule-ink);
+}
+.studio-band [role="img"] { display: block; }
+.studio-text.field {
+  min-height: 3.25rem;
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+.studio-more {
+  border-block: 1px solid var(--color-rule);
+}
+.studio-more summary {
+  display: flex;
+  min-height: 3.5rem;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  font-weight: 500;
+}
+.studio-more summary::-webkit-details-marker { display: none; }
+.studio-more summary::after {
+  content: "+";
+  font-family: var(--font-outlier);
+  font-size: var(--text-xl);
+  color: var(--color-muted);
+}
+.studio-more[open] summary::after { content: "\2212"; }
+
+/* ---------- How it works: one line of running stitch, four knots ---------- */
+.steps {
+  margin: 3.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0;
+}
+.step {
+  position: relative;
+  padding: 0 0 2.5rem 2.25rem;
+}
+/* The thread, down the left edge on a phone. */
+.step::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: repeating-linear-gradient(180deg, var(--color-gold) 0 14px, transparent 14px 22px);
+}
+.step:last-child::before { bottom: auto; height: 0.75rem; }
+/* The knot. */
+.step::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--color-gold);
+  box-shadow: 0 0 0 4px var(--color-paper);
+}
+.step-num {
+  font-family: var(--font-display);
+  font-stretch: 125%;
+  font-weight: 900;
+  font-size: 3.25rem;
+  line-height: 0.9;
+  max-width: none;
+}
+.step[data-phase="art"] .step-num {
+  color: var(--color-paper);
+  -webkit-text-stroke: 0.05em var(--color-periwinkle);
+  paint-order: stroke fill;
+}
+.step[data-phase="stitch"] .step-num { color: var(--color-gold); }
+.step-title {
+  margin-top: 0.9rem;
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-weight: 800;
+  font-size: 1.35rem;
+}
+.step-cost {
+  margin-top: 1rem;
+  display: inline-block;
+  border-radius: 6px;
+  border: 1px solid var(--color-rule-ink);
+  padding: 0.3rem 0.65rem;
+  font-size: 0.875rem;
+  color: var(--color-ink-2);
+}
+.step:last-child .step-cost {
+  border-color: var(--color-gold);
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+  font-weight: 600;
+}
+@media (min-width: 64rem) {
+  .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .step { padding: 2.75rem 2rem 0 0; }
+  .step::before {
+    left: 0;
+    right: 0;
+    top: 5px;
+    bottom: auto;
+    width: auto;
+    height: 2px;
+    background: repeating-linear-gradient(90deg, var(--color-gold) 0 14px, transparent 14px 22px);
+  }
+  .step:last-child::before { height: 2px; right: auto; width: 0.75rem; }
+  .step::after { top: 0; }
+}
+
+/* ---------- Price board: the three sizes to scale ---------- */
+.sizes {
+  position: relative;
+  aspect-ratio: 1;
+  max-width: 36rem;
+}
+.sizes-square { fill: rgba(243, 211, 138, 0.045); stroke: var(--color-rule-ink); stroke-width: 2; }
+.sizes-square[data-tier="0"] { fill: rgba(243, 211, 138, 0.16); stroke: var(--color-gold); stroke-width: 2.5; }
+.sizes-square[data-tier="1"] { fill: rgba(243, 211, 138, 0.07); stroke: rgba(243, 211, 138, 0.55); }
+.sizes-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: clamp(0.45rem, 1.6vw, 1rem) clamp(0.5rem, 1.8vw, 1.1rem);
+  line-height: 1.2;
+  text-align: right;
+  max-width: none;
+}
+.sizes-price { font-size: clamp(1.15rem, 4.4vw, 2rem); font-weight: 500; color: var(--color-ink); }
+.sizes-size { margin-top: 0.15rem; font-size: clamp(0.75rem, 2.4vw, 0.9375rem); font-weight: 500; color: var(--color-ink-2); white-space: nowrap; }
+.sizes-mm { font-size: clamp(0.7rem, 2.2vw, 0.8125rem); color: var(--color-muted); }
+
+/* ---------- Order form: the page's one lit panel ---------- */
+.order-sheet {
+  background:
+    repeating-linear-gradient(90deg, var(--color-gold) 0 14px, transparent 14px 22px) top left / 100% 2px no-repeat,
+    var(--color-paper-2);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+/* ---------- Order bar on phones and tablets ---------- */
+.order-bar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem var(--gutter) calc(0.7rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-rule-ink);
+  background: rgba(11, 15, 22, 0.96);
+  transform: translateY(105%);
+  visibility: hidden;
+  transition: transform var(--dur-long) var(--ease-out), visibility 0s linear var(--dur-long);
+}
+.order-bar[data-show="true"] {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--dur-long) var(--ease-out);
+}
+.order-bar p { max-width: none; line-height: 1.25; }
+@media (min-width: 64rem) {
+  .order-bar { display: none; }
+}
+@media (max-width: 63.999rem) {
+  footer { padding-bottom: 5rem; }
+}

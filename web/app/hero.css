@@ -1,36 +1,21 @@
 /*
- * Industrial studio hero. The stage is the backdrop photo's 2000 x 1125 frame; the CAD
- * viewport and HUD are placed in % of it, so they stay on the hoop.
+ * The sew-out hero. The stage is the backdrop photo's 2000 x 1125 frame; the viewport is
+ * placed in % of it, so the sample stays on the hoop. Periwinkle draws artwork, gold is thread.
  */
-@keyframes pulse-glow {
-  0%, 100% { filter: drop-shadow(0 0 4px var(--color-periwinkle-glow)); }
-  50% { filter: drop-shadow(0 0 12px var(--color-periwinkle-glow)); }
-}
-@keyframes dash-spin {
-  to { background-position: 16px 0, -16px 100%, 0 -16px, 100% 16px; }
-}
-@keyframes progress-fill {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
 
-.hero-gradient-text {
-  background: linear-gradient(90deg, #8E9BFF 0%, #A3AEFF 55%, #C3C9FF 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* ---------- Layout: below 1280px the photo is a card cropped to the hoop ---------- */
+/* ---------- Layout: below 1280px the copy leads and the photo is a card cropped to the hoop ---------- */
 .hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
-  padding: 1.5rem var(--gutter) 3rem;
+  position: relative;
+  isolation: isolate;
   background: var(--color-obsidian);
 }
-.hero > .container { padding-inline: 0; max-width: none; }
-.hero-content { order: 1; }
+.hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 2rem var(--gutter) 2.5rem;
+}
+.hero-copy { order: 1; min-width: 0; }
 .hero-stage-wrap {
   order: 2;
   position: relative;
@@ -38,7 +23,6 @@
   aspect-ratio: 840 / 750;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 .hero-stage {
   position: absolute;
@@ -54,20 +38,36 @@
   pointer-events: none;
   background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(8, 11, 16, 0.55));
 }
-.hero-below { order: 3; display: grid; gap: 1rem; }
 
-@media (min-width: 64rem) {
-  .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 2rem; padding-top: 2.5rem; }
-  .hero-below { grid-column: 1 / -1; }
+/* Phones: the sample peeks in above the fold, so the three facts step down under it. */
+@media (max-width: 47.999rem) {
+  .hero-main { gap: 0; }
+  .hero-copy { display: contents; }
+  .hero-copy > * { order: 1; }
+  .hero-main > .hero-stage-wrap { order: 2; margin-top: 1.5rem; }
+  .hero-copy > .hero-facts { order: 3; }
 }
 
-/* ---------- 1280px and up: the photo fills the hero, the panel floats on it ---------- */
+@media (min-width: 48rem) and (max-width: 79.999rem) {
+  .hero-main { padding-top: 3rem; }
+  .hero-stage-wrap { aspect-ratio: 16 / 10; }
+  .hero-stage { width: 190%; height: 171%; left: -74%; top: -52%; }
+}
+
+/* ---------- 1280px and up: the photo fills the hero and the headline stands on its dark side ---------- */
 @media (min-width: 80rem) {
   .hero {
-    display: block;
+    display: flex;
+    flex-direction: column;
     height: calc(100svh - 4rem);
     min-height: 46rem;
-    max-height: 64rem;
+    max-height: 62rem;
+  }
+  .hero-main {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
     padding: 0;
   }
   .hero-stage-wrap {
@@ -76,7 +76,6 @@
     aspect-ratio: auto;
     border: 0;
     border-radius: 0;
-    box-shadow: none;
     container-type: size;
     --stage-w: max(100cqw, 100cqh * 16 / 9);
     --stage-h: max(100cqh, 100cqw * 9 / 16);
@@ -88,173 +87,203 @@
     top: calc((100cqh - var(--stage-h)) * 0.5);
   }
   .hero-scrim {
-    background: linear-gradient(90deg, #080B10 0%, rgba(8, 11, 16, 0.95) 32%, rgba(8, 11, 16, 0.65) 55%, rgba(8, 11, 16, 0.15) 100%);
+    background: linear-gradient(90deg, #080B10 0%, rgba(8, 11, 16, 0.96) 30%, rgba(8, 11, 16, 0.7) 50%, rgba(8, 11, 16, 0.1) 100%);
     /* keep the hoop clear of the darkest stops */
-    mask-image: linear-gradient(90deg, #000 0%, #000 44%, rgba(0, 0, 0, 0.35) 52%, transparent 62%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 40%, rgba(0, 0, 0, 0.35) 50%, transparent 60%);
   }
-  .hero-content {
+  .hero-copy {
     position: relative;
     z-index: 2;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    padding-left: max(4rem, 5vw) !important;
-    pointer-events: none;
+    width: min(46rem, 50vw);
+    padding-left: max(3.5rem, 4.5vw);
   }
-  .hero-panel { width: min(38rem, 42vw); pointer-events: auto; }
 }
 
-/* ---------- CAD viewport ---------- */
-.cad-viewport {
+/* ---------- Copy ---------- */
+.hero-kicker {
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--color-ink-2);
+  max-width: none;
+}
+.hero-h1 {
+  margin-top: 0.85rem;
+  max-width: none;
+  font-weight: 900;
+  font-stretch: 125%;
+  font-size: clamp(2.4rem, 13.4vw, 6.2rem);
+  line-height: 0.9;
+  letter-spacing: -0.025em;
+  text-transform: uppercase;
+  text-wrap: wrap;
+  overflow-wrap: normal;
+}
+.hero-h1 span { display: block; }
+/* Artwork: an outline, the way a vector file draws it. Stroke first, then the ground colour on top, so only the outer line shows. */
+.hero-h1-art {
+  color: var(--color-obsidian);
+  -webkit-text-stroke: 0.045em var(--color-periwinkle);
+  paint-order: stroke fill;
+}
+/* Stitches: solid gold thread. */
+.hero-h1-out { color: var(--color-gold); }
+@media (min-width: 80rem) {
+  .hero-h1 { font-size: clamp(4.4rem, 6.5vw, 6.6rem); }
+}
+.hero-sub {
+  margin-top: 1.35rem;
+  max-width: 33rem;
+  font-size: clamp(1rem, 0.35vw + 0.95rem, 1.3rem);
+  line-height: 1.45;
+  color: var(--color-ink-2);
+}
+.hero-upload { margin-top: 1.6rem; }
+.hero-upload[data-state="DRAGGING"] { outline: 2px dashed var(--color-gold); outline-offset: 10px; border-radius: 4px; }
+.hero-cta,
+.hero-cta-2 {
+  display: inline-flex;
+  min-height: 3.25rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: 10px;
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+.hero-cta { border: 1px solid var(--color-gold); background: var(--color-gold); color: var(--color-gold-ink); }
+.hero-cta:hover { background: var(--color-gold-hover); }
+.hero-cta:disabled { cursor: wait; opacity: 0.8; }
+.hero-cta-2 { border: 1px solid rgba(255, 255, 255, 0.28); background: rgba(8, 11, 16, 0.55); color: var(--color-ink); font-weight: 500; }
+.hero-cta-2:hover { border-color: var(--color-ink); }
+.hero-cta:active,
+.hero-cta-2:active { transform: translateY(1px); }
+.hero-facts {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+}
+.hero-facts li { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+/* One stitch before each fact. */
+.hero-facts li::before {
+  content: "";
+  width: 0.7rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-gold);
+}
+
+/* ---------- Sew-out viewport ---------- */
+.sewout {
   position: absolute;
   left: 48%;
   top: 35.1%;
   width: 40%;
   height: 55.1%;
 }
-.cad-label {
-  font-family: var(--font-outlier);
-  font-size: 0.7rem;
+.sewout-count {
+  position: absolute;
+  bottom: calc(100% + 0.55rem);
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: var(--color-gold);
+  padding: 0.2rem 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  color: #CBD5E1;
-  text-shadow: 0 1px 3px #000;
+  color: var(--color-gold-ink);
 }
-.cad-callout {
-  font-size: 0.72rem;
-  line-height: 1.25;
-  font-weight: 500;
-  color: #E2E8F0;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-  white-space: nowrap;
-  transition: opacity var(--dur-short) var(--ease-out);
-  pointer-events: none;
-}
-.cad-callout-num {
-  display: inline-grid;
-  place-items: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 999px;
-  background: #F8FAFC;
-  color: #0A0D12;
-  font-family: var(--font-outlier);
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-shadow: none;
-  flex-shrink: 0;
-}
-@media (min-width: 80rem) { .cad-callout .cad-callout-num { display: none; } }
-.cad-caption {
+.sewout-caption {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  font-size: 0.62rem;
+  font-size: 0.72rem;
   line-height: 1.2;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: #CBD5E1;
   text-shadow: 0 1px 3px #000;
   pointer-events: none;
 }
-.cad-caption b { color: #F8FAFC; font-weight: 600; font-size: 0.7rem; }
-.hero-pulse-line { animation: pulse-glow 2.8s ease-in-out infinite; }
-.hero-split-handle {
-  width: 2.5rem;
-  height: 2.5rem;
-  cursor: ew-resize;
-  box-shadow: 0 0 0 4px rgba(142, 155, 255, 0.22), 0 0 22px var(--color-periwinkle-glow);
-  animation: pulse-glow 2.8s ease-in-out infinite;
+.sewout-caption b {
+  color: #F8FAFC;
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
-.hero-split-handle:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; }
+.sewout-handle {
+  width: 2.75rem;
+  height: 2.75rem;
+  cursor: ew-resize;
+  box-shadow: 0 0 0 4px rgba(243, 211, 138, 0.2), 0 6px 18px rgba(0, 0, 0, 0.6);
+}
+.sewout-handle:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; }
+@media (max-width: 40rem) {
+  .sewout-caption span { display: none; }
+}
 
-.cad-legend {
+/* ---------- Run strip: the sample's figures, read like a machine's display ---------- */
+.run-strip {
+  position: relative;
+  z-index: 2;
   margin: 0;
-  padding: 0;
-  list-style: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem 1rem;
-  font-size: 0.8rem;
-  color: #CBD5E1;
+  background:
+    repeating-linear-gradient(90deg, var(--color-gold) 0 14px, transparent 14px 22px) top left / 100% 2px no-repeat,
+    #0B0F16;
+  padding: 2px var(--gutter) 0;
 }
-.cad-legend li { display: flex; align-items: center; gap: 0.5rem; }
-@media (min-width: 64rem) { .cad-legend { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-
-/* ---------- Telemetry HUD ---------- */
-.hud { display: grid; gap: 0.75rem; }
-.hud--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 64rem) { .hud--grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 79.999rem) { .hud--overlay { display: none; } }
-.hud--overlay {
-  position: absolute;
-  left: 84%;
-  top: 31%;
-  width: 12.6%;
-  gap: 0.45cqw;
-  font-size: max(0.7rem, 0.72cqw);
+.run-strip > div {
+  min-width: 0;
+  padding: 1rem 1rem 1rem 0;
+  border-bottom: 1px solid var(--color-rule);
 }
-.hud-card {
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: rgba(15, 20, 30, 0.86);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  padding: 0.6rem 0.8rem;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-}
-.hud--grid .hud-card { font-size: 0.8rem; }
-.hud-title {
-  margin: 0 0 0.35rem;
-  font-family: var(--font-body);
-  font-size: 1em;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.run-strip dt {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #F8FAFC;
+  color: var(--color-muted);
+}
+.run-strip dd { margin: 0; font-size: 0.8125rem; color: var(--color-ink-2); }
+@media (min-width: 80rem) { .run-strip dd { white-space: nowrap; } }
+.run-strip dd.run-strip-big {
+  margin-top: 0.3rem;
+  font-size: clamp(1.05rem, 4.6vw, 1.5rem);
+  font-weight: 500;
   line-height: 1.2;
+  color: var(--color-ink);
+  white-space: nowrap;
 }
-.hud-body { color: #CBD5E1; line-height: 1.35; font-size: 0.92em; }
-.hud-body p { margin: 0; max-width: none; }
-.hud-dim { color: var(--color-muted); }
-.hud-swatch { width: 0.8em; height: 0.8em; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.35); flex-shrink: 0; }
-.hud-heat { display: flex; height: 0.8em; border-radius: 2px; overflow: hidden; margin-top: 0.2em; }
-.hud-heat i { flex: 1; }
-.hud-ticks { display: flex; justify-content: space-between; height: 0.35em; margin-bottom: 0.15em; }
-.hud-ticks i { width: 1px; background: rgba(148, 163, 184, 0.6); }
-
-/* ---------- Drop zone ---------- */
-.hero-dropzone {
-  border: 1.5px dashed rgba(243, 211, 138, 0.5);
-  background-color: rgba(22, 28, 40, 0.75);
-  transition: border-color 200ms, background-color 200ms, transform 200ms var(--ease-out), box-shadow 200ms;
+.run-strip-swatch { width: 0.85rem; height: 0.85rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.4); flex-shrink: 0; }
+.run-strip .run-strip-price dd.run-strip-big { color: var(--color-gold); }
+@media (min-width: 48rem) {
+  .run-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.hero-dropzone:hover { border-color: var(--color-gold); background-color: rgba(28, 35, 50, 0.88); }
-.hero-dropzone:has(input:focus-visible),
-.hero-dropzone:focus-within { outline: none; }
-.hero-dropzone[data-state="DRAGGING"] {
-  border-color: transparent;
-  background-color: rgba(28, 35, 50, 0.92);
-  background-image:
-    linear-gradient(90deg, var(--color-gold) 50%, transparent 50%),
-    linear-gradient(90deg, var(--color-gold) 50%, transparent 50%),
-    linear-gradient(0deg, var(--color-gold) 50%, transparent 50%),
-    linear-gradient(0deg, var(--color-gold) 50%, transparent 50%);
-  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
-  background-size: 16px 2px, 16px 2px, 2px 16px, 2px 16px;
-  background-position: 0 0, 0 100%, 0 0, 100% 0;
-  animation: dash-spin 0.7s linear infinite;
-  transform: scale(1.015);
-  box-shadow: 0 0 0 4px rgba(243, 211, 138, 0.08), 0 0 32px rgba(243, 211, 138, 0.18);
-}
-.hero-dropzone[data-state="SUCCESS"] { border-style: solid; border-color: rgba(52, 211, 153, 0.45); cursor: default; }
-.hero-dropzone[data-state="ERROR"] { border-color: rgba(252, 165, 165, 0.6); }
-.hero-progress-sweep {
-  background: linear-gradient(90deg, var(--color-gold) 0%, #FFF3D1 50%, var(--color-gold) 100%);
-  background-size: 200% 100%;
-  animation: progress-fill 1.2s linear infinite;
+@media (min-width: 80rem) {
+  .run-strip {
+    grid-template-columns: 1fr 1fr 1.35fr 1fr 1.25fr 1fr;
+    padding-inline: max(3.5rem, 4.5vw);
+  }
+  .run-strip > div { border-bottom: 0; padding: 1.1rem 1.25rem 1.2rem 0; }
+  .run-strip > div + div { border-left: 1px solid var(--color-rule); padding-left: 1.25rem; }
+  .run-strip dd.run-strip-big { font-size: clamp(1.15rem, 1.5vw, 1.5rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-pulse-line, .hero-split-handle, .hero-dropzone[data-state="DRAGGING"], .hero-progress-sweep { animation: none; }
+  .hero-cta, .hero-cta-2 { transition: none; }
 }

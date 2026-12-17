@@ -16,6 +16,10 @@ export type ArtworkSummary = {
 /** The hero hands a checked file to the order form (UploadForm listens for this). */
 export const ARTWORK_HANDOFF_EVENT = "artwork-handoff";
 
+/** The sample studio hands its lettering to the order form the same way. */
+export const LETTERING_HANDOFF_EVENT = "lettering-handoff";
+export type LetteringHandoff = { text: string; fontId: string; heightMm: number; puff: boolean };
+
 const MIN_STEP_MS = 650; // long enough to read each step; the real work is usually quicker
 
 const sizeLabel = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);

@@ -4,10 +4,10 @@ import { useAuth } from "@/components/AuthProvider";
 import { BrandLogo } from "@/components/BrandLogo";
 
 const LINKS = [
-  ["Studio", "/#studio"],
-  ["Auto-Digitize", "/#upload"],
-  ["Machine Formats", "/#formats"],
+  ["Try a name", "/#studio"],
+  ["How it works", "/#how-it-works"],
   ["Pricing", "/#pricing"],
+  ["Questions", "/#questions"],
 ] as const;
 
 /** Sticky glass bar over the hero and every other page. */
@@ -41,9 +41,9 @@ export function Navbar() {
           )}
           <Link
             href="/#upload"
-            className="inline-flex min-h-11 items-center rounded-lg bg-gold px-4 text-sm font-semibold whitespace-nowrap text-gold-ink no-underline shadow-[0_0_24px_rgba(243,211,138,0.18)] transition-all hover:bg-gold-hover"
+            className="inline-flex min-h-11 items-center rounded-lg bg-gold px-4 text-sm font-semibold whitespace-nowrap text-gold-ink no-underline transition-colors hover:bg-gold-hover"
           >
-            Start Free
+            Upload<span className="max-sm:hidden">&nbsp;artwork</span>
           </Link>
         </div>
       </nav>

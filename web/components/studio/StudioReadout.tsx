@@ -32,11 +32,11 @@ export function StudioReadout({ telemetry, quote }: { telemetry: Telemetry | nul
     },
   ];
   return (
-    <dl className="rule-ink grid grid-cols-2 lg:grid-cols-4">
+    <dl className="rule-ink grid grid-cols-2">
       {cells.map((c) => (
         <div key={c.label} className="border-b border-rule py-4 pr-4">
           <dt className="text-sm font-medium text-muted">{c.label}</dt>
-          <dd className="num mt-1 text-lg font-medium whitespace-nowrap sm:text-xl">{c.value}</dd>
+          <dd className={`num mt-1 text-xl font-medium whitespace-nowrap sm:text-2xl ${c.label === "Flat price" ? "text-accent" : ""}`}>{c.value}</dd>
           <dd className="text-sm text-muted tabular-nums">{c.note}</dd>
         </div>
       ))}

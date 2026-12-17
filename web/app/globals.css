@@ -1,11 +1,12 @@
 /*
- * Industrial studio: obsidian ground, gold actions, periwinkle CAD lines.
- * Inter heads and body, JetBrains Mono figures. Colour values live in tokens.css.
+ * The sew-out: obsidian ground, gold for thread and actions, periwinkle for artwork lines.
+ * Archivo (wide, heavy) heads, Inter body, JetBrains Mono figures. Colour values live in tokens.css.
  */
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./base.css" layer(base);
 @import "./hero.css";
+@import "./home.css";
 
 /*
  * The project's older token names, pointed at the Floss box tokens so the order,
@@ -36,7 +37,7 @@
   --color-fabric-pique: oklch(93% 0.008 240);
   --color-fabric-canvas: oklch(85% 0.04 85);
 
-  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-archivo), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-outlier: var(--font-jetbrains), ui-monospace, monospace;
   --font-sans: var(--font-body);
@@ -52,6 +53,7 @@
 
 :root {
   --nav-height: 68px;
+  --display-weight: 800;
 }
 
 html {
@@ -68,6 +70,11 @@ html {
 }
 
 @layer base {
+  h1,
+  h2 {
+    font-stretch: 112%;
+    letter-spacing: -0.02em;
+  }
   h3 {
     font-family: var(--font-body);
     font-weight: 500;
@@ -219,12 +226,6 @@ html {
   .swatch:active {
     transform: none;
   }
-}
-
-/* The showcase slider's range input is invisible over the picture: ring the picture instead. */
-figure:has(.showcase-range:focus-visible) {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
 }
 
 /* Engine previews are shown as rendered: no photograph treatment. */

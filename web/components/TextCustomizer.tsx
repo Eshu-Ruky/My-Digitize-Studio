@@ -225,7 +225,7 @@ export function TextCustomizer({ mode, value, onChange, onOutline }: Props) {
                 role="img"
                 aria-label={`Preview of "${value.text}"`}
                 viewBox={value.outline.svg.match(/viewBox="([^"]+)"/)?.[1]}
-                className="h-16 w-full"
+                className="h-20 w-full rounded bg-fabric-fleece p-2"
                 preserveAspectRatio="xMidYMid meet"
               >
                 <path d={value.outline.d} fill={value.color} />

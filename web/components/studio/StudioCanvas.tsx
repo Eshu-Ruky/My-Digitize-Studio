@@ -4,12 +4,13 @@ import { paint, type RenderInput } from "@/lib/studio/render";
 
 const LOUPE_PX = 168;
 const LOUPE_ZOOM = 3;
+const MAX_PX_PER_MM = 11;
 
 /**
  * The stitched design on its fabric. Moving a pointer over it opens a loupe
  * that magnifies the stitches under the cursor.
  */
-export function StudioCanvas({ input, label }: { input: Omit<RenderInput, "pxPerMm"> | null; label: string; }) {
+export function StudioCanvas({ input, label, className = "aspect-[4/3] max-lg:aspect-[16/10]" }: { input: Omit<RenderInput, "pxPerMm"> | null; label: string; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const loupe = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
@@ -27,7 +28,8 @@ export function StudioCanvas({ input, label }: { input: Omit<RenderInput, "pxPer
     const el = canvas.current;
     if (!el || !input || !width) return;
     // Fit the design with a margin, so a size change shows as denser or sparser stitches.
-    const pxPerMm = Math.min((el.clientWidth * 0.84) / input.bounds.w, (el.clientHeight * 0.78) / input.bounds.h);
+    // Capped, because past this zoom single stitches read as blocks instead of thread.
+    const pxPerMm = Math.min((el.clientWidth * 0.84) / input.bounds.w, (el.clientHeight * 0.78) / input.bounds.h, MAX_PX_PER_MM);
     const frame = requestAnimationFrame(() => paint(el, { ...input, pxPerMm }));
     return () => cancelAnimationFrame(frame);
   }, [input, width]);
@@ -47,7 +49,7 @@ export function StudioCanvas({ input, label }: { input: Omit<RenderInput, "pxPer
 
   return (
     <div
-      className="relative aspect-[4/3] w-full touch-pan-y bg-paper-2 max-lg:aspect-[16/10]"
+      className={`relative w-full touch-pan-y bg-paper-2 ${className}`}
       onPointerMove={(e) => {
         if (e.pointerType === "touch") return;
         const box = e.currentTarget.getBoundingClientRect();
