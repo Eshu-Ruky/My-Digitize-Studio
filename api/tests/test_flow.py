@@ -277,3 +277,11 @@ def test_checkout_stripe_errors_are_plain_and_cors_readable(client, settings, mo
         r = c.post("/api/checkout", json={"job_id": job_id}, headers={**H(), **origin})
     assert r.status_code == 500 and "Your design is saved" in r.json()["detail"]
     assert r.headers["access-control-allow-origin"] == settings.web_base_url
+
+
+def test_puff_with_nothing_wide_enough_gets_the_puff_message(client, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_NO_PUFF", "1")
+    r = upload(client, mode="3d_puff", text="ACE", font_id="archivo-black", text_height_mm="12")
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "failed"
+    assert "too thin or too wide for 3D puff" in job["error_message"]

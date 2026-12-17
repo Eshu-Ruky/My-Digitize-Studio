@@ -79,6 +79,9 @@ if group == "tools" and cmd == "text-to-satin":
     save()
     out({"letters": 2, "failed_plans": []})
 if group == "tools" and cmd == "puff":
+    if os.environ.get("FAKE_CLI_NO_PUFF"):
+        out({"error": {"type": "UserError", "message": "no column can be puffed: s1: 0.4 mm at "
+                       "its narrowest"}}, 1)
     ids = opt("--ids").split(",")
     out({"dry_run": "--dry-run" in args, "columns": [{"id": i} for i in ids], "skipped": [],
          "findings": []})

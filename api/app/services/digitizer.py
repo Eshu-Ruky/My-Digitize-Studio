@@ -475,13 +475,21 @@ class Digitizer:
             raise DigitizeError("Nothing in this design is shaped for 3D puff. Puff needs bold shapes "
                                 "or letters 3-7 mm wide. Try Standard Flat, a larger size or a bolder font.")
         ids = ",".join(candidates)
-        plan = self.cli.run("tools puff (dry run)", ["tools", "puff", "--project", self.P,
-                                                     "--ids", ids, "--dry-run"])
+        too_thin = ("The shapes in this design are too thin or too wide for 3D puff at this "
+                    "size (puff needs columns 3-7 mm wide). Try a larger size, a bolder design "
+                    "or Standard Flat.")
+        try:
+            plan = self.cli.run("tools puff (dry run)", ["tools", "puff", "--project", self.P,
+                                                         "--ids", ids, "--dry-run"])
+        except CliError as exc:
+            # Newer CLI releases refuse outright (exit 1) instead of returning
+            # an empty plan when nothing can be puffed.
+            if exc.code == 1 and "no column can be puffed" in exc.detail:
+                raise DigitizeError(too_thin, exc.detail) from exc
+            raise
         columns = [c.get("id") for c in plan.get("columns", []) if c.get("id")]
         if not columns:
-            raise DigitizeError("The shapes in this design are too thin or too wide for 3D puff at this "
-                                "size (puff needs columns 3-7 mm wide). Try a different size or Standard Flat.",
-                                json.dumps(plan.get("skipped", []))[:2000])
+            raise DigitizeError(too_thin, json.dumps(plan.get("skipped", []))[:2000])
         self.cli.run("tools puff", ["tools", "puff", "--project", self.P, "--ids", ",".join(columns)])
         elements = self._elements()
         # columns plus the end caps and joins `tools puff` adds (`<id>_puff_cap_start|end`)
