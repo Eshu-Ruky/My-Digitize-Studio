@@ -1,4 +1,4 @@
-# digitize-me
+# My Digitize Studio
 
 Upload-and-buy embroidery digitizing. Customers upload artwork or type a name,
 choose **Standard Flat** or **3D Puff**, see a watermarked stitch preview with
@@ -59,9 +59,15 @@ until the data has been copied with `api/scripts/migrate_supabase_to_google.py`.
 
 ## Brand
 
-There is no brand yet. `BRAND_NAME` / `NEXT_PUBLIC_BRAND_NAME` set the name
-(navbar, footer, watermark) and `web/components/BrandLogo.tsx` is the logo
-placeholder.
+The brand is **My Digitize Studio** (Ruky's company name). `BRAND_NAME` (API)
+and `NEXT_PUBLIC_BRAND_NAME` (web) set the name shown in the navbar, footer,
+page titles and preview watermark; both default to My Digitize Studio. There is
+no logo yet: `web/components/BrandLogo.tsx` is the placeholder.
+
+The Google resource ids (App Hosting backend `flossbox`, Cloud Run services
+`flossbox-api` / `flossbox-worker`, buckets, queue, service accounts) keep the
+old working name on purpose. Customers never see them, and renaming them means
+rebuilding the Google setup.
 
 ## Checks
 

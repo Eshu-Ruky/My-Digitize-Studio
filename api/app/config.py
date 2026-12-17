@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     # Shown in the watermark. Placeholder until the brand is chosen.
-    brand_name: str = "BRAND_NAME"
+    brand_name: str = "My Digitize Studio"
 
     # Public URL of the web app, for Stripe redirects and CORS.
     web_base_url: str = "http://localhost:3000"

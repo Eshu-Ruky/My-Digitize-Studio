@@ -25,7 +25,7 @@ gcloud builds submit --config deploy/google/cloudbuild.yaml --region "$REGION" \
   --gcs-source-staging-dir "gs://$PROJECT_ID-flossbox-build/source" \
   --service-account "projects/$PROJECT_ID/serviceAccounts/flossbox-build@$PROJECT_ID.iam.gserviceaccount.com" .
 
-COMMON_ENV="STORE_BACKEND=google,GOOGLE_PROJECT_ID=$PROJECT_ID,GCS_PREVIEWS_BUCKET=$PREVIEWS_BUCKET,GCS_FILES_BUCKET=$FILES_BUCKET,GCS_SIGNING_SERVICE_ACCOUNT=$RUN_SA,BRAND_NAME=FlossBox,WEB_BASE_URL=$WEB_URL,JOBS_ROOT=/tmp/digitize-jobs"
+COMMON_ENV="STORE_BACKEND=google,GOOGLE_PROJECT_ID=$PROJECT_ID,GCS_PREVIEWS_BUCKET=$PREVIEWS_BUCKET,GCS_FILES_BUCKET=$FILES_BUCKET,GCS_SIGNING_SERVICE_ACCOUNT=$RUN_SA,BRAND_NAME=My Digitize Studio,WEB_BASE_URL=$WEB_URL,JOBS_ROOT=/tmp/digitize-jobs"
 
 echo "==> Deploying the worker (runs the stitch engine; not public)"
 gcloud run deploy flossbox-worker \

@@ -17,7 +17,7 @@ Service accounts:
 * `flossbox-tasks`: Cloud Tasks calls the worker as this account; it is the
   only one allowed to invoke `flossbox-worker`.
 * `flossbox-build`: Cloud Build. Artifact Registry writer, log writer, Cloud Run developer (image rollouts as `flossbox-run`).
-* `flossbox-deploy`: GitHub Actions, through Workload Identity Federation (pool and provider `github`, limited to `Eshu-Ruky/digitize-me` on `refs/heads/main`). Starts builds as `flossbox-build`; no key file exists.
+* `flossbox-deploy`: GitHub Actions, through Workload Identity Federation (pool and provider `github`, limited to `Eshu-Ruky/My-Digitize-Studio` on `refs/heads/main`). Starts builds as `flossbox-build`; no key file exists.
 
 The website is a Firebase App Hosting backend made in the Firebase console
 (id `flossbox`, root directory `web`, branch `main`, region `us-central1`),

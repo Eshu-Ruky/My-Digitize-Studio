@@ -1,5 +1,5 @@
-/** Brand name: FlossBox (Ruky, 2026-12-15). NEXT_PUBLIC_BRAND_NAME overrides it. */
-export const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "FlossBox";
+/** Brand name: My Digitize Studio (Ruky's company, 2026-12-17). NEXT_PUBLIC_BRAND_NAME overrides it. */
+export const BRAND_NAME = process.env.NEXT_PUBLIC_BRAND_NAME || "My Digitize Studio";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 export const MACHINE_BRANDS = ["Tajima", "Barudan", "Brother", "Melco", "Janome"] as const;
