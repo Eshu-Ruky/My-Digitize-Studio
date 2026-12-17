@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# One-time Google setup for FlossBox, then the first deploy.
+# One-time Google setup for My Digitize Studio, then the first deploy.
 #
 # Run in Google Cloud Shell (the >_ button in console.cloud.google.com), in a
 # Firebase project that is on the Blaze plan:
-#   git clone https://github.com/Eshu-Ruky/digitize-me && cd digitize-me
+#   git clone https://github.com/Eshu-Ruky/My-Digitize-Studio && cd My-Digitize-Studio
 #   bash deploy/google/setup.sh YOUR-PROJECT-ID
 #
 # It asks for the Stripe keys itself (typed text stays hidden) and stores them
@@ -28,7 +28,7 @@ export WEB_URL
 
 step() { echo; echo "==> $*"; }
 
-step "Turning on the Google services FlossBox uses"
+step "Turning on the Google services My Digitize Studio uses"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   cloudtasks.googleapis.com firestore.googleapis.com secretmanager.googleapis.com iam.googleapis.com \
   iamcredentials.googleapis.com storage.googleapis.com identitytoolkit.googleapis.com \
@@ -169,18 +169,26 @@ PY
 step "First deploy"
 bash deploy/google/deploy.sh
 
-step "Automatic deploys from GitHub (main branch of Eshu-Ruky/digitize-me only)"
+step "Automatic deploys from GitHub (main branch of Eshu-Ruky/My-Digitize-Studio only)"
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
 DEPLOY_SA="flossbox-deploy@$PROJECT_ID.iam.gserviceaccount.com"
-REPO="Eshu-Ruky/digitize-me"
+# GitHub sends the repository's current name, so this must follow a rename
+# (the repo was called Eshu-Ruky/digitize-me until 2026-12-17).
+REPO="Eshu-Ruky/My-Digitize-Studio"
+WIF_CONDITION="assertion.repository == '$REPO' && assertion.ref == 'refs/heads/main'"
 gcloud iam workload-identity-pools describe github --location global >/dev/null 2>&1 \
   || gcloud iam workload-identity-pools create github --location global --display-name "GitHub"
-gcloud iam workload-identity-pools providers describe github --workload-identity-pool github \
-    --location global >/dev/null 2>&1 \
-  || gcloud iam workload-identity-pools providers create-oidc github --workload-identity-pool github \
-       --location global --issuer-uri "https://token.actions.githubusercontent.com" \
-       --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-       --attribute-condition "assertion.repository == '$REPO' && assertion.ref == 'refs/heads/main'"
+if gcloud iam workload-identity-pools providers describe github --workload-identity-pool github \
+    --location global >/dev/null 2>&1; then
+  # already there from an earlier run: make sure it names the current repository
+  gcloud iam workload-identity-pools providers update-oidc github --workload-identity-pool github \
+    --location global --attribute-condition "$WIF_CONDITION" --quiet >/dev/null
+else
+  gcloud iam workload-identity-pools providers create-oidc github --workload-identity-pool github \
+    --location global --issuer-uri "https://token.actions.githubusercontent.com" \
+    --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
+    --attribute-condition "$WIF_CONDITION"
+fi
 gcloud iam service-accounts add-iam-policy-binding "$DEPLOY_SA" --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO" \
   --quiet >/dev/null

@@ -13,4 +13,4 @@ runConfig:
 
 env:
   - variable: NEXT_PUBLIC_BRAND_NAME
-    value: FlossBox
+    value: My Digitize Studio
