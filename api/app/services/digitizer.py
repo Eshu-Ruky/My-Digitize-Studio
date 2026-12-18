@@ -146,6 +146,12 @@ class Workspace:
         matches = sorted(self.input.glob(f"{stem}.*"))
         return matches[0] if matches else None
 
+    def start_over(self) -> None:
+        """Empty work/ and out/ (the uploads stay) so the job can be run again."""
+        for folder in (self.work, self.out):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True, exist_ok=True)
+
     def remove(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
 
@@ -310,6 +316,7 @@ class Digitizer:
         self.spec, self.ws, self.cli, self.inkscape_bin = spec, ws, runner, inkscape_bin
         # only the AI redraw needs settings (the service address and the fonts folder)
         self.settings = settings
+        self.redraw_used = False
         self.P = str(ws.project)
         self.warnings: list[str] = []
         self.lettering: list[dict] = []
@@ -454,7 +461,7 @@ class Digitizer:
             entry["seconds"] = round(time.monotonic() - started, 2)
             self.cli.log.append(entry)
 
-        entry["used"] = True
+        entry["used"] = self.redraw_used = True
         if cleaned.lettering:
             self.warnings.append(
                 "The lettering in this picture was set again in a similar font so it sews cleanly. "
@@ -852,7 +859,20 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
                 return
             store.update_job(job_id, {"status": "processing", "error_message": None})
             spec = build_spec(job, ws, catalog, settings.fonts_dir)
-            result = Digitizer(spec, ws, runner, settings.inkscape_bin, settings).run()
+            digitizer = Digitizer(spec, ws, runner, settings.inkscape_bin, settings)
+            try:
+                result = digitizer.run()
+            except DigitizeError as exc:
+                if not digitizer.redraw_used:
+                    raise
+                # The AI redraw must never cost an order the plain trace could fill.
+                # (Seen 2026-12-18: the engine found satin columns to puff in a traced
+                # "F" but not in the model's cleaner drawing of the same letter.)
+                runner.log.append({"step": "ai redraw", "used": False,
+                                   "note": f"failed with the redraw, running again without it: "
+                                           f"{(exc.detail or exc.customer_message)[:300]}"})
+                ws.start_over()
+                result = Digitizer(spec, ws, runner, settings.inkscape_bin).run()
 
             preview = watermark_png(result.preview_png.read_bytes(), f"PREVIEW · {settings.brand_name}")
             preview_key = f"{job_id}/preview.png"

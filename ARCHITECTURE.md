@@ -222,8 +222,10 @@ must not change, so `agreement` compares the redraw with the upload patch by
 patch and the pipeline falls back to the plain upgrade trace when they
 differ. The same fallback covers a sleeping or failing service, a drawing
 the model didn't finish, and lettering that can't be rebuilt. Nothing in
-this step can fail a job; the reason is recorded as the `ai redraw` entry of
-the job's `pipeline_log`.
+this step can fail a job, and a job that fails later with a redraw in it
+(the engine once found puff columns in a traced "F" but not in the model's
+cleaner one) is run once more without it. The reason is recorded as the
+`ai redraw` entry of the job's `pipeline_log`.
 
 Two things the buyer is told on the preview page when they apply: lettering
 was set again in a similar font, and shading was simplified to one thread

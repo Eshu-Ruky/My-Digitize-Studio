@@ -434,6 +434,19 @@ def test_a_bug_in_the_redraw_step_never_fails_the_order(client, tmp_path, monkey
     assert import_call(tmp_path)[import_call(tmp_path).index("--image") + 1].endswith("/input/artwork.png")
 
 
+def test_a_job_that_fails_with_the_redraw_runs_again_without_it(client, store, tmp_path, monkeypatch):
+    # the engine chokes on the redraw's trace only (FAKE_CLI_FAIL_IMAGE), as it did on a real puff "F"
+    monkeypatch.setenv("FAKE_CLI_FAIL_IMAGE", "redraw.png")
+    job, asked = raster_with_redraw(client, monkeypatch)
+    assert job["status"] == "preview_ready", job
+    images = [c[c.index("--image") + 1].rsplit("/", 1)[-1] for c in cli_calls(tmp_path)
+              if c[:2] == ["document", "import-image"]]
+    assert images == ["redraw.png", "artwork.png"] and asked == ["artwork.png"]
+    notes = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"]
+    assert [e["used"] for e in notes] == [True, False] and "running again without it" in notes[1]["note"]
+    assert not any("similar font" in w for w in job["stitch_metadata"]["warnings"])
+
+
 def test_the_service_is_not_called_when_it_is_switched_off(client, tmp_path, monkeypatch):
     job, asked = raster_with_redraw(client, monkeypatch, url="")
     assert job["status"] == "preview_ready", job

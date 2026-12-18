@@ -156,6 +156,7 @@ def _gradient_colors(root) -> tuple[dict[str, str], bool]:
     return flat, shaded
 
 
+_ANY_URL_RE = re.compile(r"url\(\s*['\"]?([^'\")]*)")
 _URL_RE = re.compile(r"url\(\s*['\"]?#([^'\")\s]+)['\"]?\s*\)")
 
 
@@ -204,7 +205,9 @@ def _strip(root) -> int:
             continue
         for attr in list(el.attrib):
             value = el.get(attr)
-            if attr.lower().startswith("on") or (attr in ("href", XLINK_HREF) and not value.startswith("#")):
+            outside = "url(" in value and any(not m.startswith("#") for m in _ANY_URL_RE.findall(value))
+            if (attr.lower().startswith("on") or outside
+                    or (attr in ("href", XLINK_HREF) and not value.startswith("#"))):
                 del el.attrib[attr]
     return dropped
 

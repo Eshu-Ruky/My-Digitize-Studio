@@ -59,7 +59,9 @@ def test_shadows_faint_overlays_and_unsafe_elements_are_dropped():
             '<path id="keep" fill="#c8102e" d="M100 300h200v200h-200z"/>'
             '<path fill="#fff" opacity=".45" d="M100 300h200v20h-200z"/>'
             '<script>alert(1)</script><image href="https://example.com/x.png" width="10" height="10"/>'
-            '<path id="handler" fill="#000080" onclick="x()" d="M500 300h100v100h-100z"/>')
+            '<path id="handler" fill="#000080" onclick="x()" d="M500 300h100v100h-100z"/>'
+            '<path id="remote" fill="url(https://example.com/paint.svg#g)" style="mask:url(//example.com/m)" '
+            'd="M700 300h100v100h-100z"/>')
     c = clean_redraw(svg(body, '<filter id="blur"><feGaussianBlur stdDeviation="20"/></filter>'),
                      Image.new("RGB", (600, 300)), FONTS)
     root = parsed(c)

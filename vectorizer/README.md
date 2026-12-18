@@ -43,8 +43,8 @@ the first run on an L4, these are estimates, not measurements:
   for one table on top of the 7 GB of weights. `app/engine.py` computes the
   same thing in slices (checked equal to the original on CPU), which should
   leave the L4 plenty of room.
-* **Driver.** The PyTorch 2.6 wheel brings CUDA 12.4 libraries and relies on
-  the NVIDIA driver Cloud Run provides.
+* **Driver.** The PyTorch 2.6 wheel brings CUDA 12.4 libraries; Cloud Run's
+  NVIDIA driver (580, CUDA 13) is newer, which is the supported direction.
 
 ## Try it without a GPU
 
