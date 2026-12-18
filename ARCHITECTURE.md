@@ -36,6 +36,7 @@ answered, so a job must run inside a request. Locally and on a single server,
 | `api/` | FastAPI service, the CLI adapter, watermarking, Stripe |
 | `supabase/migrations/` | Tables, RLS policies, guest-claim function, storage buckets |
 | `fonts/` | Built-in lettering fonts (OFL) and `catalog.json`, read by both apps |
+| `vectorizer/` | Optional GPU service: the Unlimited-SVG model redraws a JPG/PNG as SVG for the Vectorize Artwork Upgrade. Off until `deploy/google/vectorizer.sh on` is run |
 
 ## The request flow
 
@@ -98,7 +99,7 @@ Inside the module:
 | Step | Standard Flat | 3D Puff |
 |---|---|---|
 | PDF/EPS input | `inkscape --export-type=svg --export-plain-svg` | same |
-| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought; otherwise the same trace plus a warning on the job |
+| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought (of the AI redraw when that service is on, below); otherwise the same trace plus a warning on the job |
 | SVG input | colour overrides applied, then `document open` | same |
 | Text only | blank px-unit canvas at the target size, then `document open` | same |
 | Prep | `document prep --illustrator-rings satin` | same |
@@ -187,10 +188,52 @@ satin; the API refuses an uploaded font in 3D Puff mode.
 speck removal, thread-palette snap). In Standard Flat mode raster art goes
 straight through it with no fee. In 3D Puff mode the site warns that puff works
 best with clean vector paths and offers the paid **Vectorize Artwork Upgrade**.
-In this scaffold the upgrade runs the tracer with stricter cleanup
-(`--min-area-mm2 2`, `--min-width-mm 1`, `--simplify-mm 0.1`, fewer colours);
-the flag is stored on the job so the upgrade can later become a better tracer
-or a human vectorizer queue without any API change.
+Without the AI redraw the upgrade runs the tracer with stricter cleanup
+(`--min-area-mm2 2`, `--min-width-mm 1`, `--simplify-mm 0.1`, 5 colours).
+
+### AI redraw (Unlimited-SVG), optional
+
+With `VECTORIZER_URL` set on the worker, the upgrade first asks the
+`vectorizer/` service for a redraw. That service runs Baidu's
+[Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) model (MIT, 3.3 B
+parameters) on an NVIDIA L4 in its own private Cloud Run service that sleeps
+when idle. It returns an SVG drawn from scratch: clean shapes instead of JPG
+noise, and lettering it has read rather than traced.
+
+```
+artwork.jpg ──▶ vectorizer /vectorize ──▶ redraw-raw.svg
+                                            │ services/redraw_svg.py: crop to the picture, gradients to one
+                                            │ colour, shadows and faint overlays dropped, <text> rebuilt as
+                                            ▼ outlines in the closest built-in font
+                                         redraw.svg ──▶ Inkscape ──▶ redraw.png (1024 px)
+                                            │ agreement(artwork, redraw.png): ≥ 90 % overall and
+                                            ▼ no patch more than 25 % off, else the redraw is dropped
+                                `document import-image --image redraw.png` (exact colour count, --min-width-mm 0.5)
+```
+
+The redraw is traced rather than opened as an SVG because the model stacks
+shapes like a screen drawing (a head on top of its outline); the tracer
+flattens what is visible and keeps colour limits, overlap and sew order its
+own job, exactly as for any other picture.
+
+The model is generative, so it sometimes changes the artwork: on two of the
+six test logos (2026-12-18) it moved or recoloured a part. A customer's logo
+must not change, so `agreement` compares the redraw with the upload patch by
+patch and the pipeline falls back to the plain upgrade trace when they
+differ. The same fallback covers a sleeping or failing service, a drawing
+the model didn't finish, and lettering that can't be rebuilt. Nothing in
+this step can fail a job, and a job that fails later with a redraw in it
+(the engine once found puff columns in a traced "F" but not in the model's
+cleaner one) is run once more without it. The reason is recorded as the
+`ai redraw` entry of the job's `pipeline_log`.
+
+Two things the buyer is told on the preview page when they apply: lettering
+was set again in a similar font, and shading was simplified to one thread
+colour per area.
+
+The service is not part of the automatic deploy. `deploy/google/vectorizer.sh
+on|off|status` builds it, starts it and points the worker at it, or removes
+it. See `vectorizer/README.md` for cost and limits.
 
 ## Moving heavy geometry out later
 

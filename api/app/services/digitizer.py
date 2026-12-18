@@ -29,7 +29,7 @@ from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
-from . import svg_colors
+from . import ai_vectorizer, redraw_svg, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
@@ -68,6 +68,17 @@ PUFF_MIN_MM = 3.0
 PUFF_TARGET_MM = 4.0
 HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
 DEFAULT_TEXT_COLOR = "#000000"
+# AI redraw (Vectorize Artwork Upgrade with the Unlimited-SVG service on). The
+# redraw is rendered this many pixels on its long side before it is traced:
+# 0.1 mm a pixel at 100 mm, the engine's own precision; 2048 px traced no
+# better and took four times as long.
+REDRAW_RENDER_PX = 1024
+# The redraw must match the customer's picture: at least this share overall,
+# and no patch more than this far off (services/redraw_svg.py, `agreement`).
+# Set from six test logos on 2026-12-18: faithful redraws scored 1.00 / 0.04 or
+# better, the two where the model moved or recoloured a part 0.96 / 0.53 and up.
+REDRAW_MIN_MATCH = 0.90
+REDRAW_MAX_PATCH_MISS = 0.25
 
 _job_slots: threading.BoundedSemaphore | None = None
 
@@ -134,6 +145,12 @@ class Workspace:
     def find_input(self, stem: str) -> Path | None:
         matches = sorted(self.input.glob(f"{stem}.*"))
         return matches[0] if matches else None
+
+    def start_over(self) -> None:
+        """Empty work/ and out/ (the uploads stay) so the job can be run again."""
+        for folder in (self.work, self.out):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True, exist_ok=True)
 
     def remove(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
@@ -294,8 +311,12 @@ class DigitizeResult:
 
 
 class Digitizer:
-    def __init__(self, spec: JobSpec, ws: Workspace, runner: CliRunner, inkscape_bin: str = "inkscape"):
+    def __init__(self, spec: JobSpec, ws: Workspace, runner: CliRunner, inkscape_bin: str = "inkscape",
+                 settings: Settings | None = None):
         self.spec, self.ws, self.cli, self.inkscape_bin = spec, ws, runner, inkscape_bin
+        # only the AI redraw needs settings (the service address and the fonts folder)
+        self.settings = settings
+        self.redraw_used = False
         self.P = str(ws.project)
         self.warnings: list[str] = []
         self.lettering: list[dict] = []
@@ -366,7 +387,12 @@ class Digitizer:
 
     def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
         s = self.spec
-        with Image.open(s.artwork) as im:
+        image, redrawn = s.artwork, None
+        if s.vectorize_upgrade:
+            redrawn = self._ai_redraw(s.artwork)
+            if redrawn is not None:
+                image = redrawn[0]
+        with Image.open(image) as im:
             px_w, px_h = im.size
         # import-image takes one of width/height; pick the side that limits the fit
         if px_w / px_h >= box_w / box_h:
@@ -374,11 +400,18 @@ class Digitizer:
         else:
             size_args, size = ["--height-mm", f"{box_h:g}"], (box_h * px_w / px_h, box_h)
 
-        args = ["document", "import-image", "--project", self.P, "--image", str(s.artwork),
+        args = ["document", "import-image", "--project", self.P, "--image", str(image),
                 *size_args, "--svg-out", str(self.ws.work / "design.svg"), "--background", "auto"]
-        if s.vectorize_upgrade:
+        if redrawn is not None:
+            # Paid upgrade, AI redraw: the picture is already flat and speck-free, so
+            # its own colour count is exact (+1 for the backing) and nothing needs
+            # merging away. The merge limits below erased rebuilt lettering: the
+            # strokes of 7 mm letters are under 1 mm wide.
+            args += ["--colors", str(max(2, min(redrawn[1] + 1, 8))), "--min-width-mm", "0.5",
+                     "--simplify-mm", "0.1"]
+        elif s.vectorize_upgrade:
             # Paid upgrade: cleaner trace (fewer colours, specks and slivers merged,
-            # smoother outlines). Hook for a better tracer or a human queue later.
+            # smoother outlines).
             args += ["--colors", "5", "--min-area-mm2", "2", "--min-width-mm", "1",
                      "--simplify-mm", "0.1"]
         elif s.puff:
@@ -387,6 +420,68 @@ class Digitizer:
                 "edges may be less crisp than with a vector file or the Vectorize Artwork Upgrade.")
         self.cli.run("document import-image", args)
         return size
+
+    def _ai_redraw(self, artwork: Path) -> tuple[Path, int] | None:
+        """The picture redrawn by the Unlimited-SVG model, as a clean PNG to trace.
+
+        Returns (png, colours in it), or None when the service is off, asleep too
+        long or cut off, or when the redraw doesn't match the picture. None means
+        "trace the customer's own file", exactly as before the service existed,
+        so nothing here may fail the job. The reason goes in the pipeline log.
+        """
+        settings = self.settings
+        if settings is None or not ai_vectorizer.enabled(settings):
+            return None
+        started = time.monotonic()
+        entry: dict[str, Any] = {"step": "ai redraw", "used": False}
+        try:
+            reply = ai_vectorizer.redraw(artwork, settings)
+            entry.update(tokens=reply.get("tokens"), model_seconds=reply.get("seconds"))
+            with Image.open(artwork) as im:
+                source = im.copy()
+            (self.ws.work / "redraw-raw.svg").write_text(reply["svg"], encoding="utf-8")
+            cleaned = redraw_svg.clean_redraw(reply["svg"], source, settings.fonts_dir)
+            svg = self.ws.work / "redraw.svg"
+            svg.write_bytes(cleaned.svg)
+            png = self._render_png(svg, cleaned.width, cleaned.height)
+            with Image.open(png) as rendered:
+                match, patch_miss = redraw_svg.agreement(source, rendered)
+            entry.update(match=round(match, 3), worst_patch_miss=round(patch_miss, 3),
+                         lettering=cleaned.lettering, colors=cleaned.colors)
+            if match < REDRAW_MIN_MATCH or patch_miss > REDRAW_MAX_PATCH_MISS:
+                raise redraw_svg.RedrawRejected("the redraw doesn't match the picture")
+        except (ai_vectorizer.VectorizerUnavailable, redraw_svg.RedrawRejected) as exc:
+            entry["note"] = str(exc)[:500]
+            return None
+        except Exception as exc:  # a bug here must cost the redraw, never the order
+            log.exception("ai redraw failed for %s", self.spec.job_id)
+            entry["note"] = repr(exc)[:500]
+            return None
+        finally:
+            entry["seconds"] = round(time.monotonic() - started, 2)
+            self.cli.log.append(entry)
+
+        entry["used"] = self.redraw_used = True
+        if cleaned.lettering:
+            self.warnings.append(
+                "The lettering in this picture was set again in a similar font so it sews cleanly. "
+                "Please check it against your artwork before you order.")
+        if cleaned.shaded:
+            self.warnings.append(
+                "Shading was simplified: each shaded area sews in one thread colour.")
+        return png, cleaned.colors
+
+    def _render_png(self, svg: Path, width: float, height: float) -> Path:
+        """The cleaned redraw as a PNG on white, REDRAW_RENDER_PX on its long side."""
+        out = svg.with_suffix(".png")
+        side = "--export-width" if width >= height else "--export-height"
+        cmd = [self.inkscape_bin, str(svg), "--export-type=png", f"--export-filename={out}",
+               f"{side}={REDRAW_RENDER_PX}", "--export-background=#ffffff", "--export-background-opacity=1"]
+        proc = subprocess.run(cmd, cwd=self.ws.work, capture_output=True, text=True,
+                              timeout=self.cli.timeout, check=False)
+        if proc.returncode != 0 or not out.exists():
+            raise redraw_svg.RedrawRejected(f"couldn't render the redraw: {proc.stderr[-500:]}")
+        return out
 
     def set_context(self) -> None:
         s = self.spec
@@ -764,7 +859,20 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
                 return
             store.update_job(job_id, {"status": "processing", "error_message": None})
             spec = build_spec(job, ws, catalog, settings.fonts_dir)
-            result = Digitizer(spec, ws, runner, settings.inkscape_bin).run()
+            digitizer = Digitizer(spec, ws, runner, settings.inkscape_bin, settings)
+            try:
+                result = digitizer.run()
+            except DigitizeError as exc:
+                if not digitizer.redraw_used:
+                    raise
+                # The AI redraw must never cost an order the plain trace could fill.
+                # (Seen 2026-12-18: the engine found satin columns to puff in a traced
+                # "F" but not in the model's cleaner drawing of the same letter.)
+                runner.log.append({"step": "ai redraw", "used": False,
+                                   "note": f"failed with the redraw, running again without it: "
+                                           f"{(exc.detail or exc.customer_message)[:300]}"})
+                ws.start_over()
+                result = Digitizer(spec, ws, runner, settings.inkscape_bin).run()
 
             preview = watermark_png(result.preview_png.read_bytes(), f"PREVIEW · {settings.brand_name}")
             preview_key = f"{job_id}/preview.png"

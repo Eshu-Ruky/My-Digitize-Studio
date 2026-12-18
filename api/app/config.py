@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     cli_timeout_seconds: int = 300
     max_concurrent_jobs: int = 2
 
+    # ---- AI redraw for the Vectorize Artwork Upgrade (vectorizer/) ----
+    # Address of the Unlimited-SVG service. Blank = off: the upgrade uses the
+    # stricter trace settings alone, as it always has.
+    vectorizer_url: str = ""
+    # "google": call it with a Google ID token (a private Cloud Run service).
+    # "none": no sign-in, for a service on your own machine.
+    vectorizer_auth: str = "google"
+    # The GPU sleeps when idle; the first picture waits for it to wake and load
+    # the model. Past this the job carries on with the plain trace.
+    vectorizer_timeout_seconds: int = 240
+
     max_upload_mb: int = 25
     signed_url_seconds: int = 300
 

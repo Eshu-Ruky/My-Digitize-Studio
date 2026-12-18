@@ -31,13 +31,19 @@ gcloud builds submit --config deploy/google/cloudbuild.yaml --region "$REGION" \
 
 COMMON_ENV="STORE_BACKEND=google,GOOGLE_PROJECT_ID=$PROJECT_ID,GCS_PREVIEWS_BUCKET=$PREVIEWS_BUCKET,GCS_FILES_BUCKET=$FILES_BUCKET,GCS_SIGNING_SERVICE_ACCOUNT=$RUN_SA,BRAND_NAME=My Digitize Studio,WEB_BASE_URL=$WEB_URL,CORS_EXTRA_ORIGINS=$HOSTED_URL,JOBS_ROOT=/tmp/digitize-jobs"
 
+# Keep the AI redraw switched on if deploy/google/vectorizer.sh turned it on
+# (--set-env-vars below would otherwise drop the setting).
+VECTORIZER_URL="$(gcloud run services describe flossbox-vectorizer --region "$REGION" --format='value(status.url)' 2>/dev/null || true)"
+WORKER_ENV="$COMMON_ENV,SERVICE_ROLE=worker,JOB_RUNNER=cloud_tasks,MAX_CONCURRENT_JOBS=1"
+[ -n "$VECTORIZER_URL" ] && WORKER_ENV="$WORKER_ENV,VECTORIZER_URL=$VECTORIZER_URL"
+
 echo "==> Deploying the worker (runs the stitch engine; not public)"
 gcloud run deploy flossbox-worker \
   --image "$IMAGE" --region "$REGION" --service-account "$RUN_SA" \
   --no-allow-unauthenticated --port 8000 \
   --cpu 1 --memory 2Gi --concurrency 1 --timeout 1800 \
   --min-instances 0 --max-instances 3 \
-  --set-env-vars "$COMMON_ENV,SERVICE_ROLE=worker,JOB_RUNNER=cloud_tasks,MAX_CONCURRENT_JOBS=1" \
+  --set-env-vars "$WORKER_ENV" \
   --quiet
 WORKER_URL="$(gcloud run services describe flossbox-worker --region "$REGION" --format='value(status.url)')"
 gcloud run services add-iam-policy-binding flossbox-worker --region "$REGION" \

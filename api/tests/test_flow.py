@@ -346,3 +346,152 @@ def test_cors_allows_the_extra_site_address(monkeypatch, settings, store):
         monkeypatch.undo()
         get_settings.cache_clear()
         importlib.reload(main)
+
+
+# ---- Vectorize Artwork Upgrade with the AI redraw service ------------------
+REDRAW = ('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
+          '<g id="background"><path fill="#ffffff" d="M0 256H1024V768H0Z"/></g>'
+          '<path fill="{color}" d="M100 340H500V680H100Z"/></svg>')
+
+
+def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example", color="#ff0000", error=None):
+    """Upload a red block on white with the upgrade ticked; the service answers with REDRAW."""
+    import io
+    from PIL import Image, ImageDraw
+    from app import config
+    from app.services import ai_vectorizer
+    from app.services.digitizer import Digitizer
+
+    monkeypatch.setenv("VECTORIZER_URL", url)
+    config.get_settings.cache_clear()
+    asked = []
+
+    def fake_redraw(image, settings):
+        asked.append(image.name)
+        if error:
+            raise error
+        return {"svg": REDRAW.format(color=color), "tokens": 120, "seconds": 3.0}
+
+    def fake_render(self, svg, width, height):   # stands in for Inkscape: draws what REDRAW says
+        out = svg.with_suffix(".png")
+        im = Image.new("RGB", (1024, 512), "white")
+        ImageDraw.Draw(im).rectangle([100, 84, 500, 424], fill=color)
+        im.save(out)
+        return out
+
+    monkeypatch.setattr(ai_vectorizer, "redraw", fake_redraw)
+    monkeypatch.setattr(Digitizer, "_render_png", fake_render)
+    picture = Image.new("RGB", (600, 300), "white")
+    ImageDraw.Draw(picture).rectangle([59, 49, 293, 248], fill="#ff0000")
+    buf = io.BytesIO()
+    picture.save(buf, format="PNG")
+    r = upload(client, vectorize_upgrade="true", files={"artwork": ("logo.png", buf.getvalue(), "image/png")})
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    return job, asked
+
+
+def import_call(tmp_path):
+    return [c for c in cli_calls(tmp_path) if c[:2] == ["document", "import-image"]][0]
+
+
+def test_upgrade_traces_the_ai_redraw_when_it_matches(client, store, tmp_path, monkeypatch):
+    job, asked = raster_with_redraw(client, monkeypatch)
+    assert job["status"] == "preview_ready", job
+    assert asked == ["artwork.png"]
+    imp = import_call(tmp_path)
+    assert imp[imp.index("--image") + 1].endswith("/work/redraw.png")
+    assert imp[imp.index("--colors") + 1] == "3"          # white, red, and one for the backing
+    # a clean redraw needs no speck merging, and thin rebuilt lettering must survive
+    assert "--min-area-mm2" not in imp and imp[imp.index("--min-width-mm") + 1] == "0.5"
+    entry = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"][0]
+    assert entry["used"] is True and entry["match"] > 0.95 and entry["tokens"] == 120
+    assert job["price_vectorize_cents"] == 1200
+
+
+def test_upgrade_falls_back_to_the_plain_trace_when_the_redraw_changed_the_picture(client, store, tmp_path, monkeypatch):
+    job, _ = raster_with_redraw(client, monkeypatch, color="#0000ff")     # the model "recoloured" the block
+    assert job["status"] == "preview_ready", job
+    imp = import_call(tmp_path)
+    assert imp[imp.index("--image") + 1].endswith("/input/artwork.png")
+    assert imp[imp.index("--colors") + 1] == "5"
+    entry = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"][0]
+    assert entry["used"] is False and "doesn't match" in entry["note"] and entry["worst_patch_miss"] == 1.0
+
+
+def test_upgrade_falls_back_when_the_service_is_asleep_or_broken(client, store, tmp_path, monkeypatch):
+    from app.services.ai_vectorizer import VectorizerUnavailable
+    job, asked = raster_with_redraw(client, monkeypatch, error=VectorizerUnavailable("ReadTimeout: 240s"))
+    assert job["status"] == "preview_ready", job
+    assert asked == ["artwork.png"]
+    assert import_call(tmp_path)[import_call(tmp_path).index("--image") + 1].endswith("/input/artwork.png")
+    entry = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"][0]
+    assert entry == {"step": "ai redraw", "used": False, "note": "ReadTimeout: 240s", "seconds": entry["seconds"]}
+
+
+def test_a_bug_in_the_redraw_step_never_fails_the_order(client, tmp_path, monkeypatch):
+    job, _ = raster_with_redraw(client, monkeypatch, error=RuntimeError("boom"))
+    assert job["status"] == "preview_ready", job
+    assert import_call(tmp_path)[import_call(tmp_path).index("--image") + 1].endswith("/input/artwork.png")
+
+
+def test_a_job_that_fails_with_the_redraw_runs_again_without_it(client, store, tmp_path, monkeypatch):
+    # the engine chokes on the redraw's trace only (FAKE_CLI_FAIL_IMAGE), as it did on a real puff "F"
+    monkeypatch.setenv("FAKE_CLI_FAIL_IMAGE", "redraw.png")
+    job, asked = raster_with_redraw(client, monkeypatch)
+    assert job["status"] == "preview_ready", job
+    images = [c[c.index("--image") + 1].rsplit("/", 1)[-1] for c in cli_calls(tmp_path)
+              if c[:2] == ["document", "import-image"]]
+    assert images == ["redraw.png", "artwork.png"] and asked == ["artwork.png"]
+    notes = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"]
+    assert [e["used"] for e in notes] == [True, False] and "running again without it" in notes[1]["note"]
+    assert not any("similar font" in w for w in job["stitch_metadata"]["warnings"])
+
+
+def test_the_service_is_not_called_when_it_is_switched_off(client, tmp_path, monkeypatch):
+    job, asked = raster_with_redraw(client, monkeypatch, url="")
+    assert job["status"] == "preview_ready", job
+    assert asked == []
+    imp = import_call(tmp_path)
+    assert imp[imp.index("--image") + 1].endswith("/input/artwork.png") and imp[imp.index("--colors") + 1] == "5"
+
+
+def test_the_service_is_not_called_without_the_upgrade(client, tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    from app import config
+    from app.services import ai_vectorizer
+    monkeypatch.setenv("VECTORIZER_URL", "https://vectorizer.example")
+    config.get_settings.cache_clear()
+    monkeypatch.setattr(ai_vectorizer, "redraw", lambda *a: pytest.fail("called without the upgrade"))
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 100), "red").save(buf, format="PNG")
+    r = upload(client, files={"artwork": ("logo.png", buf.getvalue(), "image/png")})
+    assert client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()["status"] == "preview_ready"
+
+
+def test_vectorizer_client_sends_the_picture_and_reads_the_svg(tmp_path, monkeypatch):
+    from app.config import Settings
+    from app.services import ai_vectorizer
+    picture = tmp_path / "artwork.jpg"
+    picture.write_bytes(b"jpeg-bytes")
+    seen = {}
+
+    def post(url, data, headers, timeout):
+        seen.update(url=url, data=data, headers=headers, timeout=timeout)
+        return types.SimpleNamespace(status_code=200, text="", json=lambda: {"svg": "<svg></svg>", "tokens": 5, "seconds": 1.5})
+
+    monkeypatch.setattr(ai_vectorizer.requests, "post", post)
+    monkeypatch.setattr(ai_vectorizer, "_id_token", lambda audience: f"token-for-{audience}")
+    settings = Settings(vectorizer_url="https://vec.example/", vectorizer_timeout_seconds=99)
+    assert ai_vectorizer.redraw(picture, settings) == {"svg": "<svg></svg>", "tokens": 5, "seconds": 1.5}
+    assert seen["url"] == "https://vec.example/vectorize" and seen["data"] == b"jpeg-bytes"
+    assert seen["headers"] == {"Content-Type": "image/jpeg", "Authorization": "Bearer token-for-https://vec.example"}
+    assert seen["timeout"] == (10, 99)
+
+    # a refusal, a cut-off drawing or a reply without an SVG all mean "no redraw"
+    for reply in (types.SimpleNamespace(status_code=422, text="no complete SVG", json=dict),
+                  types.SimpleNamespace(status_code=200, text="", json=lambda: {"svg": "sorry"})):
+        monkeypatch.setattr(ai_vectorizer.requests, "post", lambda *a, reply=reply, **k: reply)
+        with pytest.raises(ai_vectorizer.VectorizerUnavailable):
+            ai_vectorizer.redraw(picture, settings)
+    assert ai_vectorizer.enabled(settings) and not ai_vectorizer.enabled(Settings(vectorizer_url=" "))

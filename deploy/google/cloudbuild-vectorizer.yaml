@@ -1,0 +1,15 @@
+# Builds the Unlimited-SVG redraw image (vectorizer/Dockerfile) and pushes it
+# to Artifact Registry. Run by deploy/google/vectorizer.sh only: the automatic
+# deploy on main does not build or change this service.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "vectorizer/Dockerfile",
+           "-t", "us-central1-docker.pkg.dev/$PROJECT_ID/flossbox/vectorizer:latest", "."]
+images:
+  - us-central1-docker.pkg.dev/$PROJECT_ID/flossbox/vectorizer:latest
+timeout: 5400s
+options:
+  logging: CLOUD_LOGGING_ONLY
+  # the image carries PyTorch and 6.7 GB of weights
+  machineType: E2_HIGHCPU_8
+  diskSizeGb: 100
