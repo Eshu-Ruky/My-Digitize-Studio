@@ -1,4 +1,4 @@
-"""Make an AI redraw of a customer's picture fit to trace for embroidery.
+"""Make an AI redraw of a customer's picture fit to sew.
 
 The Unlimited-SVG model (`vectorizer/`) looks at a JPG or PNG and writes a new
 SVG of it: clean shapes instead of JPG noise, and lettering it has *read*
@@ -12,9 +12,9 @@ rather than traced. That SVG is drawn for a screen, not for thread:
 `clean_redraw` turns it into flat shapes only: the canvas is cropped to the
 picture, each gradient becomes its average colour, shadows and faint overlays
 are dropped, and every `<text>` is rebuilt as outlines in whichever built-in
-font (`fonts/`) lies closest over the customer's own letters. The digitizer
-then renders the result and traces it like any other picture, so colour
-limits, overlap and sew order stay the tracer's job.
+font (`fonts/`) lies closest over the customer's own letters. It also writes
+the copy the stitch engine opens (`_for_sewing`): plain paths, no page behind
+the design, and shapes in the page colour cut out as bare fabric.
 
 `agreement` is the safety check: how much of the redraw is the same colour as
 the picture it was drawn from, overall and in its worst patch. The model can
@@ -24,6 +24,7 @@ away and traces the picture as before.
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 from dataclasses import dataclass, field
@@ -45,6 +46,11 @@ DROP_TAGS = {"script", "foreignObject", "image", "style", "a", "animate", "anima
 FAINT_OPACITY = 0.5      # overlays fainter than this are shading, not a thread colour
 SHADED_DISTANCE = 45.0   # a gradient whose stops differ by more is worth telling the buyer about
 RECOLOR_DISTANCE = 60.0  # how far letters must stand out from their backing before their colour is trusted
+FABRIC_DISTANCE = 25.0   # a shape this close to the page colour is bare fabric, not a thread (as _count_colors)
+BACKDROP_COVER = 0.9     # share of the picture a bottom shape must span to be the page itself
+HAIRLINE = 0.004         # outlines thinner than this share of the picture's long side can't be sewn (0.4 mm at 100 mm)
+LETTERING_ID = "redraw-lettering-"
+SHAPES = ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line")
 SYSTEM_FONTS = (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"))
@@ -52,6 +58,25 @@ SYSTEM_FONTS = (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
 
 class RedrawRejected(Exception):
     """The redraw can't be used; the caller falls back to the plain trace."""
+
+
+@dataclass
+class LetteringLine:
+    """One rebuilt piece of lettering, for sewing it in a ready-digitized font instead.
+
+    `box` and `letters` are where the customer's own letters are, in the sewing
+    copy's coordinates: `letters` is a yes/no picture of the region `region`
+    (x0, y0, x1, y1), one pixel per drawing unit.
+    """
+    id: str                       # the line's outline in the drawing
+    text: str
+    fill: str
+    style: str                    # "script", "condensed", "slab", "serif" or "sans"
+    straight: bool                # one line, level, not on a curve
+    box: tuple[float, float, float, float] | None = None
+    region: tuple[int, int, int, int] | None = None
+    letters: np.ndarray | None = None
+    ids: list[str] = field(default_factory=list)   # its letters in the sewing copy, one shape each
 
 
 @dataclass
@@ -64,6 +89,11 @@ class CleanRedraw:
     shaded: bool = False  # a gradient with clearly different ends was made one colour
     dropped: int = 0      # shadows, faint overlays and unsupported elements removed
     colors: int = 0       # distinct colours drawn (near-identical ones counted once)
+    # What the stitch engine opens: the same drawing without the page behind it.
+    sewing_svg: bytes = b""
+    fabric: str = "#ffffff"   # the page colour: shapes painted in it show bare fabric
+    lettering_ids: list[str] = field(default_factory=list)   # rebuilt lettering, always sewn
+    lines: list[LetteringLine] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -238,6 +268,18 @@ FONT_KINDS = (
 )
 PLAIN_FONTS = (("DejaVuSans-Bold", "ArchivoBlack"), ("DejaVuSans", "Oswald"))
 EVIDENCE_MATCH = 0.35   # overlap with the customer's letters needed to trust the font it points to
+
+
+FONT_STYLES = ("script", "condensed", "slab", "serif")   # FONT_KINDS, in order
+
+
+def font_style(family: str) -> str:
+    """The kind of typeface the model named: script, condensed, slab, serif or sans."""
+    family = (family or "").lower()
+    for (words, _, _), style in zip(FONT_KINDS, FONT_STYLES):
+        if any(w in family for w in words):
+            return style
+    return "serif" if "serif" in family.replace("sans-serif", "").replace("sans serif", "") else "sans"
 
 
 def _hinted_font(family: str, weight: str, fonts: list[Path]) -> list[Path]:
@@ -436,8 +478,13 @@ def _text_runs(el, defs_paths: dict) -> list[_Run]:
     return runs
 
 
-def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> list[dict]:
-    """Replace every <text> with outlines in the built-in font closest to the customer's letters."""
+def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path],
+                       lines: list[LetteringLine] | None = None) -> list[dict]:
+    """Replace every <text> with outlines in the built-in font closest to the customer's letters.
+
+    `lines` collects what a caller needs to set a line in another font: where the
+    customer's letters are (in `source` pixels) and what kind of typeface it is.
+    """
     texts = [el for el in root.iter() if _local(el) == "text"]
     if not texts:
         return []
@@ -449,6 +496,8 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
     for el in texts:
         runs = _text_runs(el, defs_paths)
         parent = el.getparent()
+        turned = any(a.get("transform") for a in [el, *el.iterancestors()])
+        style = font_style(_inherited(el, "font-family", ""))
         fill = normalize(_inherited(el, "fill", "#000000") or "") or "#000000"
         words = " ".join(r.text for r in runs)
         if not runs:
@@ -475,14 +524,14 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
                         mine = np.asarray(_outline_mask(d, box), dtype=bool)
                         union = (mine | found[0]).sum()
                         score = float((mine & found[0]).sum() / union) if union else 0.0
-            tried.append((score, font_path, d, found))
+            tried.append((score, font_path, d, found, box if found is not None else None))
         if not tried:
             raise RedrawRejected(f"no built-in font has the letters of {words!r}")
         # `tried` starts with the model's kind of font; only clear evidence overrides it
         best = max(tried, key=lambda t: t[0])
         if best[0] < EVIDENCE_MATCH:
             best = tried[0]
-        score, font_path, d, found = best
+        score, font_path, d, found, region = best
 
         recolored = False
         if found is not None:
@@ -495,6 +544,7 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
                 fill, recolored = _hex(letters_rgb), True
 
         path = etree.Element(f"{{{SVG_NS}}}path")
+        path.set("id", f"{LETTERING_ID}{len(report) + 1}")
         path.set("d", d)
         path.set("fill", fill)
         if el.get("transform"):
@@ -502,6 +552,15 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
         path.tail = el.tail
         parent.replace(el, path)
         report.append({"text": words, "font": font_path.stem, "match": round(score, 2), "recolored": recolored})
+        if lines is not None:
+            line = LetteringLine(id=path.get("id"), text=words, fill=fill, style=style,
+                                 straight=len(runs) == 1 and runs[0].curve is None and not turned)
+            if found is not None and found[0].any():
+                ys, xs = np.nonzero(found[0])
+                line.region, line.letters = region, found[0]
+                line.box = (region[0] + float(xs.min()), region[1] + float(ys.min()),
+                            region[0] + float(xs.max()) + 1, region[1] + float(ys.max()) + 1)
+            lines.append(line)
     return report
 
 
@@ -520,6 +579,221 @@ def _count_colors(root) -> int:
             if paint and all(_distance(_rgb(paint), k) > 25 for k in kept):
                 kept.append(_rgb(paint))
     return len(kept)
+
+
+def _drawn(root) -> list:
+    """The shapes that paint, bottom first."""
+    return [el for el in root.iter() if _local(el) in SHAPES
+            and not any(_local(a) in ("defs", "clipPath", "mask") for a in el.iterancestors())]
+
+
+def _rings(path, step: float) -> list[tuple]:
+    """(subpath, shapely ring) for each closed outline of a path, curves sampled every `step` units."""
+    from shapely.geometry import Polygon
+    from svgelements import Path as SvgPath
+
+    rings = []
+    for sub in path.as_subpaths():
+        sub = SvgPath(sub)
+        n = max(16, min(2000, int((sub.length(error=1e-2) or 0) / step)))
+        pts = [(p.x, p.y) for p in (sub.point(i / n) for i in range(n + 1)) if p is not None]
+        if len(pts) >= 4:
+            ring = Polygon(pts).buffer(0)
+            if not ring.is_empty:
+                rings.append((sub, ring))
+    return rings
+
+
+def _area(path, step: float):
+    """A filled svgelements path as a shapely area (curves sampled every `step` units)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    rings = [ring for _, ring in _rings(path, step)]
+    if not rings:
+        return Polygon()
+    # A subpath inside the shape built so far is a hole; any other adds area (as shape_widths).
+    rings.sort(key=lambda r: r.area, reverse=True)
+    area = rings[0]
+    for ring in rings[1:]:
+        area = area.difference(ring) if area.buffer(1e-6).contains(ring) else unary_union([area, ring])
+    return area
+
+
+def _islands(area) -> list:
+    return [p for p in getattr(area, "geoms", [area]) if p.geom_type == "Polygon" and not p.is_empty]
+
+
+def _letter_outlines(path, area, step: float) -> list[str]:
+    """Path data for each separate piece of a line of lettering, in reading order.
+
+    A piece is one island of thread with its holes: a letter, the dot of an i,
+    or a run of script letters that touch. The outlines keep their curves.
+    """
+    from shapely.geometry import Polygon
+
+    islands = [Polygon(p.exterior) for p in _islands(area)]
+    pieces: dict[int, list] = {}      # island → its outlines; dicts keep the order letters were drawn in
+    for sub, ring in _rings(path, step):
+        point = ring.representative_point()
+        holding = [i for i, island in enumerate(islands) if island.buffer(step).contains(point)]
+        if holding:
+            pieces.setdefault(min(holding, key=lambda i: islands[i].area), []).append(sub)
+    return [" ".join(sub.d() for sub in piece) for piece in pieces.values()]
+
+
+def _area_d(area) -> str:
+    """Path data for a shapely area: one closed subpath per outline and per hole."""
+    rings = [ring for poly in _islands(area) for ring in (poly.exterior, *poly.interiors)]
+    return " ".join("M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in ring.coords[:-1]) + " Z" for ring in rings)
+
+
+def _for_sewing(root, box: tuple[float, float, float, float]) -> tuple[bytes, str, dict[str, list[str]]]:
+    """The drawing as the stitch engine should open it, the page colour, and
+    the ids each line of rebuilt lettering was written under.
+
+    The model paints like a drawing program, and four habits of that don't sew:
+
+    * The page comes first, one shape over the whole picture. Sewn, it would be
+      a block of thread behind the design. It is left out, and its colour is
+      the bare fabric's (white when the drawing has no such shape).
+    * Shapes in the page colour (the pale band between a badge's two rings) are
+      holes, not thread. They are cut out of what lies under them and dropped.
+      Rebuilt lettering is the exception: it always sews, whatever its colour.
+    * Circles, rects and nested, transformed groups. The engine cuts stacked
+      fills back only when they are plain paths (seen 2026-12-19: three stacked
+      <circle>s were left to sew on top of each other), so every shape is
+      written as one path in the picture's own coordinates.
+    * A line of lettering is one shape. The engine sews one shape in one go
+      and never cuts the thread inside it, so the needle dragged thread from
+      letter to letter, up to 27 mm across a word (Ruky saw it in the preview,
+      2026-12-19). Each letter is written as its own shape, `<line id>-<n>`,
+      so the moves between letters are trimmed like any other.
+
+    Hairline outlines (thinner than HAIRLINE) can't be sewn and are dropped.
+    """
+    import io
+
+    import svgelements as se
+
+    doc = copy.deepcopy(root)
+    taken = {el.get("id") for el in doc.iter() if isinstance(el.tag, str) and el.get("id")}
+    order = []
+    for n, el in enumerate(_drawn(doc), 1):
+        if not el.get("id") or el.get("id") in order:
+            new_id = f"redraw-{n}"
+            while new_id in taken:
+                new_id += "x"
+            el.set("id", new_id)
+            taken.add(new_id)
+        order.append(el.get("id"))
+    bx, by, bw, bh = box
+    parsed = {str(el.values.get("id")): el
+              for el in se.SVG.parse(io.BytesIO(etree.tostring(doc)), reify=True, ppi=96).elements()
+              if isinstance(el, se.Shape) and el.values.get("id") in order}
+    step = max(bw, bh) / 2048
+    hairline = HAIRLINE * max(bw, bh)
+
+    shapes = []   # bottom first: {"id", "fill", "stroke", "path", "area", "cut"}
+    for element_id in order:
+        el = parsed.get(element_id)
+        if el is None:
+            continue
+        fill = normalize(str(el.fill.hex)) if el.fill is not None and el.fill.value is not None and el.fill.alpha else ""
+        stroke = None
+        if el.stroke is not None and el.stroke.value is not None and (el.stroke_width or 0) >= hairline:
+            stroke = (normalize(str(el.stroke.hex)), float(el.stroke_width))
+        if not fill and not stroke:
+            continue
+        path = se.Path(el)
+        shapes.append({"id": element_id, "fill": fill, "stroke": stroke, "path": path,
+                       "rule": str(el.values.get("fill-rule") or ""),
+                       "area": _area(path, step) if fill else None, "cut": False})
+
+    fabric = "#ffffff"
+    while shapes and shapes[0]["fill"] and not shapes[0]["stroke"]:
+        x0, y0, x1, y1 = shapes[0]["area"].bounds if not shapes[0]["area"].is_empty else (0, 0, 0, 0)
+        w, h = min(x1, bw) - max(x0, 0), min(y1, bh) - max(y0, 0)
+        if w <= 0 or h <= 0 or w * h < BACKDROP_COVER * bw * bh:
+            break
+        fabric = shapes.pop(0)["fill"]
+
+    kept = []
+    for shape in shapes:
+        bare = (shape["fill"] and not shape["stroke"] and shows_fabric(shape["fill"], fabric)
+                and not shape["id"].startswith(LETTERING_ID))
+        if not bare:
+            kept.append(shape)
+            continue
+        for under in kept:
+            if under["area"] is not None and under["area"].intersects(shape["area"]):
+                under["area"] = under["area"].difference(shape["area"])
+                under["cut"] = True
+    kept = [s for s in kept if s["area"] is None or not s["cut"] or s["area"].area > step * step]
+    if not kept:
+        raise RedrawRejected("nothing left to sew after cleaning")
+
+    out = etree.Element(f"{{{SVG_NS}}}svg", nsmap={None: SVG_NS})
+    out.set("width", f"{bw:g}")
+    out.set("height", f"{bh:g}")
+    out.set("viewBox", f"0 0 {bw:g} {bh:g}")
+    letters: dict[str, list[str]] = {}
+    for shape in kept:
+        outlines = [(shape["id"], _area_d(shape["area"]) if shape["cut"] else shape["path"].d())]
+        if shape["id"].startswith(LETTERING_ID) and shape["fill"] and not shape["stroke"]:
+            split = ([_area_d(island) for island in _islands(shape["area"])] if shape["cut"]
+                     else _letter_outlines(shape["path"], shape["area"], step))
+            if split:
+                outlines = [(f"{shape['id']}-{n}", d) for n, d in enumerate(split, 1)]
+            letters[shape["id"]] = [element_id for element_id, _ in outlines]
+        for element_id, d in outlines:
+            el = etree.SubElement(out, f"{{{SVG_NS}}}path")
+            el.set("id", element_id)
+            el.set("d", d)
+            el.set("fill", shape["fill"] or "none")
+            if shape["cut"]:
+                el.set("fill-rule", "evenodd")
+            elif shape["rule"]:
+                el.set("fill-rule", shape["rule"])
+            if shape["stroke"]:
+                el.set("stroke", shape["stroke"][0])
+                el.set("stroke-width", f"{shape['stroke'][1]:g}")
+    return etree.tostring(out, xml_declaration=True, encoding="UTF-8"), fabric, letters
+
+
+def thicken(svg_path: Path, ids: list[str], grow: float) -> list[str]:
+    """Grow the named filled paths of an SVG file outward by `grow` of its units, in place.
+
+    For lettering whose strokes are too thin for a satin column: the stitch
+    engine sews such a letter as a single line of running stitch (an S did,
+    next to satin neighbours). Returns the ids it changed.
+    """
+    import svgelements as se
+
+    wanted = set(ids)
+    tree = etree.parse(str(svg_path), SAFE_PARSER)
+    nodes = {el.get("id"): el for el in tree.getroot().iter() if isinstance(el.tag, str) and el.get("id") in wanted}
+    step = max(grow / 4, 1e-3)
+    changed = []
+    for el in se.SVG.parse(str(svg_path), reify=True, ppi=96).elements():
+        element_id = el.values.get("id") if isinstance(el, se.Shape) else None
+        if element_id not in nodes or _local(nodes[element_id]) != "path":
+            continue
+        area = _area(se.Path(el), step).buffer(grow, join_style="round")
+        d = _area_d(area)
+        if d:
+            nodes[element_id].set("d", d)
+            nodes[element_id].set("fill-rule", "evenodd")
+            changed.append(element_id)
+    if changed:
+        tree.write(str(svg_path), xml_declaration=True, encoding="UTF-8")
+    return changed
+
+
+def shows_fabric(paint: str | None, fabric: str) -> bool:
+    """True when a shape painted `paint` is the page showing through, not a thread."""
+    paint = normalize(paint or "")
+    return bool(paint) and _distance(_rgb(paint), _rgb(fabric)) <= FABRIC_DISTANCE
 
 
 # ---------------------------------------------------------------------------
@@ -553,17 +827,27 @@ def clean_redraw(svg_text: str | bytes, source: Image.Image, fonts_dir: Path) ->
         canvas = np.full((math.ceil(view[3]), math.ceil(view[2]), 3), 255, dtype=np.uint8)
         ox, oy = round(bx), round(by)
         canvas[oy:oy + rgb.height, ox:ox + rgb.width] = np.asarray(rgb)[:canvas.shape[0] - oy, :canvas.shape[1] - ox]
-    lettering = _rebuild_lettering(root, canvas, font_candidates(fonts_dir))
+    lines: list[LetteringLine] = []
+    lettering = _rebuild_lettering(root, canvas, font_candidates(fonts_dir), lines)
+    for line in lines:   # from the model's canvas to the cropped picture the engine opens
+        if line.box is not None:
+            line.box = (line.box[0] - bx, line.box[1] - by, line.box[2] - bx, line.box[3] - by)
+            line.region = (round(line.region[0] - bx), round(line.region[1] - by),
+                           round(line.region[2] - bx), round(line.region[3] - by))
 
     root.set("viewBox", f"{bx:g} {by:g} {bw:g} {bh:g}")
     root.set("width", f"{bw:g}")
     root.set("height", f"{bh:g}")
-    if not any(_local(el) in ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line")
-               for el in root.iter() if not any(_local(a) in ("defs", "clipPath", "mask") for a in el.iterancestors())):
+    if not _drawn(root):
         raise RedrawRejected("nothing left to sew after cleaning")
+    sewing_svg, fabric, letters = _for_sewing(root, (bx, by, bw, bh))
+    for line in lines:
+        line.ids = letters.get(line.id, [])
     return CleanRedraw(svg=etree.tostring(root, xml_declaration=True, encoding="UTF-8"), width=bw, height=bh,
                        lettering=lettering, gradients_flattened=flattened,
-                       shaded=shaded and flattened > 0, dropped=dropped, colors=_count_colors(root))
+                       shaded=shaded and flattened > 0, dropped=dropped, colors=_count_colors(root),
+                       sewing_svg=sewing_svg, fabric=fabric, lines=lines,
+                       lettering_ids=[element_id for ids in letters.values() for element_id in ids])
 
 
 def agreement(source: Image.Image, redraw: Image.Image, size: int = 160, patch: int = 12) -> tuple[float, float]:

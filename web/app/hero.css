@@ -131,6 +131,22 @@
 @media (min-width: 80rem) {
   .hero-h1 { font-size: clamp(4.4rem, 6.5vw, 6.6rem); }
 }
+/* The offer as the headline: longer lines, so a little smaller. */
+.hero-h1-offer { font-size: clamp(2.1rem, 11.2vw, 5.4rem); }
+@media (min-width: 80rem) {
+  .hero-h1-offer { font-size: clamp(3.6rem, 5.3vw, 5.5rem); }
+}
+/* The offer as a line under the old headline. */
+.hero-offer {
+  margin-top: 1.35rem;
+  max-width: none;
+  font-size: clamp(1.35rem, 1.2vw + 1rem, 2rem);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--color-ink);
+}
+.hero-offer em { font-style: normal; color: var(--color-gold); }
+.hero-offer + .hero-sub { margin-top: 0.75rem; }
 .hero-sub {
   margin-top: 1.35rem;
   max-width: 33rem;

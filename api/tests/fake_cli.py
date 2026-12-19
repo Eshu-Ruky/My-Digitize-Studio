@@ -41,8 +41,6 @@ if os.environ.get("FAKE_CLI_FAIL") == f"{group} {cmd}":
     out({"error": {"type": "EngineError", "message": "engine exploded"}}, 3)
 
 if group == "document" and cmd == "import-image":
-    if os.environ.get("FAKE_CLI_FAIL_IMAGE") and opt("--image").endswith(os.environ["FAKE_CLI_FAIL_IMAGE"]):
-        out({"error": {"type": "EngineError", "message": "engine exploded on this picture"}}, 3)
     # one narrow bar (satin) and one big block (fill), fitted to --width-mm
     _w = float(opt("--width-mm") or 100)
     Path(opt("--svg-out")).write_text(

@@ -29,12 +29,13 @@ from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
-from . import ai_vectorizer, redraw_svg, stitch_decisions, svg_colors
+from . import ai_vectorizer, redraw_svg, stitch_decisions, stitch_fonts, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
 from .puff_relief import add_puff_relief, mask_from_render
-from .shape_widths import design_bbox_mm, filled_shape_widths
+from . import stray_threads
+from .shape_widths import design_bbox_mm, filled_shape_widths, stitched_shapes_mm, unsewable_satins
 from .watermark import watermark_png
 
 log = logging.getLogger(__name__)
@@ -69,9 +70,8 @@ PUFF_TARGET_MM = 4.0
 HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
 DEFAULT_TEXT_COLOR = "#000000"
 # AI redraw (Vectorize Artwork Upgrade with the Unlimited-SVG service on). The
-# redraw is rendered this many pixels on its long side before it is traced:
-# 0.1 mm a pixel at 100 mm, the engine's own precision; 2048 px traced no
-# better and took four times as long.
+# redraw is checked against the customer's picture as a render this many pixels
+# on its long side.
 REDRAW_RENDER_PX = 1024
 # The redraw must match the customer's picture: at least this share overall,
 # and no patch more than this far off (services/redraw_svg.py, `agreement`).
@@ -79,6 +79,15 @@ REDRAW_RENDER_PX = 1024
 # better, the two where the model moved or recoloured a part 0.96 / 0.53 and up.
 REDRAW_MIN_MATCH = 0.90
 REDRAW_MAX_PATCH_MISS = 0.25
+# The redraw is sewn from its own shapes (never traced again). A wide fill
+# hidden under a later shape is cut away where at least this much of it is
+# covered, so big colour areas don't sew twice; less than this sews on top.
+REDRAW_KNOCKOUT_MIN_MM2 = 25.0
+REDRAW_MIN_JUMP_MM = 0.5     # a longer move between two shapes of a redraw is trimmed, not walked
+STRAY_FIX_ROUNDS = 2         # times the final check may add trims and look again
+STRAY_NEAR_MM = 0.8          # an element this close to where a stray thread starts gets the trim
+LETTER_MIN_MM = 0.9          # thinnest lettering stroke sewn as satin (the engine's limit is 0.8)
+LETTER_MAX_GROW_MM = 0.2     # most a letter is thickened, each side
 
 _job_slots: threading.BoundedSemaphore | None = None
 
@@ -317,8 +326,11 @@ class Digitizer:
         # only the AI redraw needs settings (the service address and the fonts folder)
         self.settings = settings
         self.redraw_used = False
+        self.redraw: redraw_svg.CleanRedraw | None = None   # set once its shapes are open
         self.P = str(ws.project)
         self.warnings: list[str] = []
+        self.strays: list | None = None     # what the final check found (None: it didn't run)
+        self._exported: dict | None = None
         self.lettering: list[dict] = []
         self.puff_ids: set[str] = set()
         self.puff_shaded = False
@@ -387,12 +399,11 @@ class Digitizer:
 
     def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
         s = self.spec
-        image, redrawn = s.artwork, None
         if s.vectorize_upgrade:
-            redrawn = self._ai_redraw(s.artwork)
-            if redrawn is not None:
-                image = redrawn[0]
-        with Image.open(image) as im:
+            redraw = self._ai_redraw(s.artwork)
+            if redraw is not None:
+                return self._open_redraw(redraw, box_w, box_h)
+        with Image.open(s.artwork) as im:
             px_w, px_h = im.size
         # import-image takes one of width/height; pick the side that limits the fit
         if px_w / px_h >= box_w / box_h:
@@ -400,16 +411,9 @@ class Digitizer:
         else:
             size_args, size = ["--height-mm", f"{box_h:g}"], (box_h * px_w / px_h, box_h)
 
-        args = ["document", "import-image", "--project", self.P, "--image", str(image),
+        args = ["document", "import-image", "--project", self.P, "--image", str(s.artwork),
                 *size_args, "--svg-out", str(self.ws.work / "design.svg"), "--background", "auto"]
-        if redrawn is not None:
-            # Paid upgrade, AI redraw: the picture is already flat and speck-free, so
-            # its own colour count is exact (+1 for the backing) and nothing needs
-            # merging away. The merge limits below erased rebuilt lettering: the
-            # strokes of 7 mm letters are under 1 mm wide.
-            args += ["--colors", str(max(2, min(redrawn[1] + 1, 8))), "--min-width-mm", "0.5",
-                     "--simplify-mm", "0.1"]
-        elif s.vectorize_upgrade:
+        if s.vectorize_upgrade:
             # Paid upgrade: cleaner trace (fewer colours, specks and slivers merged,
             # smoother outlines).
             args += ["--colors", "5", "--min-area-mm2", "2", "--min-width-mm", "1",
@@ -421,13 +425,143 @@ class Digitizer:
         self.cli.run("document import-image", args)
         return size
 
-    def _ai_redraw(self, artwork: Path) -> tuple[Path, int] | None:
-        """The picture redrawn by the Unlimited-SVG model, as a clean PNG to trace.
+    def _open_redraw(self, redraw: redraw_svg.CleanRedraw, box_w: float, box_h: float) -> tuple[float, float]:
+        """Open the AI redraw's own shapes, the way an uploaded SVG is opened.
 
-        Returns (png, colours in it), or None when the service is off, asleep too
-        long or cut off, or when the redraw doesn't match the picture. None means
-        "trace the customer's own file", exactly as before the service existed,
-        so nothing here may fail the job. The reason goes in the pipeline log.
+        Tracing a render of it again (what this did at first) gave the engine
+        stair-stepped outlines, and letters under a millimetre wide came out
+        ragged or were lost. Its shapes are already clean curves.
+        """
+        (self.ws.work / "design.svg").write_bytes(redraw.sewing_svg)
+        self.cli.run("document open", ["document", "open", "--project", self.P,
+                                       "--svg", str(self.ws.work / "design.svg")])
+        self.cli.run("document prep", ["document", "prep", "--project", self.P,
+                                       "--illustrator-rings", "satin"])
+        resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
+                                                   "--fit", f"{box_w:g}x{box_h:g}"])
+        self.redraw = redraw
+        edited = self._set_lettering_fonts(redraw, resized.get("scale"))
+        edited = self._thicken_lettering(redraw) or edited
+        if edited:
+            # The file was changed outside the CLI; opening it again tells the CLI the change is ours.
+            self.cli.run("document open", ["document", "open", "--project", self.P,
+                                           "--svg", str(self.ws.work / "design.svg")])
+        return _size_after(resized, (box_w, box_h))
+
+    def _set_lettering_fonts(self, redraw: redraw_svg.CleanRedraw, px_per_unit: Any) -> bool:
+        """Sew each level line of rebuilt lettering in the shipped embroidery font closest to it.
+
+        Those fonts were digitized by hand, so their letters sew cleaner than
+        ones planned from an outline. A line stays an outline when no font that
+        sews at its size looks enough like the customer's letters
+        (services/stitch_fonts.py). `px_per_unit` is `document resize`'s scale.
+        """
+        settings = self.settings
+        if (settings is None or not settings.stitch_fonts_dir or not redraw.lines
+                or not isinstance(px_per_unit, (int, float)) or px_per_unit <= 0):
+            return False
+        svg, project = self.ws.work / "design.svg", self.P
+        scratch = self.ws.work / "font-trials"
+        colours: list[tuple[str, str]] = []
+        for line, report in zip(redraw.lines, redraw.lettering):
+            started = time.monotonic()
+            try:
+                choice, tried = stitch_fonts.choose(
+                    line, float(px_per_unit), float(report.get("match") or 0.0), cli=self.cli, scratch=scratch,
+                    make_runner=lambda folder: CliRunner(self.cli.cli_bin, folder, self.cli.timeout),
+                    fonts_dir=settings.stitch_fonts_dir)
+            except Exception as exc:  # choosing a font must never cost the lettering it already has
+                log.exception("lettering font choice failed for %s", self.spec.job_id)
+                choice, tried = None, [("error", repr(exc)[:200])]
+            self.cli.log.append({"step": "lettering font", "text": line.text, "outline_match": report.get("match"),
+                                 "picked": choice.font if choice else None, "tried": tried[:8],
+                                 "seconds": round(time.monotonic() - started, 2)})
+            if choice is None:
+                continue
+            composed = self.cli.run("font compose", [
+                "font", "compose", "--project", project, "--font", choice.font, "--text", line.text,
+                "--height-mm", f"{choice.height_mm:g}", "--at-mm", f"{choice.at_mm[0]:g},{choice.at_mm[1]:g}"])
+            for element_id in line.ids or [line.id]:
+                self.cli.run("element delete", ["element", "delete", "--project", project, "--id", element_id])
+            line.ids = []   # nothing of the outline is left to thicken
+            colours.append((composed["group"], line.fill))
+            report.update(stitch_font=choice.font, stitch_font_match=choice.match)
+            if choice.tiny and not any("60 wt" in w for w in self.warnings):
+                self.warnings.append(
+                    "The small lettering is set in a font made for tiny letters. It sews cleanly with "
+                    "thin 60 wt thread and a 60/8 needle; with standard 40 wt thread it may fill in.")
+        shutil.rmtree(scratch, ignore_errors=True)
+        # The fonts carry no thread colour and the CLI has no command to set one, so it is
+        # written into the file (the caller opens the file again: see _open_redraw).
+        for group, colour in colours:
+            stitch_fonts.colour_group(svg, group, colour)
+        return bool(colours)
+
+    def _thicken_lettering(self, redraw: redraw_svg.CleanRedraw) -> bool:
+        """Bring rebuilt lettering up to the thinnest stroke a satin column can sew.
+
+        Each letter is planned on its own, and the engine sews a stroke under
+        0.8 mm as one line of running stitch: on a badge the three S's of
+        "RIVERSIDE ROASTERS" (0.68 mm) came out as thin lines between satin
+        letters. A digitizer would thicken the word, so a line whose typical
+        letter is under LETTER_MIN_MM is grown evenly, every letter by the same
+        amount, at most LETTER_MAX_GROW_MM a side. True when the file was changed.
+        """
+        svg = self.ws.work / "design.svg"
+        try:
+            widths = filled_shape_widths(svg)
+        except Exception as exc:  # unreadable geometry: sew the letters as drawn
+            log.warning("lettering widths failed for %s: %s", self.spec.job_id, exc)
+            return False
+        changed = False
+        for line in redraw.lines:
+            means = sorted(widths[i]["mean"] for i in line.ids if i in widths)
+            # The middle letter speaks for the line: a full stop measures half its width.
+            stroke = means[len(means) // 2] if means else LETTER_MIN_MM
+            if stroke >= LETTER_MIN_MM:
+                continue
+            grow = min(LETTER_MAX_GROW_MM, (LETTER_MIN_MM - stroke) / 2)
+            done = redraw_svg.thicken(svg, line.ids, grow * PX_PER_MM)
+            self.cli.log.append({"step": "thicken lettering", "text": line.text, "stroke_mm": stroke,
+                                 "grow_mm": round(grow, 3), "letters": len(done)})
+            changed = changed or bool(done)
+        if changed and not any("slightly bolder" in w for w in self.warnings):
+            self.warnings.append(
+                "Some lettering in this design is very thin at this size. It was made slightly bolder "
+                "so it sews as solid stitches; a larger size keeps it closer to your artwork.")
+        return changed
+
+    def _layer_redraw(self) -> None:
+        """Make the redraw's stacked colour areas sew once each.
+
+        The model paints like a drawing program: a disc, then a tree on it.
+        Sewn as drawn that is thread on thread. The engine cuts each wide fill
+        back under what covers it. Narrow shapes (a border ring, a stem) are
+        left whole: they sew as satin columns, and a notch where a ribbon
+        crosses one would turn it into a patchy fill.
+        """
+        limit = SATIN_LIMITS_MM[self.spec.mode]
+        try:
+            widths = filled_shape_widths(self.ws.work / "design.svg")
+        except Exception as exc:  # unreadable geometry: sew as drawn
+            log.warning("shape widths failed for %s: %s", self.spec.job_id, exc)
+            return
+        wide = [i for i, w in widths.items()
+                if w["mean"] > limit["mean"] or w["inscribed"] > limit["inscribed"]]
+        if not wide:
+            return
+        args = ["tools", "auto-knockout", "--project", self.P, "--min-area-mm2", f"{REDRAW_KNOCKOUT_MIN_MM2:g}"]
+        for element_id in wide:
+            args += ["--id", element_id]
+        self.cli.run("tools auto-knockout", args)
+
+    def _ai_redraw(self, artwork: Path) -> redraw_svg.CleanRedraw | None:
+        """The picture redrawn by the Unlimited-SVG model, cleaned and checked.
+
+        None when the service is off, asleep too long or cut off, or when the
+        redraw doesn't match the picture. None means "trace the customer's own
+        file", exactly as before the service existed, so nothing here may fail
+        the job. The reason goes in the pipeline log.
         """
         settings = self.settings
         if settings is None or not ai_vectorizer.enabled(settings):
@@ -469,7 +603,7 @@ class Digitizer:
         if cleaned.shaded:
             self.warnings.append(
                 "Shading was simplified: each shaded area sews in one thread colour.")
-        return png, cleaned.colors
+        return cleaned
 
     def _render_png(self, svg: Path, width: float, height: float) -> Path:
         """The cleaned redraw as a PNG on white, REDRAW_RENDER_PX on its long side."""
@@ -535,7 +669,13 @@ class Digitizer:
         s = self.spec
         if s.artwork is None:
             return
-        plan = self.plan_design()
+        plan = None
+        if self.redraw is not None:
+            # The AI redraw is layered and ordered by its own rules (_layer_redraw,
+            # --keep-order below); the plan would redraw and reorder it again.
+            self._layer_redraw()
+        else:
+            plan = self.plan_design()
         # Narrow filled shapes become satin columns; thick ones stay fills.
         # shapes-to-satin's own wide-as-fill rule keeps discs and wedges as fills
         # but satins an even-width background (a 56 mm wide satin), so choose here.
@@ -557,8 +697,15 @@ class Digitizer:
                 "tools", "shapes-to-satin", "--project", self.P, "--ids", ",".join(borders),
                 "--fabric", "standard", "--no-wide-as-fill"], check=False)
         if satin_ids:
-            self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
-                                                   "--ids", ",".join(satin_ids), "--fabric", "standard"])
+            args = ["tools", "shapes-to-satin", "--project", self.P,
+                    "--ids", ",".join(satin_ids), "--fabric", "standard"]
+            if self.redraw is not None:
+                # The redraw is layered: a word sits on a pale band that sits on a ring.
+                # Left to gather each thread into one block, the tool moved the word next
+                # to the ring of its colour, and the band then sewed over it (2026-12-19).
+                args.append("--keep-order")
+            self.cli.run("tools shapes-to-satin", args)
+            self._drop_unsewable_satins()
         if plan:
             self._apply_plan(plan)
         runs = self._ids("running_stitch")
@@ -616,6 +763,18 @@ class Digitizer:
         if getattr(self, "planned", False):
             self.cli.run("tools auto-overlap", ["tools", "auto-overlap", "--project", self.P], check=False)
 
+    def _drop_unsewable_satins(self) -> None:
+        """Take out satin slivers that would make the engine fail the whole design."""
+        try:
+            slivers = unsewable_satins(self.ws.work / "design.svg")
+        except Exception as exc:  # unreadable geometry: let the engine's own checks speak
+            log.warning("satin check failed for %s: %s", self.spec.job_id, exc)
+            return
+        if slivers:
+            self.cli.log.append({"step": "drop unsewable satins", "ids": slivers})
+        for element_id in slivers:
+            self.cli.run("element delete", ["element", "delete", "--project", self.P, "--id", element_id])
+
     def add_text(self, art_size: tuple[float, float]) -> list[str]:
         """Set the text as satin columns. Returns ids of the columns that may puff."""
         s, t = self.spec, self.spec.text
@@ -665,14 +824,24 @@ class Digitizer:
 
     def order_and_trim(self) -> None:
         # Sequence before puff, never after (3d-puff skill).
-        args = ["tools", "sequence", "--project", self.P, "--branch"]
+        sequence = ["tools", "sequence", "--project", self.P, "--branch"]
         if getattr(self, "has_border", False):
             # A border's columns are planned to sew round the shape in one pass;
             # left to pick an order, the tool hopped across it (wolf: 9 trims
             # became 14). Hide travel where it can, but keep the order.
-            args.append("--keep-order")
-        self.cli.run("tools sequence", args)
-        self.cli.run("tools optimize-trims", ["tools", "optimize-trims", "--project", self.P])
+            sequence.append("--keep-order")
+        self.cli.run("tools sequence", sequence)
+        args = ["tools", "optimize-trims", "--project", self.P]
+        if self.redraw is not None:
+            # The tool lets the needle walk any move of 2 mm or less without a cut. Between
+            # the letters of a redrawn word that is a thread joining two letters (R to I on
+            # a badge; Ruky saw it in the preview, 2026-12-19), so only hair-width moves walk.
+            args += ["--min-jump-mm", f"{REDRAW_MIN_JUMP_MM:g}"]
+        trimmed = self.cli.run("tools optimize-trims", args)
+        walked = [d for d in trimmed.get("decisions") or [] if isinstance(d, dict) and d.get("action") == "strip"]
+        self.cli.log.append({"step": "trims", "kept": sum(1 for d in trimmed.get("decisions") or []
+                                                           if isinstance(d, dict) and d.get("action") == "keep"),
+                             "walked": [{k: d.get(k) for k in ("id", "jump_mm", "reason")} for d in walked][:40]})
 
     def _thin_shapes(self) -> list[float]:
         """Mean widths (mm) of artwork shapes too thin to puff at this size."""
@@ -862,11 +1031,98 @@ class Digitizer:
         except (DigitizeError, OSError, ValueError) as exc:
             log.warning("puff shading skipped for %s: %s", self.spec.job_id, exc)
 
-    def export(self) -> tuple[Path, Path | None, dict]:
+    def _export_primary(self) -> Path:
         fmt = self.spec.output_format
         primary = self.ws.out / f"design.{fmt}"
-        exported = self.cli.run("export file", ["export", "file", "--project", self.P,
-                                                "--format", fmt, "--out", str(primary)])
+        self._exported = self.cli.run("export file", ["export", "file", "--project", self.P,
+                                                      "--format", fmt, "--out", str(primary)])
+        return primary
+
+    def verify_threads(self) -> None:
+        """The last check: in the finished stitch file, no thread may join two objects.
+
+        Everything before this plans by rule, and nothing looked at the result:
+        a redrawn badge went out with thread running from letter to letter
+        (Ruky, 2026-12-19). `stray_threads.find` reads the file the customer
+        will get and lists every piece of thread lying in plain sight between
+        objects. Each element one starts at is told to trim after itself, the
+        file is written again and checked again. What is still there after
+        STRAY_FIX_ROUNDS is recorded (`stray_threads` in the stitch metadata
+        and the pipeline log). A check that cannot run never fails the order.
+        """
+        trimmed: set[str] = set()
+        self.strays = None
+        for attempt in range(STRAY_FIX_ROUNDS + 1):
+            primary = self._export_primary()
+            started = time.monotonic()
+            try:
+                shapes = stitched_shapes_mm(self.ws.work / "design.svg")
+                runs = set(self._ids("running_stitch"))
+                found, offset, colours = self._stray_threads(primary, shapes, runs)
+            except Exception as exc:
+                log.warning("stray thread check failed for %s: %s", self.spec.job_id, exc)
+                self.cli.log.append({"step": "stray threads", "note": repr(exc)[:300]})
+                return
+            self.strays = found
+            entry = {"step": "stray threads", "round": attempt, "found": len(found),
+                     "threads": [s.as_dict() for s in found[:20]], "seconds": round(time.monotonic() - started, 2)}
+            self.cli.log.append(entry)
+            if not found or attempt == STRAY_FIX_ROUNDS:
+                return
+            ids = sorted(self._elements_at(found, shapes, offset, colours) - trimmed)
+            entry["trim_after"] = ids
+            if not ids:
+                return   # nothing more a trim can do (a thread inside one shape)
+            self.cli.run("params set (stray threads)", ["params", "set", "--project", self.P,
+                                                        "--ids", ",".join(ids), "--trim-after", "true"])
+            trimmed.update(ids)
+
+    def _stray_threads(self, stitch_file: Path, shapes: dict[str, dict], runs: set[str]):
+        """Stray threads in `stitch_file`, with what ties the file to the drawing:
+        the offset from file to document coordinates (mm) and each colour block's thread."""
+        blocks = stray_threads.read_blocks(stitch_file)
+        points = [p for block in blocks for a, b, _ in block for p in (a, b)]
+        if not shapes:
+            raise ValueError("no shapes in the drawing to check the stitches against")
+        # The file's coordinates start at the middle of the design; the drawing's at its top-left.
+        boxes = [e["shape"].bounds for e in shapes.values()]
+        drawn = ((min(b[0] for b in boxes) + max(b[2] for b in boxes)) / 2,
+                 (min(b[1] for b in boxes) + max(b[3] for b in boxes)) / 2)
+        sewn = ((min(p[0] for p in points) + max(p[0] for p in points)) / 2,
+                (min(p[1] for p in points) + max(p[1] for p in points)) / 2)
+        offset = (drawn[0] - sewn[0], drawn[1] - sewn[1])
+        # Lines that are meant to be lines: running-stitch elements, and any stroke drawn as
+        # one line (a satin column has two rails; a single line sews along itself).
+        meant = [[(x - offset[0], y - offset[1]) for x, y in line]
+                 for element_id, e in shapes.items()
+                 if element_id in runs or (e["line"] and len(e["points"]) == 1) for line in e["points"]]
+        # Colour blocks follow the drawing's order: one block per run of shapes in one thread.
+        colours: list[str] = []
+        for e in shapes.values():
+            if not colours or colours[-1] != e["colour"]:
+                colours.append(e["colour"])
+        if len(colours) != len(blocks):
+            colours = []
+        return stray_threads.find(stitch_file, meant), offset, colours
+
+    def _elements_at(self, strays, shapes: dict[str, dict], offset, colours: list[str]) -> set[str]:
+        """The elements a stray thread leaves from: the ones that should trim after themselves."""
+        from shapely.geometry import Point
+
+        ids: set[str] = set()
+        for stray in strays:
+            start = Point(stray.start[0] + offset[0], stray.start[1] + offset[1])
+            colour = colours[stray.block] if stray.block < len(colours) else None
+            near = sorted((e["shape"].distance(start), element_id) for element_id, e in shapes.items()
+                          if colour is None or e["colour"] == colour)
+            ids.update(element_id for distance, element_id in near[:3] if distance <= STRAY_NEAR_MM)
+        return ids
+
+    def export(self) -> tuple[Path, Path | None, dict]:
+        primary = self.ws.out / f"design.{self.spec.output_format}"
+        if getattr(self, "_exported", None) is None or not primary.exists():
+            primary = self._export_primary()
+        exported = self._exported
         bundle = self.ws.out / "design-all-formats.zip"
         try:
             self.cli.run("export zip", ["export", "zip", "--project", self.P,
@@ -891,9 +1147,12 @@ class Digitizer:
         if self.spec.puff:
             self.apply_puff(text_ids, art_satins)
         findings = self.check()
+        self.verify_threads()          # before the preview: it may add trims
         png, stats = self.preview()
         primary, bundle, exported = self.export()
         metadata = build_metadata(self.spec, stats, exported, findings)
+        if self.strays is not None:
+            metadata["stray_threads"] = len(self.strays)
         if self.spec.text:
             metadata["lettering_findings"] = self.lettering
         if self.spec.puff:

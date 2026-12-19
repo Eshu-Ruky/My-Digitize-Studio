@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # The GPU sleeps when idle; the first picture waits for it to wake and load
     # the model. Past this the job carries on with the plain trace.
     vectorizer_timeout_seconds: int = 240
+    # Ink/Stitch's own embroidery fonts (they ship with the engine). A level
+    # line of redrawn lettering is sewn in the one that fits the customer's
+    # letters best (services/stitch_fonts.py). Blank = off.
+    stitch_fonts_dir: str = "/home/app/.config/inkscape/extensions/inkstitch/fonts/src"
 
     max_upload_mb: int = 25
     signed_url_seconds: int = 300

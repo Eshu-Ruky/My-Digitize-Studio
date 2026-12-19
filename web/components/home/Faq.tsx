@@ -1,17 +1,25 @@
-import { money, PRICING } from "@/lib/pricing";
-
 const QUESTIONS: { q: string; a: string }[] = [
-  { q: "Do I need an account?", a: "No. You can pay once as a guest, or sign in to keep your files in one place." },
-  { q: "When do I pay?", a: "Only after you have seen the stitch preview, with its stitch count, size, thread colors and price." },
+  {
+    q: "Is my first design really free?",
+    a: "Yes. One design for each customer, at any size up to 12 inches, flat or 3D puff, with all four machine files and the thread list. No card is asked for.",
+  },
+  {
+    q: "Do I need an account?",
+    a: "Not to see your stitch preview. To download your free design you sign in with Google, or with an email address and a password, so each customer gets one.",
+  },
+  {
+    q: "What do designs cost after the first?",
+    a: "You see the price of each later design beside its stitch preview, before you pay. Nothing is charged without your say-so.",
+  },
   { q: "How long does the preview take?", a: "Usually one to two minutes. You can leave the page open while the stitch engine works." },
   {
     q: "What artwork suits 3D puff?",
-    a: `Bold shapes and lettering whose strokes are 3 to 7 mm wide, from clean vector artwork. For a JPG or PNG you can add the Vectorize Artwork Upgrade for ${money(PRICING.vectorize_upgrade_cents)}.`,
+    a: `Bold shapes and lettering whose strokes are 3 to 7 mm wide, from clean vector artwork. For a JPG or PNG you can add the Vectorize Artwork Upgrade.`,
   },
   { q: "Can I use my own lettering font?", a: "Yes. Upload a .ttf or .otf file for flat lettering. 3D puff uses the built-in bold fonts, whose strokes are wide enough for foam." },
   {
     q: "Is the sample studio my real order?",
-    a: "No. The samples run in your browser to show how each setting changes the stitches. Your own artwork is digitized by the stitch engine, and you see its preview and price before you pay.",
+    a: "No. The samples run in your browser to show how each setting changes the stitches. Your own artwork is digitized by the stitch engine, and you see its preview before you download.",
   },
 ];
 

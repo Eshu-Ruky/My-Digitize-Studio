@@ -32,7 +32,7 @@ export function HeroUpload() {
             <span className="num shrink-0 text-sm text-slate-ink">{summary.sizeLabel}</span>
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="button" onClick={handOff} className="hero-cta">Continue: size, format and price</button>
+            <button type="button" onClick={handOff} className="hero-cta">Continue: size and format</button>
             <button type="button" onClick={reset} className="link min-h-11 text-ink-2">Choose another file</button>
           </div>
         </div>
