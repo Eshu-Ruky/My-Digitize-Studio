@@ -99,7 +99,7 @@ Inside the module:
 | Step | Standard Flat | 3D Puff |
 |---|---|---|
 | PDF/EPS input | `inkscape --export-type=svg --export-plain-svg` | same |
-| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought (of the AI redraw when that service is on, below); otherwise the same trace plus a warning on the job |
+| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought (or the AI redraw's own shapes when that service is on, below); otherwise the same trace plus a warning on the job |
 | SVG input | colour overrides applied, then `document open` | same |
 | Text only | blank px-unit canvas at the target size, then `document open` | same |
 | Prep | `document prep --illustrator-rings satin` | same |
@@ -117,6 +117,23 @@ Inside the module:
 `api/scripts/smoke_real_engine.py` runs seven sample jobs (flat and puff,
 SVG, PNG and lettering) through the real engine in the API image; see
 `api/README.md`. Results from 2026-12-14 are in the PR that added it.
+
+**Final check: no thread joins two objects** (`services/stray_threads.py`,
+`Digitizer.verify_threads`). Every step before it plans by rule; this one
+reads the finished stitch file, which is what the machine will sew. Each
+colour block's stitches are drawn as thread-wide lines and merged into
+"solid stitching"; a piece of thread is fine when it lies in its own block's
+solid stitching, under stitching sewn later, or along an element that is
+drawn as a line. Anything else that shows for 0.5 mm or more is a stray
+thread: a stitch walked from one letter to the next, or a jump nobody
+trimmed. The elements it leaves from get `trim_after`, the file is exported
+and checked again, twice at most. It runs for every job, between `validate
+lint` and the preview (so the preview shows the trims), and costs 1 to 4
+seconds, plus one more export when it changes something. What it cannot fix
+with a trim (a thread inside one shape, such as one fill with two islands)
+stays and is counted in `stitch_metadata.stray_threads`; each round is a
+`stray threads` entry in the pipeline log. If the file can't be read the
+check says so in the log and the order goes through.
 
 **Lettering check** (`services/lettering_check.py`). Before `text-to-satin`,
 the adapter draws the customer's text from the font outlines at the ordered
@@ -208,13 +225,58 @@ artwork.jpg ──▶ vectorizer /vectorize ──▶ redraw-raw.svg
                                          redraw.svg ──▶ Inkscape ──▶ redraw.png (1024 px)
                                             │ agreement(artwork, redraw.png): ≥ 90 % overall and
                                             ▼ no patch more than 25 % off, else the redraw is dropped
-                                `document import-image --image redraw.png` (exact colour count, --min-width-mm 0.5)
+                                `document open` on the redraw's own shapes, as for an uploaded SVG
 ```
 
-The redraw is traced rather than opened as an SVG because the model stacks
-shapes like a screen drawing (a head on top of its outline); the tracer
-flattens what is visible and keeps colour limits, overlap and sew order its
-own job, exactly as for any other picture.
+The redraw's shapes are sewn directly. At first (PR 19) a render of it was
+traced again, so that the tracer flattened the model's stacked shapes; that
+threw away what the redraw was for. Tracing 1024 pixels gave stair-stepped
+outlines, letters under a millimetre wide came out ragged or were lost, and
+pale lettering became holes in the fill under it. What the model's
+screen-style drawing needs before it can sew is done explicitly instead:
+
+* `redraw_svg.py` writes a second copy for the engine: one plain path per
+  shape in the picture's own coordinates, without the page the model paints
+  first. Shapes in the page colour (the pale band between a badge's two
+  rings) are cut out of what lies under them, since they stand for bare
+  fabric. Rebuilt lettering always sews, whatever its colour.
+* `tools auto-knockout` cuts each wide fill back under the shapes that cover
+  it, so stacked colour areas sew once. Narrow shapes are left whole: a
+  border ring notched where a ribbon crosses it no longer plans as satin.
+* `tools shapes-to-satin --keep-order` keeps the drawing's layers in order.
+  Gathered into one block per thread, a word moved next to the ring of its
+  colour and the band between them sewed over it.
+* Satin slivers the engine can't plan (two 0.03 mm rails inside an "&") are
+  deleted before sewing; one fails the whole design in Ink/Stitch.
+* Each letter of rebuilt lettering is its own shape (`redraw-lettering-1-3`).
+  The engine sews one shape in one go and never trims inside it, so a line
+  written as one shape had thread running from letter to letter, up to 27 mm
+  across a word. As separate shapes the moves between letters are trimmed by
+  `tools sequence` and `tools optimize-trims` like any others. For a redraw
+  `optimize-trims` runs with `--min-jump-mm 0.5`: its default lets the needle
+  walk any move of 2 mm or less, which left a thread from an R to the I
+  beside it.
+* A line whose typical letter stroke is under 0.9 mm at the ordered size is
+  thickened evenly, at most 0.2 mm a side, before sewing. The engine sews a
+  stroke under 0.8 mm as one line of running stitch, which gave a word three
+  thin S's among satin letters. The buyer is told the lettering was made
+  slightly bolder.
+
+A redraw fills the size the customer asked for with the design itself, as an
+uploaded SVG does. A traced picture fits the whole picture, margins included.
+
+**Lettering fonts.** Rebuilt lettering is outlines in one of the fonts in
+`fonts/`, chosen by how well it overlaps the customer's own letters. Each
+level line is also tried in Ink/Stitch's own embroidery fonts
+(`services/stitch_fonts.py`): they ship with the engine, were digitized by
+hand and sew cleaner. Every font whose licence allows paid work and that sews
+at that size is composed in a scratch project and scored by the same overlap;
+one replaces the outline only when it scores at least 45 % and no more than 5
+points behind the outline font. On the test designs (2026-12-19) none did:
+few of those fonts sew at 5 to 10 mm, and they are display and handwriting
+faces, not logo typefaces. Lettering on a curve always stays an outline
+(`font compose` sets level lines only). `STITCH_FONTS_DIR=` (blank) turns the
+step off; it costs about 5 seconds a line.
 
 The model is generative, so it sometimes changes the artwork: on two of the
 six test logos (2026-12-18) it moved or recoloured a part. A customer's logo
@@ -227,9 +289,9 @@ this step can fail a job, and a job that fails later with a redraw in it
 cleaner one) is run once more without it. The reason is recorded as the
 `ai redraw` entry of the job's `pipeline_log`.
 
-Two things the buyer is told on the preview page when they apply: lettering
-was set again in a similar font, and shading was simplified to one thread
-colour per area.
+Three things the buyer is told on the preview page when they apply:
+lettering was set again in a similar font, thin lettering was made slightly
+bolder, and shading was simplified to one thread colour per area.
 
 The service is not part of the automatic deploy. `deploy/google/vectorizer.sh
 on|off|status` builds it, starts it and points the worker at it, or removes
