@@ -91,6 +91,12 @@ class Settings(BaseSettings):
     # letters best (services/stitch_fonts.py). Blank = off.
     stitch_fonts_dir: str = "/home/app/.config/inkscape/extensions/inkstitch/fonts/src"
 
+    # ---- The free first design (routers/free.py) ----
+    # The offer itself is switched in shared/pricing.json ("first_design_free"),
+    # which the website reads too. This caps free designs from one internet
+    # address in a day, against scripts that make accounts in bulk.
+    free_designs_per_ip_per_day: int = 3
+
     max_upload_mb: int = 25
     signed_url_seconds: int = 300
 

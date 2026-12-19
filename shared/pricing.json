@@ -1,6 +1,7 @@
 {
   "$comment": "Upfront prices in US cents. Read by the API (what Stripe charges) and the web app (what the customer sees). PLACEHOLDER numbers: set your own before launch.",
   "currency": "usd",
+  "first_design_free": true,
   "size_tiers": [
     { "id": "small",  "label": "Up to 4 in (102 mm)",  "max_side_mm": 101.6, "price_cents": 1500 },
     { "id": "medium", "label": "Up to 8 in (203 mm)",  "max_side_mm": 203.2, "price_cents": 2500 },
