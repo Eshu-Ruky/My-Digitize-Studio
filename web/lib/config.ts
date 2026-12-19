@@ -21,3 +21,9 @@ export const VECTOR_EXTS = [".svg", ".pdf", ".eps"];
 export const RASTER_EXTS = [".png", ".jpg", ".jpeg"];
 export const ACCEPT_ARTWORK = [...VECTOR_EXTS, ...RASTER_EXTS].join(",");
 export const MAX_UPLOAD_MB = 25;
+
+/** Stitch files the converter opens: each reader was tested against real files (api/tests/test_stitch_convert.py). */
+export const STITCH_READ_EXTS = [".pes", ".dst", ".jef", ".exp", ".vp3", ".xxx", ".pec"];
+export const ACCEPT_STITCH = STITCH_READ_EXTS.join(",");
+export const TOOL_MAX_UPLOAD_MB = 10;
+export const TOOL_KEEP_HOURS = 24;

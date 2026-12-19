@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .catalog import font_catalog, pricing_table
 from .config import get_settings
-from .routers import account, checkout, digitize, internal, jobs, measure
+from .routers import account, checkout, digitize, internal, jobs, measure, tools
 from .store import get_store
 
 logging.basicConfig(level=logging.INFO)
@@ -69,6 +69,7 @@ else:
     app.include_router(checkout.router, prefix="/api")
     app.include_router(account.router, prefix="/api")
     app.include_router(measure.router, prefix="/api")
+    app.include_router(tools.router, prefix="/api")
 
 
 @app.get("/api/health")
