@@ -61,6 +61,24 @@ class RedrawRejected(Exception):
 
 
 @dataclass
+class LetteringLine:
+    """One rebuilt piece of lettering, for sewing it in a ready-digitized font instead.
+
+    `box` and `letters` are where the customer's own letters are, in the sewing
+    copy's coordinates: `letters` is a yes/no picture of the region `region`
+    (x0, y0, x1, y1), one pixel per drawing unit.
+    """
+    id: str                       # the outline in the sewing copy this line stands in for
+    text: str
+    fill: str
+    style: str                    # "script", "condensed", "slab", "serif" or "sans"
+    straight: bool                # one line, level, not on a curve
+    box: tuple[float, float, float, float] | None = None
+    region: tuple[int, int, int, int] | None = None
+    letters: np.ndarray | None = None
+
+
+@dataclass
 class CleanRedraw:
     svg: bytes
     width: float          # viewBox size of the cleaned drawing (the picture's own shape)
@@ -74,6 +92,7 @@ class CleanRedraw:
     sewing_svg: bytes = b""
     fabric: str = "#ffffff"   # the page colour: shapes painted in it show bare fabric
     lettering_ids: list[str] = field(default_factory=list)   # rebuilt lettering, always sewn
+    lines: list[LetteringLine] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -248,6 +267,18 @@ FONT_KINDS = (
 )
 PLAIN_FONTS = (("DejaVuSans-Bold", "ArchivoBlack"), ("DejaVuSans", "Oswald"))
 EVIDENCE_MATCH = 0.35   # overlap with the customer's letters needed to trust the font it points to
+
+
+FONT_STYLES = ("script", "condensed", "slab", "serif")   # FONT_KINDS, in order
+
+
+def font_style(family: str) -> str:
+    """The kind of typeface the model named: script, condensed, slab, serif or sans."""
+    family = (family or "").lower()
+    for (words, _, _), style in zip(FONT_KINDS, FONT_STYLES):
+        if any(w in family for w in words):
+            return style
+    return "serif" if "serif" in family.replace("sans-serif", "").replace("sans serif", "") else "sans"
 
 
 def _hinted_font(family: str, weight: str, fonts: list[Path]) -> list[Path]:
@@ -446,8 +477,13 @@ def _text_runs(el, defs_paths: dict) -> list[_Run]:
     return runs
 
 
-def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> list[dict]:
-    """Replace every <text> with outlines in the built-in font closest to the customer's letters."""
+def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path],
+                       lines: list[LetteringLine] | None = None) -> list[dict]:
+    """Replace every <text> with outlines in the built-in font closest to the customer's letters.
+
+    `lines` collects what a caller needs to set a line in another font: where the
+    customer's letters are (in `source` pixels) and what kind of typeface it is.
+    """
     texts = [el for el in root.iter() if _local(el) == "text"]
     if not texts:
         return []
@@ -459,6 +495,8 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
     for el in texts:
         runs = _text_runs(el, defs_paths)
         parent = el.getparent()
+        turned = any(a.get("transform") for a in [el, *el.iterancestors()])
+        style = font_style(_inherited(el, "font-family", ""))
         fill = normalize(_inherited(el, "fill", "#000000") or "") or "#000000"
         words = " ".join(r.text for r in runs)
         if not runs:
@@ -485,14 +523,14 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
                         mine = np.asarray(_outline_mask(d, box), dtype=bool)
                         union = (mine | found[0]).sum()
                         score = float((mine & found[0]).sum() / union) if union else 0.0
-            tried.append((score, font_path, d, found))
+            tried.append((score, font_path, d, found, box if found is not None else None))
         if not tried:
             raise RedrawRejected(f"no built-in font has the letters of {words!r}")
         # `tried` starts with the model's kind of font; only clear evidence overrides it
         best = max(tried, key=lambda t: t[0])
         if best[0] < EVIDENCE_MATCH:
             best = tried[0]
-        score, font_path, d, found = best
+        score, font_path, d, found, region = best
 
         recolored = False
         if found is not None:
@@ -513,6 +551,15 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
         path.tail = el.tail
         parent.replace(el, path)
         report.append({"text": words, "font": font_path.stem, "match": round(score, 2), "recolored": recolored})
+        if lines is not None:
+            line = LetteringLine(id=path.get("id"), text=words, fill=fill, style=style,
+                                 straight=len(runs) == 1 and runs[0].curve is None and not turned)
+            if found is not None and found[0].any():
+                ys, xs = np.nonzero(found[0])
+                line.region, line.letters = region, found[0]
+                line.box = (region[0] + float(xs.min()), region[1] + float(ys.min()),
+                            region[0] + float(xs.max()) + 1, region[1] + float(ys.max()) + 1)
+            lines.append(line)
     return report
 
 
@@ -707,7 +754,13 @@ def clean_redraw(svg_text: str | bytes, source: Image.Image, fonts_dir: Path) ->
         canvas = np.full((math.ceil(view[3]), math.ceil(view[2]), 3), 255, dtype=np.uint8)
         ox, oy = round(bx), round(by)
         canvas[oy:oy + rgb.height, ox:ox + rgb.width] = np.asarray(rgb)[:canvas.shape[0] - oy, :canvas.shape[1] - ox]
-    lettering = _rebuild_lettering(root, canvas, font_candidates(fonts_dir))
+    lines: list[LetteringLine] = []
+    lettering = _rebuild_lettering(root, canvas, font_candidates(fonts_dir), lines)
+    for line in lines:   # from the model's canvas to the cropped picture the engine opens
+        if line.box is not None:
+            line.box = (line.box[0] - bx, line.box[1] - by, line.box[2] - bx, line.box[3] - by)
+            line.region = (round(line.region[0] - bx), round(line.region[1] - by),
+                           round(line.region[2] - bx), round(line.region[3] - by))
 
     root.set("viewBox", f"{bx:g} {by:g} {bw:g} {bh:g}")
     root.set("width", f"{bw:g}")
@@ -718,7 +771,7 @@ def clean_redraw(svg_text: str | bytes, source: Image.Image, fonts_dir: Path) ->
     return CleanRedraw(svg=etree.tostring(root, xml_declaration=True, encoding="UTF-8"), width=bw, height=bh,
                        lettering=lettering, gradients_flattened=flattened,
                        shaded=shaded and flattened > 0, dropped=dropped, colors=_count_colors(root),
-                       sewing_svg=sewing_svg, fabric=fabric,
+                       sewing_svg=sewing_svg, fabric=fabric, lines=lines,
                        lettering_ids=[el.get("id") for el in root.iter()
                                       if (el.get("id") or "").startswith(LETTERING_ID)])
 

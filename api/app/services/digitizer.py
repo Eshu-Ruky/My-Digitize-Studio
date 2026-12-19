@@ -29,7 +29,7 @@ from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
-from . import ai_vectorizer, redraw_svg, svg_colors
+from . import ai_vectorizer, redraw_svg, stitch_fonts, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
@@ -432,7 +432,56 @@ class Digitizer:
         resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
                                                    "--fit", f"{box_w:g}x{box_h:g}"])
         self.redraw = redraw
+        self._set_lettering_fonts(redraw, resized.get("scale"))
         return _size_after(resized, (box_w, box_h))
+
+    def _set_lettering_fonts(self, redraw: redraw_svg.CleanRedraw, px_per_unit: Any) -> None:
+        """Sew each level line of rebuilt lettering in the shipped embroidery font closest to it.
+
+        Those fonts were digitized by hand, so their letters sew cleaner than
+        ones planned from an outline. A line stays an outline when no font that
+        sews at its size looks enough like the customer's letters
+        (services/stitch_fonts.py). `px_per_unit` is `document resize`'s scale.
+        """
+        settings = self.settings
+        if (settings is None or not settings.stitch_fonts_dir or not redraw.lines
+                or not isinstance(px_per_unit, (int, float)) or px_per_unit <= 0):
+            return
+        svg, project = self.ws.work / "design.svg", self.P
+        scratch = self.ws.work / "font-trials"
+        colours: list[tuple[str, str]] = []
+        for line, report in zip(redraw.lines, redraw.lettering):
+            started = time.monotonic()
+            try:
+                choice, tried = stitch_fonts.choose(
+                    line, float(px_per_unit), float(report.get("match") or 0.0), cli=self.cli, scratch=scratch,
+                    make_runner=lambda folder: CliRunner(self.cli.cli_bin, folder, self.cli.timeout),
+                    fonts_dir=settings.stitch_fonts_dir)
+            except Exception as exc:  # choosing a font must never cost the lettering it already has
+                log.exception("lettering font choice failed for %s", self.spec.job_id)
+                choice, tried = None, [("error", repr(exc)[:200])]
+            self.cli.log.append({"step": "lettering font", "text": line.text, "outline_match": report.get("match"),
+                                 "picked": choice.font if choice else None, "tried": tried[:8],
+                                 "seconds": round(time.monotonic() - started, 2)})
+            if choice is None:
+                continue
+            composed = self.cli.run("font compose", [
+                "font", "compose", "--project", project, "--font", choice.font, "--text", line.text,
+                "--height-mm", f"{choice.height_mm:g}", "--at-mm", f"{choice.at_mm[0]:g},{choice.at_mm[1]:g}"])
+            self.cli.run("element delete", ["element", "delete", "--project", project, "--id", line.id])
+            colours.append((composed["group"], line.fill))
+            report.update(stitch_font=choice.font, stitch_font_match=choice.match)
+            if choice.tiny and not any("60 wt" in w for w in self.warnings):
+                self.warnings.append(
+                    "The small lettering is set in a font made for tiny letters. It sews cleanly with "
+                    "thin 60 wt thread and a 60/8 needle; with standard 40 wt thread it may fill in.")
+        shutil.rmtree(scratch, ignore_errors=True)
+        if colours:
+            # The fonts carry no thread colour and the CLI has no command to set one, so it is
+            # written into the file; opening the file again tells the CLI the change is ours.
+            for group, colour in colours:
+                stitch_fonts.colour_group(svg, group, colour)
+            self.cli.run("document open", ["document", "open", "--project", project, "--svg", str(svg)])
 
     def _layer_redraw(self) -> None:
         """Make the redraw's stacked colour areas sew once each.

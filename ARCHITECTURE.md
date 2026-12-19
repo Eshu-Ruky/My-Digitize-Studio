@@ -235,6 +235,19 @@ screen-style drawing needs before it can sew is done explicitly instead:
 A redraw fills the size the customer asked for with the design itself, as an
 uploaded SVG does. A traced picture fits the whole picture, margins included.
 
+**Lettering fonts.** Rebuilt lettering is outlines in one of the fonts in
+`fonts/`, chosen by how well it overlaps the customer's own letters. Each
+level line is also tried in Ink/Stitch's own embroidery fonts
+(`services/stitch_fonts.py`): they ship with the engine, were digitized by
+hand and sew cleaner. Every font whose licence allows paid work and that sews
+at that size is composed in a scratch project and scored by the same overlap;
+one replaces the outline only when it scores at least 45 % and no more than 5
+points behind the outline font. On the test designs (2026-12-19) none did:
+few of those fonts sew at 5 to 10 mm, and they are display and handwriting
+faces, not logo typefaces. Lettering on a curve always stays an outline
+(`font compose` sets level lines only). `STITCH_FONTS_DIR=` (blank) turns the
+step off; it costs about 5 seconds a line.
+
 The model is generative, so it sometimes changes the artwork: on two of the
 six test logos (2026-12-18) it moved or recoloured a part. A customer's logo
 must not change, so `agreement` compares the redraw with the upload patch by
