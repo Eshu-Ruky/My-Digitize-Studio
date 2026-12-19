@@ -1,4 +1,4 @@
-import { money, type Quote } from "@/lib/pricing";
+import type { Quote } from "@/lib/pricing";
 import { fromMm } from "@/lib/units";
 
 export type Telemetry = {
@@ -14,7 +14,7 @@ function clock(seconds: number): string {
   return `${m}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** The live figures under the canvas: stitch count, size, run time and the flat price. */
+/** The live figures under the canvas: stitch count, size, run time and the offer. */
 export function StudioReadout({ telemetry, quote }: { telemetry: Telemetry | null; quote: Quote | null }) {
   const t = telemetry;
   const cells: { label: string; value: string; note: string }[] = [
@@ -26,9 +26,9 @@ export function StudioReadout({ telemetry, quote }: { telemetry: Telemetry | nul
     },
     { label: "Run time", value: t ? clock(t.runSeconds) : "0:00", note: "at 750 stitches a minute" },
     {
-      label: "Flat price",
-      value: quote ? money(quote.totalCents) : "",
-      note: quote ? (quote.puffCents > 0 ? `${money(quote.baseCents)} plus ${money(quote.puffCents)} for puff` : quote.tierLabel) : "Over the largest size we sell",
+      label: "Your first design",
+      value: quote ? "Free" : "",
+      note: quote ? "when you sign in" : "Over the largest size we make",
     },
   ];
   return (
@@ -36,7 +36,7 @@ export function StudioReadout({ telemetry, quote }: { telemetry: Telemetry | nul
       {cells.map((c) => (
         <div key={c.label} className="border-b border-rule py-4 pr-4">
           <dt className="text-sm font-medium text-muted">{c.label}</dt>
-          <dd className={`num mt-1 text-xl font-medium whitespace-nowrap sm:text-2xl ${c.label === "Flat price" ? "text-accent" : ""}`}>{c.value}</dd>
+          <dd className={`num mt-1 text-xl font-medium whitespace-nowrap sm:text-2xl ${c.label === "Your first design" ? "text-accent" : ""}`}>{c.value}</dd>
           <dd className="text-sm text-muted tabular-nums">{c.note}</dd>
         </div>
       ))}

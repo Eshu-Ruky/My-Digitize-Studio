@@ -1,12 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { money, PRICING } from "@/lib/pricing";
-
-const FROM = money(PRICING.size_tiers[0].price_cents);
 
 /**
- * Phones and tablets: once the hero's buttons have scrolled away, the price and the upload
+ * Phones and tablets: once the hero's buttons have scrolled away, the offer and the upload
  * button ride along the bottom edge. The bar steps aside while the order form is on screen.
  */
 export function OrderBar() {
@@ -29,8 +26,8 @@ export function OrderBar() {
   return (
     <div className="order-bar" data-show={show} aria-hidden={!show}>
       <p>
-        <span className="block font-medium text-ink">From <span className="num">{FROM}</span></span>
-        <span className="block text-sm text-ink-2">Pay after the preview</span>
+        <span className="block font-medium text-ink">Your first design is free</span>
+        <span className="block text-sm text-ink-2">Sign in to download it</span>
       </p>
       <Link href="/#upload" tabIndex={show ? 0 : -1} className="btn-primary min-h-12 px-5">Upload artwork</Link>
     </div>

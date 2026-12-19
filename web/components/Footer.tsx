@@ -9,15 +9,14 @@ export function Footer() {
         <div className="lg:col-span-7">
           <BrandLogo />
           <p className="mt-4 text-base text-ink-2">
-            Embroidery digitizing for shops and home embroiderers. Upload your artwork, check the stitch preview, pay
-            once, and download files for your machine. Works with {MACHINE_BRANDS.join(", ")} and most other machines
+            Embroidery digitizing for shops and home embroiderers. Upload your artwork, check the stitch preview, and
+            download files for your machine. Works with {MACHINE_BRANDS.join(", ")} and most other machines
             that read DST, PES, EXP or JEF files.
           </p>
         </div>
         <ul className="m-0 flex list-none flex-col gap-3 p-0 text-base lg:col-span-3 lg:col-start-10">
           <li><Link href="/#upload" className="link">Upload artwork</Link></li>
           <li><Link href="/dashboard" className="link">My Files</Link></li>
-          <li><Link href="/#pricing" className="link">Pricing</Link></li>
           <li><Link href="/tools/convert" className="link">Convert a stitch file</Link></li>
         </ul>
       </div>

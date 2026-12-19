@@ -6,7 +6,6 @@ import { BrandLogo } from "@/components/BrandLogo";
 const LINKS = [
   ["Try a name", "/#studio"],
   ["How it works", "/#how-it-works"],
-  ["Pricing", "/#pricing"],
   ["Convert a file", "/tools/convert"],
   ["Questions", "/#questions"],
 ] as const;

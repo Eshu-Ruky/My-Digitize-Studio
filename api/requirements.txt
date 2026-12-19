@@ -11,8 +11,6 @@ shapely>=2.1
 svgelements>=1.9
 fonttools>=4.40
 numpy>=1.24
-# Reads and writes machine embroidery files for the converter (MIT). The engine
-# CLI installs it too; named here so tests and the API do not depend on that.
 pyembroidery>=1.5
 # Google (STORE_BACKEND=google, JOB_RUNNER=cloud_tasks)
 google-cloud-firestore>=2.19
