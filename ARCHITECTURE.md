@@ -231,6 +231,16 @@ screen-style drawing needs before it can sew is done explicitly instead:
   colour and the band between them sewed over it.
 * Satin slivers the engine can't plan (two 0.03 mm rails inside an "&") are
   deleted before sewing; one fails the whole design in Ink/Stitch.
+* Each letter of rebuilt lettering is its own shape (`redraw-lettering-1-3`).
+  The engine sews one shape in one go and never trims inside it, so a line
+  written as one shape had thread running from letter to letter, up to 27 mm
+  across a word. As separate shapes the moves between letters are trimmed by
+  `tools sequence` and `tools optimize-trims` like any others.
+* A line whose typical letter stroke is under 0.9 mm at the ordered size is
+  thickened evenly, at most 0.2 mm a side, before sewing. The engine sews a
+  stroke under 0.8 mm as one line of running stitch, which gave a word three
+  thin S's among satin letters. The buyer is told the lettering was made
+  slightly bolder.
 
 A redraw fills the size the customer asked for with the design itself, as an
 uploaded SVG does. A traced picture fits the whole picture, margins included.
@@ -259,9 +269,9 @@ this step can fail a job, and a job that fails later with a redraw in it
 cleaner one) is run once more without it. The reason is recorded as the
 `ai redraw` entry of the job's `pipeline_log`.
 
-Two things the buyer is told on the preview page when they apply: lettering
-was set again in a similar font, and shading was simplified to one thread
-colour per area.
+Three things the buyer is told on the preview page when they apply:
+lettering was set again in a similar font, thin lettering was made slightly
+bolder, and shading was simplified to one thread colour per area.
 
 The service is not part of the automatic deploy. `deploy/google/vectorizer.sh
 on|off|status` builds it, starts it and points the worker at it, or removes

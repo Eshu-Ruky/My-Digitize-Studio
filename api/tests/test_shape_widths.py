@@ -1,4 +1,6 @@
-from app.services.digitizer import choose_hoop
+from types import SimpleNamespace
+
+from app.services.digitizer import Digitizer, choose_hoop
 from app.services.shape_widths import filled_shape_widths
 
 PX = 96 / 25.4
@@ -51,3 +53,32 @@ def test_satin_slivers_the_engine_cannot_plan_are_found(tmp_path):
                  '<path id="one-rail" inkstitch:satin_column="True" d="M 10,100 L 60,100"/>'
                  '<path id="a-fill" fill="#000" d="M 0,0 L 0.1,0 L 0.1,0.1 Z"/></svg>')
     assert unsewable_satins(p) == ["sliver", "one-rail"]
+
+
+def _letters(tmp_path, widths):
+    """A px document with one upright bar per letter, `widths` mm wide and 6 mm tall."""
+    bars = "".join(f'<path id="redraw-lettering-1-{n}" fill="#000" '
+                   f'd="M{n * 20} 10h{w * PX:.3f}v{6 * PX:.3f}h-{w * PX:.3f}z"/>' for n, w in enumerate(widths, 1))
+    (tmp_path / "design.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100">{bars}</svg>')
+    line = SimpleNamespace(text="OAK", ids=[f"redraw-lettering-1-{n}" for n in range(1, len(widths) + 1)])
+    job = SimpleNamespace(ws=SimpleNamespace(work=tmp_path), spec=SimpleNamespace(job_id="j"),
+                          cli=SimpleNamespace(log=[]), warnings=[])
+    return job, SimpleNamespace(lines=[line])
+
+
+def test_thin_lettering_is_thickened_to_what_a_satin_can_sew(tmp_path):
+    # 0.68 mm strokes: the engine sewed an S that thin as a single line of running stitch (2026-12-19)
+    job, redraw = _letters(tmp_path, [0.68, 0.68, 0.70])
+    assert Digitizer._thicken_lettering(job, redraw) is True
+    widths = filled_shape_widths(tmp_path / "design.svg")
+    assert all(0.9 <= w["inscribed"] <= 1.0 for w in widths.values())      # were 0.68 to 0.70
+    assert job.cli.log[0]["step"] == "thicken lettering" and 0.1 < job.cli.log[0]["grow_mm"] <= 0.2
+    assert any("slightly bolder" in w for w in job.warnings)
+
+
+def test_lettering_thick_enough_is_left_alone_whatever_one_small_mark_measures(tmp_path):
+    job, redraw = _letters(tmp_path, [1.2, 1.3, 0.7, 1.2])     # the 0.7 is a full stop
+    before = (tmp_path / "design.svg").read_text()
+    assert Digitizer._thicken_lettering(job, redraw) is False
+    assert (tmp_path / "design.svg").read_text() == before and job.warnings == []

@@ -82,6 +82,8 @@ REDRAW_MAX_PATCH_MISS = 0.25
 # hidden under a later shape is cut away where at least this much of it is
 # covered, so big colour areas don't sew twice; less than this sews on top.
 REDRAW_KNOCKOUT_MIN_MM2 = 25.0
+LETTER_MIN_MM = 0.9          # thinnest lettering stroke sewn as satin (the engine's limit is 0.8)
+LETTER_MAX_GROW_MM = 0.2     # most a letter is thickened, each side
 
 _job_slots: threading.BoundedSemaphore | None = None
 
@@ -432,10 +434,15 @@ class Digitizer:
         resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
                                                    "--fit", f"{box_w:g}x{box_h:g}"])
         self.redraw = redraw
-        self._set_lettering_fonts(redraw, resized.get("scale"))
+        edited = self._set_lettering_fonts(redraw, resized.get("scale"))
+        edited = self._thicken_lettering(redraw) or edited
+        if edited:
+            # The file was changed outside the CLI; opening it again tells the CLI the change is ours.
+            self.cli.run("document open", ["document", "open", "--project", self.P,
+                                           "--svg", str(self.ws.work / "design.svg")])
         return _size_after(resized, (box_w, box_h))
 
-    def _set_lettering_fonts(self, redraw: redraw_svg.CleanRedraw, px_per_unit: Any) -> None:
+    def _set_lettering_fonts(self, redraw: redraw_svg.CleanRedraw, px_per_unit: Any) -> bool:
         """Sew each level line of rebuilt lettering in the shipped embroidery font closest to it.
 
         Those fonts were digitized by hand, so their letters sew cleaner than
@@ -446,7 +453,7 @@ class Digitizer:
         settings = self.settings
         if (settings is None or not settings.stitch_fonts_dir or not redraw.lines
                 or not isinstance(px_per_unit, (int, float)) or px_per_unit <= 0):
-            return
+            return False
         svg, project = self.ws.work / "design.svg", self.P
         scratch = self.ws.work / "font-trials"
         colours: list[tuple[str, str]] = []
@@ -468,7 +475,9 @@ class Digitizer:
             composed = self.cli.run("font compose", [
                 "font", "compose", "--project", project, "--font", choice.font, "--text", line.text,
                 "--height-mm", f"{choice.height_mm:g}", "--at-mm", f"{choice.at_mm[0]:g},{choice.at_mm[1]:g}"])
-            self.cli.run("element delete", ["element", "delete", "--project", project, "--id", line.id])
+            for element_id in line.ids or [line.id]:
+                self.cli.run("element delete", ["element", "delete", "--project", project, "--id", element_id])
+            line.ids = []   # nothing of the outline is left to thicken
             colours.append((composed["group"], line.fill))
             report.update(stitch_font=choice.font, stitch_font_match=choice.match)
             if choice.tiny and not any("60 wt" in w for w in self.warnings):
@@ -476,12 +485,45 @@ class Digitizer:
                     "The small lettering is set in a font made for tiny letters. It sews cleanly with "
                     "thin 60 wt thread and a 60/8 needle; with standard 40 wt thread it may fill in.")
         shutil.rmtree(scratch, ignore_errors=True)
-        if colours:
-            # The fonts carry no thread colour and the CLI has no command to set one, so it is
-            # written into the file; opening the file again tells the CLI the change is ours.
-            for group, colour in colours:
-                stitch_fonts.colour_group(svg, group, colour)
-            self.cli.run("document open", ["document", "open", "--project", project, "--svg", str(svg)])
+        # The fonts carry no thread colour and the CLI has no command to set one, so it is
+        # written into the file (the caller opens the file again: see _open_redraw).
+        for group, colour in colours:
+            stitch_fonts.colour_group(svg, group, colour)
+        return bool(colours)
+
+    def _thicken_lettering(self, redraw: redraw_svg.CleanRedraw) -> bool:
+        """Bring rebuilt lettering up to the thinnest stroke a satin column can sew.
+
+        Each letter is planned on its own, and the engine sews a stroke under
+        0.8 mm as one line of running stitch: on a badge the three S's of
+        "RIVERSIDE ROASTERS" (0.68 mm) came out as thin lines between satin
+        letters. A digitizer would thicken the word, so a line whose typical
+        letter is under LETTER_MIN_MM is grown evenly, every letter by the same
+        amount, at most LETTER_MAX_GROW_MM a side. True when the file was changed.
+        """
+        svg = self.ws.work / "design.svg"
+        try:
+            widths = filled_shape_widths(svg)
+        except Exception as exc:  # unreadable geometry: sew the letters as drawn
+            log.warning("lettering widths failed for %s: %s", self.spec.job_id, exc)
+            return False
+        changed = False
+        for line in redraw.lines:
+            means = sorted(widths[i]["mean"] for i in line.ids if i in widths)
+            # The middle letter speaks for the line: a full stop measures half its width.
+            stroke = means[len(means) // 2] if means else LETTER_MIN_MM
+            if stroke >= LETTER_MIN_MM:
+                continue
+            grow = min(LETTER_MAX_GROW_MM, (LETTER_MIN_MM - stroke) / 2)
+            done = redraw_svg.thicken(svg, line.ids, grow * PX_PER_MM)
+            self.cli.log.append({"step": "thicken lettering", "text": line.text, "stroke_mm": stroke,
+                                 "grow_mm": round(grow, 3), "letters": len(done)})
+            changed = changed or bool(done)
+        if changed and not any("slightly bolder" in w for w in self.warnings):
+            self.warnings.append(
+                "Some lettering in this design is very thin at this size. It was made slightly bolder "
+                "so it sews as solid stitches; a larger size keeps it closer to your artwork.")
+        return changed
 
     def _layer_redraw(self) -> None:
         """Make the redraw's stacked colour areas sew once each.

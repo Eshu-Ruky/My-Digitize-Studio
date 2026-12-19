@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from svgelements import Path as SvgPath
 
 from app.services.redraw_svg import (RedrawRejected, _hinted_font, agreement, clean_redraw,
-                                     font_candidates, picture_box)
+                                     font_candidates, picture_box, thicken)
 
 FONTS = Path(__file__).resolve().parents[2] / "fonts"
 NS = {"s": "http://www.w3.org/2000/svg"}
@@ -214,10 +214,36 @@ def test_rebuilt_lettering_sews_even_in_the_page_colour():
             '<text x="512" y="480" text-anchor="middle" font-size="120" fill="#ffffff" '
             'font-family="Impact, sans-serif">OAK</text>')
     c = clean_redraw(svg(body), Image.new("RGB", (600, 300), "white"), FONTS)
-    assert c.lettering_ids == ["redraw-lettering-1"]
-    assert shapes(c) == [("redraw-2", "#c8102e"), ("redraw-lettering-1", "#ffffff")]
+    letters = ["redraw-lettering-1-1", "redraw-lettering-1-2", "redraw-lettering-1-3"]
+    assert c.lettering_ids == letters
+    assert shapes(c) == [("redraw-2", "#c8102e")] + [(letter, "#ffffff") for letter in letters]
     block = sewing(c).find("s:path[@id='redraw-2']", NS)
     assert len(list(SvgPath(block.get("d")).as_subpaths())) == 1    # nothing cut out of the block under the letters
+
+
+def test_each_letter_is_its_own_shape_so_the_thread_is_cut_between_letters():
+    # One shape for the whole line sewed in one go: thread ran from letter to letter (2026-12-19).
+    body = ('<text x="512" y="480" text-anchor="middle" font-size="120" fill="#1c3c5e" '
+            'font-family="Impact, sans-serif">Oi</text>')
+    c = clean_redraw(svg(body), Image.new("RGB", (600, 300), "white"), FONTS)
+    pieces = sewing(c).findall("s:path", NS)
+    assert [p.get("id") for p in pieces] == ["redraw-lettering-1-1", "redraw-lettering-1-2", "redraw-lettering-1-3"]
+    assert c.lines[0].id == "redraw-lettering-1" and c.lines[0].ids == [p.get("id") for p in pieces]
+    outlines = sorted(len(list(SvgPath(p.get("d")).as_subpaths())) for p in pieces)
+    assert outlines == [1, 1, 2]                      # the i's stem, its dot, and the O with its hole
+    boxes = [SvgPath(p.get("d")).bbox() for p in pieces]
+    assert boxes[0][2] < min(b[0] for b in boxes[1:])   # the O ends before the i begins
+
+
+def test_thin_lettering_can_be_thickened_evenly(tmp_path):
+    p = tmp_path / "d.svg"
+    p.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">'
+                 '<path id="a" fill="#000" d="M10 10h2v40h-2z"/><path id="b" fill="#000" d="M30 10h2v40h-2z"/></svg>')
+    assert thicken(p, ["a"], 0.5) == ["a"]
+    paths = {e.get("id"): e for e in etree.parse(str(p)).getroot().findall("s:path", NS)}
+    left, top, right, bottom = SvgPath(paths["a"].get("d")).bbox()
+    assert (round(left, 1), round(right, 1), round(top, 1), round(bottom, 1)) == (9.5, 12.5, 9.5, 50.5)
+    assert paths["b"].get("d") == "M30 10h2v40h-2z"
 
 
 def test_every_shape_is_one_path_in_the_pictures_own_coordinates():
