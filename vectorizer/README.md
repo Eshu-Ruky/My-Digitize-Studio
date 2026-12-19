@@ -3,8 +3,8 @@
 An optional helper for the **Vectorize Artwork Upgrade**. It runs Baidu's
 [Unlimited-SVG](https://github.com/baidu/Unlimited-SVG) model, which looks at a
 JPG or PNG and draws it again as a clean SVG. The stitch worker sends it the
-customer's picture, checks that the redraw still matches, and traces the
-redraw instead of the noisy original. How the worker uses it is described in
+customer's picture, checks that the redraw still matches, and sews the
+redraw's clean shapes instead of tracing the noisy original. How the worker uses it is described in
 `ARCHITECTURE.md`, "AI redraw".
 
 It is **off** until someone runs `bash deploy/google/vectorizer.sh on`. Merging

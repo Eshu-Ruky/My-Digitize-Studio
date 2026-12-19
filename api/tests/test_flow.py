@@ -351,7 +351,8 @@ def test_cors_allows_the_extra_site_address(monkeypatch, settings, store):
 # ---- Vectorize Artwork Upgrade with the AI redraw service ------------------
 REDRAW = ('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
           '<g id="background"><path fill="#ffffff" d="M0 256H1024V768H0Z"/></g>'
-          '<path fill="{color}" d="M100 340H500V680H100Z"/></svg>')
+          '<path fill="{color}" d="M100 340H500V680H100Z"/>'      # a block, 106 mm wide at 96 px an inch: a fill
+          '<path fill="{color}" d="M100 700H500V720H100Z"/></svg>')  # a 5 mm bar: a satin column
 
 
 def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example", color="#ff0000", error=None):
@@ -376,6 +377,7 @@ def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example",
         out = svg.with_suffix(".png")
         im = Image.new("RGB", (1024, 512), "white")
         ImageDraw.Draw(im).rectangle([100, 84, 500, 424], fill=color)
+        ImageDraw.Draw(im).rectangle([100, 444, 500, 464], fill=color)
         im.save(out)
         return out
 
@@ -383,6 +385,7 @@ def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example",
     monkeypatch.setattr(Digitizer, "_render_png", fake_render)
     picture = Image.new("RGB", (600, 300), "white")
     ImageDraw.Draw(picture).rectangle([59, 49, 293, 248], fill="#ff0000")
+    ImageDraw.Draw(picture).rectangle([59, 260, 293, 271], fill="#ff0000")
     buf = io.BytesIO()
     picture.save(buf, format="PNG")
     r = upload(client, vectorize_upgrade="true", files={"artwork": ("logo.png", buf.getvalue(), "image/png")})
@@ -394,18 +397,32 @@ def import_call(tmp_path):
     return [c for c in cli_calls(tmp_path) if c[:2] == ["document", "import-image"]][0]
 
 
-def test_upgrade_traces_the_ai_redraw_when_it_matches(client, store, tmp_path, monkeypatch):
+def test_upgrade_sews_the_ai_redraw_from_its_own_shapes(client, store, tmp_path, monkeypatch):
     job, asked = raster_with_redraw(client, monkeypatch)
     assert job["status"] == "preview_ready", job
     assert asked == ["artwork.png"]
-    imp = import_call(tmp_path)
-    assert imp[imp.index("--image") + 1].endswith("/work/redraw.png")
-    assert imp[imp.index("--colors") + 1] == "3"          # white, red, and one for the backing
-    # a clean redraw needs no speck merging, and thin rebuilt lettering must survive
-    assert "--min-area-mm2" not in imp and imp[imp.index("--min-width-mm") + 1] == "0.5"
+    calls = cli_calls(tmp_path)
+    names = [" ".join(c[:2]) for c in calls]
+    # opened like an uploaded SVG; never traced again (tracing a render of it roughened small lettering)
+    assert "document import-image" not in names
+    assert (names.index("document open") < names.index("document resize") < names.index("tools auto-knockout")
+            < names.index("tools shapes-to-satin"))
+    resize = calls[names.index("document resize")]
+    assert resize[resize.index("--fit") + 1] == "100x80"
+    # only the wide block is cut back under what covers it; the bar stays whole and becomes satin
+    knockout = calls[names.index("tools auto-knockout")]
+    assert [knockout[i + 1] for i, a in enumerate(knockout) if a == "--id"] == ["redraw-2"]
+    s2s = calls[names.index("tools shapes-to-satin")]
+    assert s2s[s2s.index("--ids") + 1] == "redraw-3" and "--keep-order" in s2s
     entry = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"][0]
     assert entry["used"] is True and entry["match"] > 0.95 and entry["tokens"] == 120
     assert job["price_vectorize_cents"] == 1200
+
+
+def test_an_uploaded_svg_keeps_the_tools_own_sewing_order(client, tmp_path):
+    upload(client, files={"artwork": ("logo.svg", SVG, "image/svg+xml")})
+    s2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "shapes-to-satin"]][0]
+    assert "--keep-order" not in s2s and not [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "auto-knockout"]]
 
 
 def test_upgrade_falls_back_to_the_plain_trace_when_the_redraw_changed_the_picture(client, store, tmp_path, monkeypatch):
@@ -435,13 +452,13 @@ def test_a_bug_in_the_redraw_step_never_fails_the_order(client, tmp_path, monkey
 
 
 def test_a_job_that_fails_with_the_redraw_runs_again_without_it(client, store, tmp_path, monkeypatch):
-    # the engine chokes on the redraw's trace only (FAKE_CLI_FAIL_IMAGE), as it did on a real puff "F"
-    monkeypatch.setenv("FAKE_CLI_FAIL_IMAGE", "redraw.png")
+    # the engine chokes on a step only the redraw takes, as it did on a real puff "F"
+    monkeypatch.setenv("FAKE_CLI_FAIL", "tools auto-knockout")
     job, asked = raster_with_redraw(client, monkeypatch)
     assert job["status"] == "preview_ready", job
-    images = [c[c.index("--image") + 1].rsplit("/", 1)[-1] for c in cli_calls(tmp_path)
-              if c[:2] == ["document", "import-image"]]
-    assert images == ["redraw.png", "artwork.png"] and asked == ["artwork.png"]
+    names = [" ".join(c[:2]) for c in cli_calls(tmp_path)]
+    assert names.index("tools auto-knockout") < names.index("document import-image") and asked == ["artwork.png"]
+    assert import_call(tmp_path)[import_call(tmp_path).index("--image") + 1].endswith("/input/artwork.png")
     notes = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"]
     assert [e["used"] for e in notes] == [True, False] and "running again without it" in notes[1]["note"]
     assert not any("similar font" in w for w in job["stitch_metadata"]["warnings"])

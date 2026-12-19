@@ -36,3 +36,18 @@ def test_design_bbox_includes_strokes(tmp_path):
                       '<path d="M0 60 H80" stroke="#000" stroke-width="2" fill="none"/>')
     x0, y0, x1, y1 = design_bbox_mm(p)
     assert (round(x0), round(y0), round(x1), round(y1)) == (-1, 20, 81, 61)  # stroke half-width on every side
+
+
+def test_satin_slivers_the_engine_cannot_plan_are_found(tmp_path):
+    from app.services.shape_widths import unsewable_satins
+    p = tmp_path / "d.svg"
+    # px units, as the CLI writes its columns: two rails, then rungs
+    p.write_text('<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" '
+                 'width="400" height="400" viewBox="0 0 400 400">'
+                 '<path id="good" inkstitch:satin_column="True" d="M 10,10 L 10,60 M 20,10 L 20,60 M 8,30 L 22,30"/>'
+                 # the sliver from inside a real "&": rails 0.03 mm long
+                 '<path id="sliver" inkstitch:satin_column="True" '
+                 'd="M 208.046,301.345 L 208.085,301.448 M 196.856,307.332 L 196.845,307.461"/>'
+                 '<path id="one-rail" inkstitch:satin_column="True" d="M 10,100 L 60,100"/>'
+                 '<path id="a-fill" fill="#000" d="M 0,0 L 0.1,0 L 0.1,0.1 Z"/></svg>')
+    assert unsewable_satins(p) == ["sliver", "one-rail"]

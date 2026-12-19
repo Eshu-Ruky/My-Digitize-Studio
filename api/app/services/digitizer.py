@@ -34,7 +34,7 @@ from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
 from .puff_relief import add_puff_relief, mask_from_render
-from .shape_widths import design_bbox_mm, filled_shape_widths
+from .shape_widths import design_bbox_mm, filled_shape_widths, unsewable_satins
 from .watermark import watermark_png
 
 log = logging.getLogger(__name__)
@@ -69,9 +69,8 @@ PUFF_TARGET_MM = 4.0
 HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
 DEFAULT_TEXT_COLOR = "#000000"
 # AI redraw (Vectorize Artwork Upgrade with the Unlimited-SVG service on). The
-# redraw is rendered this many pixels on its long side before it is traced:
-# 0.1 mm a pixel at 100 mm, the engine's own precision; 2048 px traced no
-# better and took four times as long.
+# redraw is checked against the customer's picture as a render this many pixels
+# on its long side.
 REDRAW_RENDER_PX = 1024
 # The redraw must match the customer's picture: at least this share overall,
 # and no patch more than this far off (services/redraw_svg.py, `agreement`).
@@ -79,6 +78,10 @@ REDRAW_RENDER_PX = 1024
 # better, the two where the model moved or recoloured a part 0.96 / 0.53 and up.
 REDRAW_MIN_MATCH = 0.90
 REDRAW_MAX_PATCH_MISS = 0.25
+# The redraw is sewn from its own shapes (never traced again). A wide fill
+# hidden under a later shape is cut away where at least this much of it is
+# covered, so big colour areas don't sew twice; less than this sews on top.
+REDRAW_KNOCKOUT_MIN_MM2 = 25.0
 
 _job_slots: threading.BoundedSemaphore | None = None
 
@@ -317,6 +320,7 @@ class Digitizer:
         # only the AI redraw needs settings (the service address and the fonts folder)
         self.settings = settings
         self.redraw_used = False
+        self.redraw: redraw_svg.CleanRedraw | None = None   # set once its shapes are open
         self.P = str(ws.project)
         self.warnings: list[str] = []
         self.lettering: list[dict] = []
@@ -387,12 +391,11 @@ class Digitizer:
 
     def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
         s = self.spec
-        image, redrawn = s.artwork, None
         if s.vectorize_upgrade:
-            redrawn = self._ai_redraw(s.artwork)
-            if redrawn is not None:
-                image = redrawn[0]
-        with Image.open(image) as im:
+            redraw = self._ai_redraw(s.artwork)
+            if redraw is not None:
+                return self._open_redraw(redraw, box_w, box_h)
+        with Image.open(s.artwork) as im:
             px_w, px_h = im.size
         # import-image takes one of width/height; pick the side that limits the fit
         if px_w / px_h >= box_w / box_h:
@@ -400,16 +403,9 @@ class Digitizer:
         else:
             size_args, size = ["--height-mm", f"{box_h:g}"], (box_h * px_w / px_h, box_h)
 
-        args = ["document", "import-image", "--project", self.P, "--image", str(image),
+        args = ["document", "import-image", "--project", self.P, "--image", str(s.artwork),
                 *size_args, "--svg-out", str(self.ws.work / "design.svg"), "--background", "auto"]
-        if redrawn is not None:
-            # Paid upgrade, AI redraw: the picture is already flat and speck-free, so
-            # its own colour count is exact (+1 for the backing) and nothing needs
-            # merging away. The merge limits below erased rebuilt lettering: the
-            # strokes of 7 mm letters are under 1 mm wide.
-            args += ["--colors", str(max(2, min(redrawn[1] + 1, 8))), "--min-width-mm", "0.5",
-                     "--simplify-mm", "0.1"]
-        elif s.vectorize_upgrade:
+        if s.vectorize_upgrade:
             # Paid upgrade: cleaner trace (fewer colours, specks and slivers merged,
             # smoother outlines).
             args += ["--colors", "5", "--min-area-mm2", "2", "--min-width-mm", "1",
@@ -421,13 +417,54 @@ class Digitizer:
         self.cli.run("document import-image", args)
         return size
 
-    def _ai_redraw(self, artwork: Path) -> tuple[Path, int] | None:
-        """The picture redrawn by the Unlimited-SVG model, as a clean PNG to trace.
+    def _open_redraw(self, redraw: redraw_svg.CleanRedraw, box_w: float, box_h: float) -> tuple[float, float]:
+        """Open the AI redraw's own shapes, the way an uploaded SVG is opened.
 
-        Returns (png, colours in it), or None when the service is off, asleep too
-        long or cut off, or when the redraw doesn't match the picture. None means
-        "trace the customer's own file", exactly as before the service existed,
-        so nothing here may fail the job. The reason goes in the pipeline log.
+        Tracing a render of it again (what this did at first) gave the engine
+        stair-stepped outlines, and letters under a millimetre wide came out
+        ragged or were lost. Its shapes are already clean curves.
+        """
+        (self.ws.work / "design.svg").write_bytes(redraw.sewing_svg)
+        self.cli.run("document open", ["document", "open", "--project", self.P,
+                                       "--svg", str(self.ws.work / "design.svg")])
+        self.cli.run("document prep", ["document", "prep", "--project", self.P,
+                                       "--illustrator-rings", "satin"])
+        resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
+                                                   "--fit", f"{box_w:g}x{box_h:g}"])
+        self.redraw = redraw
+        return _size_after(resized, (box_w, box_h))
+
+    def _layer_redraw(self) -> None:
+        """Make the redraw's stacked colour areas sew once each.
+
+        The model paints like a drawing program: a disc, then a tree on it.
+        Sewn as drawn that is thread on thread. The engine cuts each wide fill
+        back under what covers it. Narrow shapes (a border ring, a stem) are
+        left whole: they sew as satin columns, and a notch where a ribbon
+        crosses one would turn it into a patchy fill.
+        """
+        limit = SATIN_LIMITS_MM[self.spec.mode]
+        try:
+            widths = filled_shape_widths(self.ws.work / "design.svg")
+        except Exception as exc:  # unreadable geometry: sew as drawn
+            log.warning("shape widths failed for %s: %s", self.spec.job_id, exc)
+            return
+        wide = [i for i, w in widths.items()
+                if w["mean"] > limit["mean"] or w["inscribed"] > limit["inscribed"]]
+        if not wide:
+            return
+        args = ["tools", "auto-knockout", "--project", self.P, "--min-area-mm2", f"{REDRAW_KNOCKOUT_MIN_MM2:g}"]
+        for element_id in wide:
+            args += ["--id", element_id]
+        self.cli.run("tools auto-knockout", args)
+
+    def _ai_redraw(self, artwork: Path) -> redraw_svg.CleanRedraw | None:
+        """The picture redrawn by the Unlimited-SVG model, cleaned and checked.
+
+        None when the service is off, asleep too long or cut off, or when the
+        redraw doesn't match the picture. None means "trace the customer's own
+        file", exactly as before the service existed, so nothing here may fail
+        the job. The reason goes in the pipeline log.
         """
         settings = self.settings
         if settings is None or not ai_vectorizer.enabled(settings):
@@ -469,7 +506,7 @@ class Digitizer:
         if cleaned.shaded:
             self.warnings.append(
                 "Shading was simplified: each shaded area sews in one thread colour.")
-        return png, cleaned.colors
+        return cleaned
 
     def _render_png(self, svg: Path, width: float, height: float) -> Path:
         """The cleaned redraw as a PNG on white, REDRAW_RENDER_PX on its long side."""
@@ -498,6 +535,8 @@ class Digitizer:
         s = self.spec
         if s.artwork is None:
             return
+        if self.redraw is not None:
+            self._layer_redraw()
         # Narrow filled shapes become satin columns; thick ones stay fills.
         # shapes-to-satin's own wide-as-fill rule keeps discs and wedges as fills
         # but satins an even-width background (a 56 mm wide satin), so choose here.
@@ -512,12 +551,31 @@ class Digitizer:
         satin_ids = [i for i, w in widths.items()
                      if w["mean"] <= limit["mean"] and w["inscribed"] <= limit["inscribed"]]
         if satin_ids:
-            self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
-                                                   "--ids", ",".join(satin_ids), "--fabric", "standard"])
+            args = ["tools", "shapes-to-satin", "--project", self.P,
+                    "--ids", ",".join(satin_ids), "--fabric", "standard"]
+            if self.redraw is not None:
+                # The redraw is layered: a word sits on a pale band that sits on a ring.
+                # Left to gather each thread into one block, the tool moved the word next
+                # to the ring of its colour, and the band then sewed over it (2026-12-19).
+                args.append("--keep-order")
+            self.cli.run("tools shapes-to-satin", args)
+            self._drop_unsewable_satins()
         runs = self._ids("running_stitch")
         if len(runs) > 1:
             self.cli.run("tools auto-run", ["tools", "auto-run", "--project", self.P,
                                             "--ids", ",".join(runs)])
+
+    def _drop_unsewable_satins(self) -> None:
+        """Take out satin slivers that would make the engine fail the whole design."""
+        try:
+            slivers = unsewable_satins(self.ws.work / "design.svg")
+        except Exception as exc:  # unreadable geometry: let the engine's own checks speak
+            log.warning("satin check failed for %s: %s", self.spec.job_id, exc)
+            return
+        if slivers:
+            self.cli.log.append({"step": "drop unsewable satins", "ids": slivers})
+        for element_id in slivers:
+            self.cli.run("element delete", ["element", "delete", "--project", self.P, "--id", element_id])
 
     def add_text(self, art_size: tuple[float, float]) -> list[str]:
         """Set the text as satin columns. Returns ids of the columns that may puff."""

@@ -170,6 +170,84 @@ def logo(bar_box=(360, 130, 480, 180), ear="#d4a853", shadow=False) -> Image.Ima
     d.polygon([(520, 60), (560, 60), (560, 110)], fill=ear)
     return im
 
+# ---- the copy the stitch engine opens ---------------------------------------
+def sewing(cleaned):
+    return etree.fromstring(cleaned.sewing_svg)
+
+
+def shapes(cleaned):
+    return [(p.get("id"), p.get("fill")) for p in sewing(cleaned).findall("s:path", NS)]
+
+
+def test_the_page_is_left_out_and_its_colour_is_the_fabric():
+    body = '<path fill="#1c3c5e" d="M100 300h300v300h-300z"/>'
+    cream_page = svg(body).replace('fill="#ffffff"', 'fill="#f1efe2"')
+    c = clean_redraw(cream_page, Image.new("RGB", (600, 300)), FONTS)
+    assert c.fabric == "#f1efe2" and shapes(c) == [("redraw-2", "#1c3c5e")]
+    assert sewing(c).get("viewBox") == "0 0 1024 512"
+    # the checked drawing still has its page, so the match with the customer's picture is judged as before
+    assert len(parsed(c).findall(".//s:path", NS)) == 2
+
+
+def test_a_drawing_without_a_page_sits_on_white():
+    raw = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+           '<path fill="#1c3c5e" d="M100 300h300v300h-300z"/></svg>')
+    c = clean_redraw(raw, Image.new("RGB", (600, 300)), FONTS)
+    assert c.fabric == "#ffffff" and shapes(c) == [("redraw-1", "#1c3c5e")]
+
+
+def test_shapes_in_the_page_colour_become_holes_in_what_lies_under_them():
+    # a badge: dark disc, a band in the page's colour, a smaller dark disc
+    body = ('<circle cx="512" cy="512" r="200" fill="#1c3c5e"/><circle cx="512" cy="512" r="170" fill="#fefefe"/>'
+            '<circle cx="512" cy="512" r="150" fill="#1c3c5e"/>')
+    c = clean_redraw(svg(body), Image.new("RGB", (600, 300)), FONTS)
+    assert shapes(c) == [("redraw-2", "#1c3c5e"), ("redraw-4", "#1c3c5e")]
+    ring = sewing(c).find("s:path[@id='redraw-2']", NS)
+    assert ring.get("fill-rule") == "evenodd"
+    left, top, right, bottom = SvgPath(ring.get("d")).bbox()
+    assert (round(left), round(right)) == (312, 712)                       # still the full disc outside
+    assert abs(SvgPath(ring.get("d")).length(error=1e-3) - 2 * 3.14159 * (200 + 170)) < 5   # outer edge + the hole's
+
+
+def test_rebuilt_lettering_sews_even_in_the_page_colour():
+    body = ('<path fill="#c8102e" d="M100 300h824v300h-824z"/>'
+            '<text x="512" y="480" text-anchor="middle" font-size="120" fill="#ffffff" '
+            'font-family="Impact, sans-serif">OAK</text>')
+    c = clean_redraw(svg(body), Image.new("RGB", (600, 300), "white"), FONTS)
+    assert c.lettering_ids == ["redraw-lettering-1"]
+    assert shapes(c) == [("redraw-2", "#c8102e"), ("redraw-lettering-1", "#ffffff")]
+    block = sewing(c).find("s:path[@id='redraw-2']", NS)
+    assert len(list(SvgPath(block.get("d")).as_subpaths())) == 1    # nothing cut out of the block under the letters
+
+
+def test_every_shape_is_one_path_in_the_pictures_own_coordinates():
+    body = ('<g transform="translate(100 256)"><rect x="0" y="100" width="200" height="50" fill="#c8102e"/>'
+            '<ellipse cx="400" cy="200" rx="80" ry="40" fill="#195b3b"/>'
+            '<polygon points="600,100 700,100 650,200" fill="#d79d1f"/></g>')
+    c = clean_redraw(svg(body), Image.new("RGB", (600, 300)), FONTS)
+    root = sewing(c)
+    assert [etree.QName(el).localname for el in root] == ["path", "path", "path"]
+    assert all(el.get("transform") is None for el in root)
+    boxes = [tuple(round(v) for v in SvgPath(el.get("d")).bbox()) for el in root]
+    # the group's shift and the crop to the picture (256 down) are both in the numbers
+    assert boxes == [(100, 100, 300, 150), (420, 160, 580, 240), (700, 100, 800, 200)]
+
+
+def test_hairline_outlines_are_dropped_and_real_ones_kept():
+    body = ('<path fill="#fff9d8" stroke="#8b6b2c" stroke-width="2" d="M100 300h300v300h-300z"/>'
+            '<path fill="none" stroke="#8b6b2c" stroke-width="2" d="M500 300h300"/>'
+            '<path fill="none" stroke="#195b3b" stroke-width="12" d="M500 500h300"/>')
+    c = clean_redraw(svg(body), Image.new("RGB", (600, 300)), FONTS)
+    kept = {p.get("id"): (p.get("fill"), p.get("stroke"), p.get("stroke-width")) for p in sewing(c)}
+    assert kept == {"redraw-2": ("#fff9d8", None, None), "redraw-4": ("none", "#195b3b", "12")}
+
+
+def test_a_drawing_that_is_only_page_colour_is_rejected():
+    with pytest.raises(RedrawRejected, match="nothing left to sew"):
+        clean_redraw(svg('<circle cx="512" cy="512" r="100" fill="#fdfdfd"/>'), Image.new("RGB", (600, 300)), FONTS)
+
+
+
 
 def test_a_faithful_redraw_matches_everywhere():
     noisy = logo().resize((300, 150)).resize((600, 300)).filter(ImageFilter.GaussianBlur(1))

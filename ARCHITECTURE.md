@@ -99,7 +99,7 @@ Inside the module:
 | Step | Standard Flat | 3D Puff |
 |---|---|---|
 | PDF/EPS input | `inkscape --export-type=svg --export-plain-svg` | same |
-| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought (of the AI redraw when that service is on, below); otherwise the same trace plus a warning on the job |
+| Raster input | `document import-image` (CLI trace, no fee) | `document import-image` with cleaner settings when the vectorize upgrade is bought (or the AI redraw's own shapes when that service is on, below); otherwise the same trace plus a warning on the job |
 | SVG input | colour overrides applied, then `document open` | same |
 | Text only | blank px-unit canvas at the target size, then `document open` | same |
 | Prep | `document prep --illustrator-rings satin` | same |
@@ -208,13 +208,32 @@ artwork.jpg ──▶ vectorizer /vectorize ──▶ redraw-raw.svg
                                          redraw.svg ──▶ Inkscape ──▶ redraw.png (1024 px)
                                             │ agreement(artwork, redraw.png): ≥ 90 % overall and
                                             ▼ no patch more than 25 % off, else the redraw is dropped
-                                `document import-image --image redraw.png` (exact colour count, --min-width-mm 0.5)
+                                `document open` on the redraw's own shapes, as for an uploaded SVG
 ```
 
-The redraw is traced rather than opened as an SVG because the model stacks
-shapes like a screen drawing (a head on top of its outline); the tracer
-flattens what is visible and keeps colour limits, overlap and sew order its
-own job, exactly as for any other picture.
+The redraw's shapes are sewn directly. At first (PR 19) a render of it was
+traced again, so that the tracer flattened the model's stacked shapes; that
+threw away what the redraw was for. Tracing 1024 pixels gave stair-stepped
+outlines, letters under a millimetre wide came out ragged or were lost, and
+pale lettering became holes in the fill under it. What the model's
+screen-style drawing needs before it can sew is done explicitly instead:
+
+* `redraw_svg.py` writes a second copy for the engine: one plain path per
+  shape in the picture's own coordinates, without the page the model paints
+  first. Shapes in the page colour (the pale band between a badge's two
+  rings) are cut out of what lies under them, since they stand for bare
+  fabric. Rebuilt lettering always sews, whatever its colour.
+* `tools auto-knockout` cuts each wide fill back under the shapes that cover
+  it, so stacked colour areas sew once. Narrow shapes are left whole: a
+  border ring notched where a ribbon crosses it no longer plans as satin.
+* `tools shapes-to-satin --keep-order` keeps the drawing's layers in order.
+  Gathered into one block per thread, a word moved next to the ring of its
+  colour and the band between them sewed over it.
+* Satin slivers the engine can't plan (two 0.03 mm rails inside an "&") are
+  deleted before sewing; one fails the whole design in Ink/Stitch.
+
+A redraw fills the size the customer asked for with the design itself, as an
+uploaded SVG does. A traced picture fits the whole picture, margins included.
 
 The model is generative, so it sometimes changes the artwork: on two of the
 six test logos (2026-12-18) it moved or recoloured a part. A customer's logo

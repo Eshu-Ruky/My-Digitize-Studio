@@ -93,3 +93,30 @@ def design_bbox_mm(svg_path: Path) -> tuple[float, float, float, float] | None:
     x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
     x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
     return x0 / PX_PER_MM, y0 / PX_PER_MM, x1 / PX_PER_MM, y1 / PX_PER_MM
+
+
+def unsewable_satins(svg_path: Path, min_rail_mm: float = 0.3) -> list[str]:
+    """Ids of satin columns the engine can't plan: fewer than two rails, or a rail
+    with no length to speak of.
+
+    `tools shapes-to-satin` can leave one where a letter's strokes meet (seen
+    2026-12-19 inside an "&": two 0.03 mm rails). Ink/Stitch then fails the
+    whole design ("point array must contain 0 or >1 elements"), so the sliver
+    has to go before anything is sewn.
+    """
+    from lxml import etree
+    from svgelements import Path as SvgPath
+
+    bad = []
+    for el in etree.parse(str(svg_path)).getroot().iter("{http://www.w3.org/2000/svg}path"):
+        if (el.get("{http://inkstitch.org/namespace}satin_column") or "").lower() != "true" or not el.get("id"):
+            continue
+        if any(a.get("transform") for a in [el, *el.iterancestors()]):
+            continue   # lengths below would be in the wrong units; the CLI writes its columns untransformed
+        try:
+            rails = [SvgPath(sub).length(error=1e-3) or 0.0 for sub in SvgPath(el.get("d") or "").as_subpaths()][:2]
+        except Exception:
+            rails = []
+        if len(rails) < 2 or min(rails) / PX_PER_MM < min_rail_mm:
+            bad.append(el.get("id"))
+    return bad

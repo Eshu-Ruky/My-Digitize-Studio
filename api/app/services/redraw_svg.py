@@ -1,4 +1,4 @@
-"""Make an AI redraw of a customer's picture fit to trace for embroidery.
+"""Make an AI redraw of a customer's picture fit to sew.
 
 The Unlimited-SVG model (`vectorizer/`) looks at a JPG or PNG and writes a new
 SVG of it: clean shapes instead of JPG noise, and lettering it has *read*
@@ -12,9 +12,9 @@ rather than traced. That SVG is drawn for a screen, not for thread:
 `clean_redraw` turns it into flat shapes only: the canvas is cropped to the
 picture, each gradient becomes its average colour, shadows and faint overlays
 are dropped, and every `<text>` is rebuilt as outlines in whichever built-in
-font (`fonts/`) lies closest over the customer's own letters. The digitizer
-then renders the result and traces it like any other picture, so colour
-limits, overlap and sew order stay the tracer's job.
+font (`fonts/`) lies closest over the customer's own letters. It also writes
+the copy the stitch engine opens (`_for_sewing`): plain paths, no page behind
+the design, and shapes in the page colour cut out as bare fabric.
 
 `agreement` is the safety check: how much of the redraw is the same colour as
 the picture it was drawn from, overall and in its worst patch. The model can
@@ -24,6 +24,7 @@ away and traces the picture as before.
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 from dataclasses import dataclass, field
@@ -45,6 +46,11 @@ DROP_TAGS = {"script", "foreignObject", "image", "style", "a", "animate", "anima
 FAINT_OPACITY = 0.5      # overlays fainter than this are shading, not a thread colour
 SHADED_DISTANCE = 45.0   # a gradient whose stops differ by more is worth telling the buyer about
 RECOLOR_DISTANCE = 60.0  # how far letters must stand out from their backing before their colour is trusted
+FABRIC_DISTANCE = 25.0   # a shape this close to the page colour is bare fabric, not a thread (as _count_colors)
+BACKDROP_COVER = 0.9     # share of the picture a bottom shape must span to be the page itself
+HAIRLINE = 0.004         # outlines thinner than this share of the picture's long side can't be sewn (0.4 mm at 100 mm)
+LETTERING_ID = "redraw-lettering-"
+SHAPES = ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line")
 SYSTEM_FONTS = (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"))
@@ -64,6 +70,10 @@ class CleanRedraw:
     shaded: bool = False  # a gradient with clearly different ends was made one colour
     dropped: int = 0      # shadows, faint overlays and unsupported elements removed
     colors: int = 0       # distinct colours drawn (near-identical ones counted once)
+    # What the stitch engine opens: the same drawing without the page behind it.
+    sewing_svg: bytes = b""
+    fabric: str = "#ffffff"   # the page colour: shapes painted in it show bare fabric
+    lettering_ids: list[str] = field(default_factory=list)   # rebuilt lettering, always sewn
 
 
 # ---------------------------------------------------------------------------
@@ -495,6 +505,7 @@ def _rebuild_lettering(root, source: np.ndarray | None, fonts: list[Path]) -> li
                 fill, recolored = _hex(letters_rgb), True
 
         path = etree.Element(f"{{{SVG_NS}}}path")
+        path.set("id", f"{LETTERING_ID}{len(report) + 1}")
         path.set("d", d)
         path.set("fill", fill)
         if el.get("transform"):
@@ -520,6 +531,149 @@ def _count_colors(root) -> int:
             if paint and all(_distance(_rgb(paint), k) > 25 for k in kept):
                 kept.append(_rgb(paint))
     return len(kept)
+
+
+def _drawn(root) -> list:
+    """The shapes that paint, bottom first."""
+    return [el for el in root.iter() if _local(el) in SHAPES
+            and not any(_local(a) in ("defs", "clipPath", "mask") for a in el.iterancestors())]
+
+
+def _area(path, step: float):
+    """A filled svgelements path as a shapely area (curves sampled every `step` units)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from svgelements import Path as SvgPath
+
+    rings = []
+    for sub in path.as_subpaths():
+        sub = SvgPath(sub)
+        n = max(16, min(2000, int((sub.length(error=1e-2) or 0) / step)))
+        pts = [(p.x, p.y) for p in (sub.point(i / n) for i in range(n + 1)) if p is not None]
+        if len(pts) >= 4:
+            ring = Polygon(pts).buffer(0)
+            if not ring.is_empty:
+                rings.append(ring)
+    if not rings:
+        return Polygon()
+    # A subpath inside the shape built so far is a hole; any other adds area (as shape_widths).
+    rings.sort(key=lambda r: r.area, reverse=True)
+    area = rings[0]
+    for ring in rings[1:]:
+        area = area.difference(ring) if area.buffer(1e-6).contains(ring) else unary_union([area, ring])
+    return area
+
+
+def _area_d(area) -> str:
+    """Path data for a shapely area: one closed subpath per outline and per hole."""
+    polygons = getattr(area, "geoms", [area])
+    rings = [ring for poly in polygons if poly.geom_type == "Polygon" and not poly.is_empty
+             for ring in (poly.exterior, *poly.interiors)]
+    return " ".join("M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in ring.coords[:-1]) + " Z" for ring in rings)
+
+
+def _for_sewing(root, box: tuple[float, float, float, float]) -> tuple[bytes, str]:
+    """The drawing as the stitch engine should open it, and the page colour.
+
+    The model paints like a drawing program, and three habits of that don't sew:
+
+    * The page comes first, one shape over the whole picture. Sewn, it would be
+      a block of thread behind the design. It is left out, and its colour is
+      the bare fabric's (white when the drawing has no such shape).
+    * Shapes in the page colour (the pale band between a badge's two rings) are
+      holes, not thread. They are cut out of what lies under them and dropped.
+      Rebuilt lettering is the exception: it always sews, whatever its colour.
+    * Circles, rects and nested, transformed groups. The engine cuts stacked
+      fills back only when they are plain paths (seen 2026-12-19: three stacked
+      <circle>s were left to sew on top of each other), so every shape is
+      written as one path in the picture's own coordinates.
+
+    Hairline outlines (thinner than HAIRLINE) can't be sewn and are dropped.
+    """
+    import io
+
+    import svgelements as se
+
+    doc = copy.deepcopy(root)
+    taken = {el.get("id") for el in doc.iter() if isinstance(el.tag, str) and el.get("id")}
+    order = []
+    for n, el in enumerate(_drawn(doc), 1):
+        if not el.get("id") or el.get("id") in order:
+            new_id = f"redraw-{n}"
+            while new_id in taken:
+                new_id += "x"
+            el.set("id", new_id)
+            taken.add(new_id)
+        order.append(el.get("id"))
+    bx, by, bw, bh = box
+    parsed = {str(el.values.get("id")): el
+              for el in se.SVG.parse(io.BytesIO(etree.tostring(doc)), reify=True, ppi=96).elements()
+              if isinstance(el, se.Shape) and el.values.get("id") in order}
+    step = max(bw, bh) / 2048
+    hairline = HAIRLINE * max(bw, bh)
+
+    shapes = []   # bottom first: {"id", "fill", "stroke", "path", "area", "cut"}
+    for element_id in order:
+        el = parsed.get(element_id)
+        if el is None:
+            continue
+        fill = normalize(str(el.fill.hex)) if el.fill is not None and el.fill.value is not None and el.fill.alpha else ""
+        stroke = None
+        if el.stroke is not None and el.stroke.value is not None and (el.stroke_width or 0) >= hairline:
+            stroke = (normalize(str(el.stroke.hex)), float(el.stroke_width))
+        if not fill and not stroke:
+            continue
+        path = se.Path(el)
+        shapes.append({"id": element_id, "fill": fill, "stroke": stroke, "path": path,
+                       "rule": str(el.values.get("fill-rule") or ""),
+                       "area": _area(path, step) if fill else None, "cut": False})
+
+    fabric = "#ffffff"
+    while shapes and shapes[0]["fill"] and not shapes[0]["stroke"]:
+        x0, y0, x1, y1 = shapes[0]["area"].bounds if not shapes[0]["area"].is_empty else (0, 0, 0, 0)
+        w, h = min(x1, bw) - max(x0, 0), min(y1, bh) - max(y0, 0)
+        if w <= 0 or h <= 0 or w * h < BACKDROP_COVER * bw * bh:
+            break
+        fabric = shapes.pop(0)["fill"]
+
+    kept = []
+    for shape in shapes:
+        bare = (shape["fill"] and not shape["stroke"] and shows_fabric(shape["fill"], fabric)
+                and not shape["id"].startswith(LETTERING_ID))
+        if not bare:
+            kept.append(shape)
+            continue
+        for under in kept:
+            if under["area"] is not None and under["area"].intersects(shape["area"]):
+                under["area"] = under["area"].difference(shape["area"])
+                under["cut"] = True
+    kept = [s for s in kept if s["area"] is None or not s["cut"] or s["area"].area > step * step]
+    if not kept:
+        raise RedrawRejected("nothing left to sew after cleaning")
+
+    out = etree.Element(f"{{{SVG_NS}}}svg", nsmap={None: SVG_NS})
+    out.set("width", f"{bw:g}")
+    out.set("height", f"{bh:g}")
+    out.set("viewBox", f"0 0 {bw:g} {bh:g}")
+    for shape in kept:
+        el = etree.SubElement(out, f"{{{SVG_NS}}}path")
+        el.set("id", shape["id"])
+        el.set("d", _area_d(shape["area"]) if shape["cut"] else shape["path"].d())
+        el.set("fill", shape["fill"] or "none")
+        if shape["cut"]:
+            el.set("fill-rule", "evenodd")
+        elif shape["rule"]:
+            el.set("fill-rule", shape["rule"])
+        if shape["stroke"]:
+            el.set("stroke", shape["stroke"][0])
+            el.set("stroke-width", f"{shape['stroke'][1]:g}")
+    return etree.tostring(out, xml_declaration=True, encoding="UTF-8"), fabric
+
+
+def shows_fabric(paint: str | None, fabric: str) -> bool:
+    """True when a shape painted `paint` is the page showing through, not a thread."""
+    paint = normalize(paint or "")
+    return bool(paint) and _distance(_rgb(paint), _rgb(fabric)) <= FABRIC_DISTANCE
 
 
 # ---------------------------------------------------------------------------
@@ -558,12 +712,15 @@ def clean_redraw(svg_text: str | bytes, source: Image.Image, fonts_dir: Path) ->
     root.set("viewBox", f"{bx:g} {by:g} {bw:g} {bh:g}")
     root.set("width", f"{bw:g}")
     root.set("height", f"{bh:g}")
-    if not any(_local(el) in ("path", "rect", "circle", "ellipse", "polygon", "polyline", "line")
-               for el in root.iter() if not any(_local(a) in ("defs", "clipPath", "mask") for a in el.iterancestors())):
+    if not _drawn(root):
         raise RedrawRejected("nothing left to sew after cleaning")
+    sewing_svg, fabric = _for_sewing(root, (bx, by, bw, bh))
     return CleanRedraw(svg=etree.tostring(root, xml_declaration=True, encoding="UTF-8"), width=bw, height=bh,
                        lettering=lettering, gradients_flattened=flattened,
-                       shaded=shaded and flattened > 0, dropped=dropped, colors=_count_colors(root))
+                       shaded=shaded and flattened > 0, dropped=dropped, colors=_count_colors(root),
+                       sewing_svg=sewing_svg, fabric=fabric,
+                       lettering_ids=[el.get("id") for el in root.iter()
+                                      if (el.get("id") or "").startswith(LETTERING_ID)])
 
 
 def agreement(source: Image.Image, redraw: Image.Image, size: int = 160, patch: int = 12) -> tuple[float, float]:
