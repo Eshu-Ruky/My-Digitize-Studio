@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef } from "react";
 import { useSplitSlider } from "@/hooks/useSplitSlider";
 import { F, FW, sewnShare } from "@/lib/hero/cad";
 import { SAMPLE_RUN } from "@/lib/hero/sample-run";
-import { money, quote } from "@/lib/pricing";
 import { fromMm } from "@/lib/units";
 import { SewOutViewport } from "./SewOutViewport";
 
@@ -12,7 +11,6 @@ const REST = 62;
 const RUN_MS = 2600;
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
-const PRICE = quote(SAMPLE_RUN.widthMm, SAMPLE_RUN.heightMm, "standard", false);
 
 /**
  * The hero's picture and its read-out. The photo is a 2000 x 1125 "stage" and the viewport is
@@ -91,13 +89,11 @@ export function HeroStage({ children }: { children: React.ReactNode }) {
           <dd className="num run-strip-big">{SAMPLE_RUN.format}</dd>
           <dd className="num">.PES .EXP .JEF in the zip</dd>
         </div>
-        {PRICE && (
-          <div className="run-strip-price">
-            <dt>This design costs</dt>
-            <dd className="num run-strip-big">{money(PRICE.totalCents)}</dd>
-            <dd>{PRICE.tierLabel}, flat</dd>
-          </div>
-        )}
+        <div className="run-strip-price">
+          <dt>Your first design</dt>
+          <dd className="run-strip-big">Free</dd>
+          <dd>when you sign in</dd>
+        </div>
       </dl>
     </>
   );
