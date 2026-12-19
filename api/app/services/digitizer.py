@@ -34,7 +34,8 @@ from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
 from .puff_relief import add_puff_relief, mask_from_render
-from .shape_widths import design_bbox_mm, filled_shape_widths, unsewable_satins
+from . import stray_threads
+from .shape_widths import design_bbox_mm, filled_shape_widths, stitched_shapes_mm, unsewable_satins
 from .watermark import watermark_png
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,9 @@ REDRAW_MAX_PATCH_MISS = 0.25
 # hidden under a later shape is cut away where at least this much of it is
 # covered, so big colour areas don't sew twice; less than this sews on top.
 REDRAW_KNOCKOUT_MIN_MM2 = 25.0
+REDRAW_MIN_JUMP_MM = 0.5     # a longer move between two shapes of a redraw is trimmed, not walked
+STRAY_FIX_ROUNDS = 2         # times the final check may add trims and look again
+STRAY_NEAR_MM = 0.8          # an element this close to where a stray thread starts gets the trim
 LETTER_MIN_MM = 0.9          # thinnest lettering stroke sewn as satin (the engine's limit is 0.8)
 LETTER_MAX_GROW_MM = 0.2     # most a letter is thickened, each side
 
@@ -325,6 +329,8 @@ class Digitizer:
         self.redraw: redraw_svg.CleanRedraw | None = None   # set once its shapes are open
         self.P = str(ws.project)
         self.warnings: list[str] = []
+        self.strays: list | None = None     # what the final check found (None: it didn't run)
+        self._exported: dict | None = None
         self.lettering: list[dict] = []
         self.puff_ids: set[str] = set()
         self.puff_shaded = False
@@ -718,7 +724,17 @@ class Digitizer:
     def order_and_trim(self) -> None:
         # Sequence before puff, never after (3d-puff skill).
         self.cli.run("tools sequence", ["tools", "sequence", "--project", self.P, "--branch"])
-        self.cli.run("tools optimize-trims", ["tools", "optimize-trims", "--project", self.P])
+        args = ["tools", "optimize-trims", "--project", self.P]
+        if self.redraw is not None:
+            # The tool lets the needle walk any move of 2 mm or less without a cut. Between
+            # the letters of a redrawn word that is a thread joining two letters (R to I on
+            # a badge; Ruky saw it in the preview, 2026-12-19), so only hair-width moves walk.
+            args += ["--min-jump-mm", f"{REDRAW_MIN_JUMP_MM:g}"]
+        trimmed = self.cli.run("tools optimize-trims", args)
+        walked = [d for d in trimmed.get("decisions") or [] if isinstance(d, dict) and d.get("action") == "strip"]
+        self.cli.log.append({"step": "trims", "kept": sum(1 for d in trimmed.get("decisions") or []
+                                                           if isinstance(d, dict) and d.get("action") == "keep"),
+                             "walked": [{k: d.get(k) for k in ("id", "jump_mm", "reason")} for d in walked][:40]})
 
     def _thin_shapes(self) -> list[float]:
         """Mean widths (mm) of artwork shapes too thin to puff at this size."""
@@ -908,11 +924,98 @@ class Digitizer:
         except (DigitizeError, OSError, ValueError) as exc:
             log.warning("puff shading skipped for %s: %s", self.spec.job_id, exc)
 
-    def export(self) -> tuple[Path, Path | None, dict]:
+    def _export_primary(self) -> Path:
         fmt = self.spec.output_format
         primary = self.ws.out / f"design.{fmt}"
-        exported = self.cli.run("export file", ["export", "file", "--project", self.P,
-                                                "--format", fmt, "--out", str(primary)])
+        self._exported = self.cli.run("export file", ["export", "file", "--project", self.P,
+                                                      "--format", fmt, "--out", str(primary)])
+        return primary
+
+    def verify_threads(self) -> None:
+        """The last check: in the finished stitch file, no thread may join two objects.
+
+        Everything before this plans by rule, and nothing looked at the result:
+        a redrawn badge went out with thread running from letter to letter
+        (Ruky, 2026-12-19). `stray_threads.find` reads the file the customer
+        will get and lists every piece of thread lying in plain sight between
+        objects. Each element one starts at is told to trim after itself, the
+        file is written again and checked again. What is still there after
+        STRAY_FIX_ROUNDS is recorded (`stray_threads` in the stitch metadata
+        and the pipeline log). A check that cannot run never fails the order.
+        """
+        trimmed: set[str] = set()
+        self.strays = None
+        for attempt in range(STRAY_FIX_ROUNDS + 1):
+            primary = self._export_primary()
+            started = time.monotonic()
+            try:
+                shapes = stitched_shapes_mm(self.ws.work / "design.svg")
+                runs = set(self._ids("running_stitch"))
+                found, offset, colours = self._stray_threads(primary, shapes, runs)
+            except Exception as exc:
+                log.warning("stray thread check failed for %s: %s", self.spec.job_id, exc)
+                self.cli.log.append({"step": "stray threads", "note": repr(exc)[:300]})
+                return
+            self.strays = found
+            entry = {"step": "stray threads", "round": attempt, "found": len(found),
+                     "threads": [s.as_dict() for s in found[:20]], "seconds": round(time.monotonic() - started, 2)}
+            self.cli.log.append(entry)
+            if not found or attempt == STRAY_FIX_ROUNDS:
+                return
+            ids = sorted(self._elements_at(found, shapes, offset, colours) - trimmed)
+            entry["trim_after"] = ids
+            if not ids:
+                return   # nothing more a trim can do (a thread inside one shape)
+            self.cli.run("params set (stray threads)", ["params", "set", "--project", self.P,
+                                                        "--ids", ",".join(ids), "--trim-after", "true"])
+            trimmed.update(ids)
+
+    def _stray_threads(self, stitch_file: Path, shapes: dict[str, dict], runs: set[str]):
+        """Stray threads in `stitch_file`, with what ties the file to the drawing:
+        the offset from file to document coordinates (mm) and each colour block's thread."""
+        blocks = stray_threads.read_blocks(stitch_file)
+        points = [p for block in blocks for a, b, _ in block for p in (a, b)]
+        if not shapes:
+            raise ValueError("no shapes in the drawing to check the stitches against")
+        # The file's coordinates start at the middle of the design; the drawing's at its top-left.
+        boxes = [e["shape"].bounds for e in shapes.values()]
+        drawn = ((min(b[0] for b in boxes) + max(b[2] for b in boxes)) / 2,
+                 (min(b[1] for b in boxes) + max(b[3] for b in boxes)) / 2)
+        sewn = ((min(p[0] for p in points) + max(p[0] for p in points)) / 2,
+                (min(p[1] for p in points) + max(p[1] for p in points)) / 2)
+        offset = (drawn[0] - sewn[0], drawn[1] - sewn[1])
+        # Lines that are meant to be lines: running-stitch elements, and any stroke drawn as
+        # one line (a satin column has two rails; a single line sews along itself).
+        meant = [[(x - offset[0], y - offset[1]) for x, y in line]
+                 for element_id, e in shapes.items()
+                 if element_id in runs or (e["line"] and len(e["points"]) == 1) for line in e["points"]]
+        # Colour blocks follow the drawing's order: one block per run of shapes in one thread.
+        colours: list[str] = []
+        for e in shapes.values():
+            if not colours or colours[-1] != e["colour"]:
+                colours.append(e["colour"])
+        if len(colours) != len(blocks):
+            colours = []
+        return stray_threads.find(stitch_file, meant), offset, colours
+
+    def _elements_at(self, strays, shapes: dict[str, dict], offset, colours: list[str]) -> set[str]:
+        """The elements a stray thread leaves from: the ones that should trim after themselves."""
+        from shapely.geometry import Point
+
+        ids: set[str] = set()
+        for stray in strays:
+            start = Point(stray.start[0] + offset[0], stray.start[1] + offset[1])
+            colour = colours[stray.block] if stray.block < len(colours) else None
+            near = sorted((e["shape"].distance(start), element_id) for element_id, e in shapes.items()
+                          if colour is None or e["colour"] == colour)
+            ids.update(element_id for distance, element_id in near[:3] if distance <= STRAY_NEAR_MM)
+        return ids
+
+    def export(self) -> tuple[Path, Path | None, dict]:
+        primary = self.ws.out / f"design.{self.spec.output_format}"
+        if getattr(self, "_exported", None) is None or not primary.exists():
+            primary = self._export_primary()
+        exported = self._exported
         bundle = self.ws.out / "design-all-formats.zip"
         try:
             self.cli.run("export zip", ["export", "zip", "--project", self.P,
@@ -936,9 +1039,12 @@ class Digitizer:
         if self.spec.puff:
             self.apply_puff(text_ids, art_satins)
         findings = self.check()
+        self.verify_threads()          # before the preview: it may add trims
         png, stats = self.preview()
         primary, bundle, exported = self.export()
         metadata = build_metadata(self.spec, stats, exported, findings)
+        if self.strays is not None:
+            metadata["stray_threads"] = len(self.strays)
         if self.spec.text:
             metadata["lettering_findings"] = self.lettering
         if self.spec.puff:

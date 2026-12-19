@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 from app.services.digitizer import Digitizer, choose_hoop
-from app.services.shape_widths import filled_shape_widths
+from app.services.shape_widths import filled_shape_widths, stitched_shapes_mm
 
 PX = 96 / 25.4
 
@@ -82,3 +82,17 @@ def test_lettering_thick_enough_is_left_alone_whatever_one_small_mark_measures(t
     before = (tmp_path / "design.svg").read_text()
     assert Digitizer._thicken_lettering(job, redraw) is False
     assert (tmp_path / "design.svg").read_text() == before and job.warnings == []
+
+
+def test_stitched_shapes_tell_areas_from_lines(tmp_path):
+    p = svg(tmp_path, """
+      <path id="block" fill="#C8102E" d="M0 0h100v50h-100z"/>
+      <path id="rule" stroke="#ffffff" stroke-width="3" d="M10 60h80"/>
+      <path id="satin" fill="none" stroke="#195b3b" d="M0 70h50 M0 73h50 M10 70v3"/>""")
+    shapes = stitched_shapes_mm(p)
+    assert list(shapes) == ["block", "rule", "satin"]                    # document order: sewing order
+    assert (shapes["block"]["line"], shapes["block"]["colour"]) == (False, "#c8102e")
+    # an open line has no fill attribute, which SVG reads as black fill: it is still a line, in its stroke's colour
+    assert (shapes["rule"]["line"], shapes["rule"]["colour"], len(shapes["rule"]["points"])) == (True, "#ffffff", 1)
+    assert shapes["satin"]["line"] and len(shapes["satin"]["points"]) == 3
+    assert [round(v) for v in shapes["rule"]["shape"].bounds] == [10, 60, 90, 60]

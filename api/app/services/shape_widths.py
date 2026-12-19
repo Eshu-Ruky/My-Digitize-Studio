@@ -95,6 +95,55 @@ def design_bbox_mm(svg_path: Path) -> tuple[float, float, float, float] | None:
     return x0 / PX_PER_MM, y0 / PX_PER_MM, x1 / PX_PER_MM, y1 / PX_PER_MM
 
 
+def stitched_shapes_mm(svg_path: Path) -> dict[str, dict]:
+    """{element id: {"shape", "colour", "line"}} for every visible shape, in document order.
+
+    `shape` is its area (filled shapes) or its outline (stroked ones: a satin
+    column's rails, a running stitch's line) as shapely geometry in mm from
+    the document's top-left; `colour` its thread; `line` True when it has no
+    area to fill; `points` its outlines as point lists. For finding which
+    element a stitch belongs to (stray_threads).
+    """
+    from shapely.geometry import LineString, MultiLineString, Polygon
+    from shapely.ops import unary_union
+    from svgelements import SVG, Path as SvgPath, Shape
+
+    out: dict[str, dict] = {}
+    for el in SVG.parse(str(svg_path), reify=True, ppi=96).elements():
+        if not isinstance(el, Shape) or not el.values.get("id"):
+            continue
+        if el.values.get("display") == "none" or str(el.values.get("visibility", "")) == "hidden":
+            continue
+        filled = el.fill is not None and el.fill.value is not None and el.fill.alpha != 0
+        stroked = el.stroke is not None and el.stroke.value is not None
+        if not (filled or stroked):
+            continue
+        lines = []
+        for sub in SvgPath(el).as_subpaths():
+            sp = SvgPath(sub)
+            n = max(2, min(2000, int((sp.length(error=1e-2) or 0) / 1.0)))
+            pts = [(p.x / PX_PER_MM, p.y / PX_PER_MM) for p in (sp.point(i / n) for i in range(n + 1)) if p is not None]
+            if len(pts) >= 2:
+                lines.append(pts)
+        if not lines:
+            continue
+        shape = None
+        if filled:
+            rings = [Polygon(pts).buffer(0) for pts in lines if len(pts) >= 4]
+            shape = unary_union([r for r in rings if not r.is_empty and r.area > 0])
+            if shape.is_empty:
+                shape = None      # an open line: SVG fills it black by default, but nothing is there to fill
+        if shape is None:
+            if not stroked:
+                continue
+            shape = MultiLineString([LineString(pts) for pts in lines])
+        line = shape.geom_type == "MultiLineString"
+        colour = el.stroke if line else el.fill
+        out[str(el.values.get("id"))] = {"shape": shape, "colour": str(colour.hex).lower()[:7],
+                                         "line": line, "points": lines}
+    return out
+
+
 def unsewable_satins(svg_path: Path, min_rail_mm: float = 0.3) -> list[str]:
     """Ids of satin columns the engine can't plan: fewer than two rails, or a rail
     with no length to speak of.

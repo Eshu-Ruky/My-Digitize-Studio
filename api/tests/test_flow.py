@@ -414,6 +414,9 @@ def test_upgrade_sews_the_ai_redraw_from_its_own_shapes(client, store, tmp_path,
     assert [knockout[i + 1] for i, a in enumerate(knockout) if a == "--id"] == ["redraw-2"]
     s2s = calls[names.index("tools shapes-to-satin")]
     assert s2s[s2s.index("--ids") + 1] == "redraw-3" and "--keep-order" in s2s
+    # between a redraw's shapes only hair-width moves go untrimmed (a thread joined R to I on a badge)
+    trims = calls[names.index("tools optimize-trims")]
+    assert trims[trims.index("--min-jump-mm") + 1] == "0.5"
     entry = [e for e in store.jobs[job["id"]]["pipeline_log"] if e["step"] == "ai redraw"][0]
     assert entry["used"] is True and entry["match"] > 0.95 and entry["tokens"] == 120
     assert job["price_vectorize_cents"] == 1200
@@ -423,6 +426,19 @@ def test_an_uploaded_svg_keeps_the_tools_own_sewing_order(client, tmp_path):
     upload(client, files={"artwork": ("logo.svg", SVG, "image/svg+xml")})
     s2s = [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "shapes-to-satin"]][0]
     assert "--keep-order" not in s2s and not [c for c in cli_calls(tmp_path) if c[:2] == ["tools", "auto-knockout"]]
+    assert not [c for c in cli_calls(tmp_path) if "--min-jump-mm" in c]
+
+
+def test_the_stitch_file_is_written_and_checked_before_the_preview_is_drawn(client, store, tmp_path):
+    # the final check may add trims, and the preview must show what the customer will get
+    job_id = upload(client, files={"artwork": ("logo.svg", SVG, "image/svg+xml")}).json()["job_id"]
+    names = [" ".join(c[:2]) for c in cli_calls(tmp_path)]
+    assert names.index("export file") < names.index("preview realistic") < names.index("export zip")
+    assert names.count("export file") == 1                     # not written twice when nothing changed
+    # the test engine's stitch file is not a real one: the check says so and the order goes through
+    log = store.jobs[job_id]["pipeline_log"]
+    assert [e for e in log if e["step"] == "stray threads"][0].get("note")
+    assert store.jobs[job_id]["status"] == "preview_ready"
 
 
 def test_upgrade_falls_back_to_the_plain_trace_when_the_redraw_changed_the_picture(client, store, tmp_path, monkeypatch):

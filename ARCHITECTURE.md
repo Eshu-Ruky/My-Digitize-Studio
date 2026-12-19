@@ -118,6 +118,23 @@ Inside the module:
 SVG, PNG and lettering) through the real engine in the API image; see
 `api/README.md`. Results from 2026-12-14 are in the PR that added it.
 
+**Final check: no thread joins two objects** (`services/stray_threads.py`,
+`Digitizer.verify_threads`). Every step before it plans by rule; this one
+reads the finished stitch file, which is what the machine will sew. Each
+colour block's stitches are drawn as thread-wide lines and merged into
+"solid stitching"; a piece of thread is fine when it lies in its own block's
+solid stitching, under stitching sewn later, or along an element that is
+drawn as a line. Anything else that shows for 0.5 mm or more is a stray
+thread: a stitch walked from one letter to the next, or a jump nobody
+trimmed. The elements it leaves from get `trim_after`, the file is exported
+and checked again, twice at most. It runs for every job, between `validate
+lint` and the preview (so the preview shows the trims), and costs 1 to 4
+seconds, plus one more export when it changes something. What it cannot fix
+with a trim (a thread inside one shape, such as one fill with two islands)
+stays and is counted in `stitch_metadata.stray_threads`; each round is a
+`stray threads` entry in the pipeline log. If the file can't be read the
+check says so in the log and the order goes through.
+
 **Lettering check** (`services/lettering_check.py`). Before `text-to-satin`,
 the adapter draws the customer's text from the font outlines at the ordered
 height and measures each letter's enclosed openings (the inside of A, B, e)
@@ -235,7 +252,10 @@ screen-style drawing needs before it can sew is done explicitly instead:
   The engine sews one shape in one go and never trims inside it, so a line
   written as one shape had thread running from letter to letter, up to 27 mm
   across a word. As separate shapes the moves between letters are trimmed by
-  `tools sequence` and `tools optimize-trims` like any others.
+  `tools sequence` and `tools optimize-trims` like any others. For a redraw
+  `optimize-trims` runs with `--min-jump-mm 0.5`: its default lets the needle
+  walk any move of 2 mm or less, which left a thread from an R to the I
+  beside it.
 * A line whose typical letter stroke is under 0.9 mm at the ordered size is
   thickened evenly, at most 0.2 mm a side, before sewing. The engine sews a
   stroke under 0.8 mm as one line of running stitch, which gave a word three
