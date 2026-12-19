@@ -29,7 +29,7 @@ from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
-from . import ai_vectorizer, redraw_svg, svg_colors
+from . import ai_vectorizer, redraw_svg, stitch_decisions, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
@@ -494,10 +494,48 @@ class Digitizer:
             "document", "set-context", "--project", self.P, "--material", "woven garment (unspecified)",
             "--stretch", "low", "--thread", "40wt polyester", "--intent", intent])
 
+    def plan_design(self) -> stitch_decisions.Plan | None:
+        """Read the artwork as a digitizer would (services/stitch_decisions.py)
+        and redraw what the plan changes: borders as their rim, sewn after the
+        shapes they surround; hidden shapes dropped; a centred shape that needs
+        it cut into two mirrored halves. None when the artwork can't be read or
+        the decisions are switched off: every step after this then works as it
+        did before the plan existed, so nothing here may fail the job."""
+        if self.settings is not None and not self.settings.stitch_decisions:
+            return None
+        svg = self.ws.work / "design.svg"
+        started = time.monotonic()
+        try:
+            plan = stitch_decisions.plan_design(svg)
+            changed: list[str] = []
+            if plan.restructures:
+                data, changed = stitch_decisions.restructure(svg.read_bytes(), plan)
+                if changed:
+                    backup = svg.with_name("design-as-drawn.svg")
+                    shutil.copyfile(svg, backup)
+                    svg.write_bytes(data)
+                    try:
+                        # the CLI refuses a design edited outside it until it is re-opened
+                        self.cli.run("document open (redrawn)", ["document", "open", "--project", self.P,
+                                                                 "--svg", str(svg), "--force"])
+                    except CliError:
+                        shutil.copyfile(backup, svg)
+                        self.cli.run("document open (as drawn)", ["document", "open", "--project", self.P,
+                                                                  "--svg", str(svg), "--force"])
+                        raise
+        except Exception as exc:
+            log.warning("stitch decisions skipped for %s: %s", self.spec.job_id, exc)
+            self.cli.log.append({"step": "stitch decisions", "skipped": repr(exc)[:500]})
+            return None
+        self.cli.log.append({"step": "stitch decisions", "seconds": round(time.monotonic() - started, 2),
+                             "redrawn": changed, "shapes": plan.log()})
+        return plan
+
     def assign_stitches(self) -> None:
         s = self.spec
         if s.artwork is None:
             return
+        plan = self.plan_design()
         # Narrow filled shapes become satin columns; thick ones stay fills.
         # shapes-to-satin's own wide-as-fill rule keeps discs and wedges as fills
         # but satins an even-width background (a 56 mm wide satin), so choose here.
@@ -509,15 +547,74 @@ class Digitizer:
             widths = {}
         self.cli.log.append({"step": "measure shapes", "widths_mm": widths})
         self.widths = widths
-        satin_ids = [i for i, w in widths.items()
-                     if w["mean"] <= limit["mean"] and w["inscribed"] <= limit["inscribed"]]
+        borders = [b.id for b in plan.by_role("border") if b.id in widths] if plan else []
+        satin_ids = [i for i, w in widths.items() if i not in borders
+                     and w["mean"] <= limit["mean"] and w["inscribed"] <= limit["inscribed"]]
+        if borders:
+            # A border's corners are wider than its sides, which shapes-to-satin
+            # reads as "width doubles: a fill". It is a border: satin, mitred.
+            self.cli.run("tools shapes-to-satin (borders)", [
+                "tools", "shapes-to-satin", "--project", self.P, "--ids", ",".join(borders),
+                "--fabric", "standard", "--no-wide-as-fill"], check=False)
         if satin_ids:
             self.cli.run("tools shapes-to-satin", ["tools", "shapes-to-satin", "--project", self.P,
                                                    "--ids", ",".join(satin_ids), "--fabric", "standard"])
+        if plan:
+            self._apply_plan(plan)
         runs = self._ids("running_stitch")
         if len(runs) > 1:
             self.cli.run("tools auto-run", ["tools", "auto-run", "--project", self.P,
                                             "--ids", ",".join(runs)])
+
+    def _apply_plan(self, plan: stitch_decisions.Plan) -> None:
+        """The plan's settings, through the CLI. Each step is optional: a tool
+        that refuses costs that refinement, not the order."""
+        elements = self._elements()
+        # Lines drawn with body sew as satin columns, not as one thread.
+        # (The CLI lists a wide single line as a satin already, but the engine
+        # sews it as a run until it has two rails: logo.svg's 3 mm bar.)
+        present = {e.get("id") for e in elements}
+        thick = [i for i in plan.thick_lines if i in present]
+        if thick:
+            self.cli.run("tools convert-to-satin", ["tools", "convert-to-satin", "--project", self.P,
+                                                    "--ids", ",".join(thick)], check=False)
+        # Each fill's stitch direction (one call per angle: the CLI sets one
+        # value on many ids at once).
+        fills = set(self._ids("auto_fill", elements))
+        by_angle: dict[float, list[str]] = {}
+        for shape_id, angle in plan.angles.items():
+            if shape_id in fills:
+                by_angle.setdefault(angle, []).append(shape_id)
+        for angle, ids in sorted(by_angle.items()):
+            self.cli.run("params set (fill angle)", ["params", "set", "--project", self.P, "--ids", ",".join(ids),
+                                                     "--angle", f"{angle:g}"], check=False)
+        # The fabric's starting points on everything: fill underlay rows and
+        # pull compensation, satin underlay and spacing by each column's width
+        # (embroidery-digitization skill, section 13). Until the order form asks
+        # what the design goes on, that is the CLI's "standard" woven fabric.
+        self.cli.run("document set-fabric", ["document", "set-fabric", "standard", "--project", self.P],
+                     check=False)
+        # ...except pull compensation on fills. The engine rebuilds a fill row by
+        # row for any value above zero: the wolf sample planned in 61 s with the
+        # fabric's 0.2 mm and in 6 s without (2026-12-19), and a preview plans
+        # the design several times. `overlap_colours` closes the same gaps
+        # between colours by growing the shapes instead.
+        still_fills = self._ids("auto_fill")
+        if still_fills:
+            self.cli.run("params set (fill pull compensation off)", [
+                "params", "set", "--project", self.P, "--ids", ",".join(still_fills),
+                "--pull-compensation-mm", "0"], check=False)
+        self.cli.run("params auto-spacing", ["params", "auto-spacing", "--project", self.P], check=False)
+        self.cli.run("tools wide-satins", ["tools", "wide-satins", "--project", self.P], check=False)
+        self.planned = True
+        self.has_border = bool(plan.by_role("border"))
+
+    def overlap_colours(self) -> None:
+        """Grow each fill a little under the colours sewn after it, so the pull
+        of the stitches can't open a line of bare fabric where two colours
+        meet. Run once the order is final (the tool reads it)."""
+        if getattr(self, "planned", False):
+            self.cli.run("tools auto-overlap", ["tools", "auto-overlap", "--project", self.P], check=False)
 
     def add_text(self, art_size: tuple[float, float]) -> list[str]:
         """Set the text as satin columns. Returns ids of the columns that may puff."""
@@ -568,7 +665,13 @@ class Digitizer:
 
     def order_and_trim(self) -> None:
         # Sequence before puff, never after (3d-puff skill).
-        self.cli.run("tools sequence", ["tools", "sequence", "--project", self.P, "--branch"])
+        args = ["tools", "sequence", "--project", self.P, "--branch"]
+        if getattr(self, "has_border", False):
+            # A border's columns are planned to sew round the shape in one pass;
+            # left to pick an order, the tool hopped across it (wolf: 9 trims
+            # became 14). Hide travel where it can, but keep the order.
+            args.append("--keep-order")
+        self.cli.run("tools sequence", args)
         self.cli.run("tools optimize-trims", ["tools", "optimize-trims", "--project", self.P])
 
     def _thin_shapes(self) -> list[float]:
@@ -784,6 +887,7 @@ class Digitizer:
         art_satins = self._ids("satin_column") if self.spec.puff and self.spec.artwork else []
         text_ids = self.add_text(art_size)
         self.order_and_trim()
+        self.overlap_colours()
         if self.spec.puff:
             self.apply_puff(text_ids, art_satins)
         findings = self.check()

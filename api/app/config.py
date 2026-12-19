@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     inkscape_bin: str = "inkscape"
     cli_timeout_seconds: int = 300
     max_concurrent_jobs: int = 2
+    # The per-shape decisions a digitizer makes (services/stitch_decisions.py):
+    # borders as satin sewn after their fill, a stitch direction for every fill,
+    # fabric settings. STITCH_DECISIONS=false sews every design the old way.
+    stitch_decisions: bool = True
 
     # ---- AI redraw for the Vectorize Artwork Upgrade (vectorizer/) ----
     # Address of the Unlimited-SVG service. Blank = off: the upgrade uses the

@@ -60,8 +60,10 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
     s2s = calls[names.index("tools shapes-to-satin")]
     assert s2s[s2s.index("--ids") + 1] == "elem_1"  # 10 px square: 2.6 mm, satin
     # lint's untrimmed jump got a trim, then lint ran again
-    trims = calls[names.index("params set")]
+    trims = next(c for c in calls if c[:2] == ["params", "set"] and "--trim-after" in c)
     assert trims[trims.index("--ids") + 1] == "s1" and trims[-2:] == ["--trim-after", "true"]
+    # the digitizer's decisions ran: fabric settings, then overlaps once the order is final
+    assert names.index("document set-fabric") < names.index("tools sequence") < names.index("tools auto-overlap")
     assert names.count("validate lint") == 2
     assert "preview realistic" in names and "preview generate" not in names
     assert "tools puff" not in names
