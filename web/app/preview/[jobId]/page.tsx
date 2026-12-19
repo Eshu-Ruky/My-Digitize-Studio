@@ -15,7 +15,7 @@ const POLL_MS = 2000;
 export default function PreviewPage() {
   const { jobId } = useParams<{ jobId: string }>();
   const canceled = useSearchParams().get("canceled");
-  const { user, ready } = useAuth();
+  const { user, ready, openAuth } = useAuth();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
@@ -88,6 +88,8 @@ export default function PreviewPage() {
   }
 
   const warnings = job.stitch_metadata?.warnings ?? [];
+  // Preview picture only: the real check asks the API whether this customer still has a free design.
+  const free = !job.is_paid;
   return (
     <Shell>
       {canceled && <p className="mb-4 rounded border border-line bg-white p-3">Checkout was canceled. Your preview is still here.</p>}
@@ -132,17 +134,32 @@ export default function PreviewPage() {
             <StitchDetails job={job} />
           </div>
           <div className="card p-5">
-            <dl className="space-y-1">
-              <div className="flex justify-between"><dt>Digitizing</dt><dd>{money(job.price_base_cents ?? 0, job.currency)}</dd></div>
-              {job.price_puff_cents > 0 && <div className="flex justify-between"><dt>3D puff</dt><dd>{money(job.price_puff_cents, job.currency)}</dd></div>}
-              {job.price_vectorize_cents > 0 && (
-                <div className="flex justify-between"><dt>Vectorize Artwork Upgrade</dt><dd>{money(job.price_vectorize_cents, job.currency)}</dd></div>
-              )}
-              <div className="flex justify-between border-t border-line pt-2 text-xl font-bold">
-                <dt>Total</dt><dd>{money(job.price_total_cents ?? 0, job.currency)}</dd>
+            {free ? (
+              <div className="flex items-baseline justify-between text-xl font-bold">
+                <p>Your first design</p><p className="text-ok">Free</p>
               </div>
-            </dl>
-            {job.is_paid ? (
+            ) : (
+              <dl className="space-y-1">
+                <div className="flex justify-between"><dt>Digitizing</dt><dd>{money(job.price_base_cents ?? 0, job.currency)}</dd></div>
+                {job.price_puff_cents > 0 && <div className="flex justify-between"><dt>3D puff</dt><dd>{money(job.price_puff_cents, job.currency)}</dd></div>}
+                {job.price_vectorize_cents > 0 && (
+                  <div className="flex justify-between"><dt>Vectorize Artwork Upgrade</dt><dd>{money(job.price_vectorize_cents, job.currency)}</dd></div>
+                )}
+                <div className="flex justify-between border-t border-line pt-2 text-xl font-bold">
+                  <dt>Total</dt><dd>{money(job.price_total_cents ?? 0, job.currency)}</dd>
+                </div>
+              </dl>
+            )}
+            {free ? (
+              <>
+                <button className="btn-primary mt-4 w-full text-lg" onClick={() => openAuth("Sign in to download your free design.")}>
+                  {user ? "Download My Free Design" : "Sign In & Download Free"}
+                </button>
+                <p className="mt-2 text-sm text-muted">
+                  No card needed. Sign in with Google, or with your email and a password. One free design for each customer.
+                </p>
+              </>
+            ) : job.is_paid ? (
               <Link href="/dashboard" className="btn-primary mt-4 w-full">Already Purchased: Go to My Files</Link>
             ) : (
               <>
