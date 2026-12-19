@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 420" width="360" height="420">
+  <!-- A club crest: dark outline shape at the back, a field, a sash, a star and a ruled line. -->
+  <path id="edge" fill="#14213D" d="M180 410 C96 372 24 310 24 196 L24 30 L336 30 L336 196 C336 310 264 372 180 410 Z"/>
+  <path id="field" fill="#B5121B" d="M180 392 C106 358 40 300 40 196 L40 46 L320 46 L320 196 C320 300 254 358 180 392 Z"/>
+  <path id="sash" fill="#FFFFFF" d="M40.0 130.0 L40.0 196.0 L290.1 303.2 L298.3 289.2 L304.1 277.0 L310.0 261.4 L314.0 247.4 Z"/>
+  <path id="star" fill="#F2B705" d="M236 70 L248.9 104.2 L285.5 105.9 L256.9 128.8 L266.6 164.1 L236 144 L205.4 164.1 L215.1 128.8 L186.5 105.9 L223.1 104.2 Z"/>
+  <path id="chief" fill="#14213D" d="M60 60 L170 60 L170 84 L60 84 Z"/>
+  <path id="rule" fill="none" stroke="#F2B705" stroke-width="7" d="M96 318 L206 364"/>
+</svg>
