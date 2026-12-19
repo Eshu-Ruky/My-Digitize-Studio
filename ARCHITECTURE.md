@@ -235,6 +235,30 @@ The service is not part of the automatic deploy. `deploy/google/vectorizer.sh
 on|off|status` builds it, starts it and points the worker at it, or removes
 it. See `vectorizer/README.md` for cost and limits.
 
+## Free tools: the stitch file converter
+
+`/tools/convert` (`web/components/tools/Converter.tsx` → `POST /api/tools/convert`,
+`api/app/routers/tools.py`) turns a machine file into DST, PES, EXP or JEF.
+It never calls the stitch engine: `api/app/services/stitch_convert.py` reads
+the upload with pyembroidery (MIT), writes the target, reads the target back
+and compares the two needle point by needle point. The answer carries that
+comparison, a flat drawing of the thread (PNG data URL) and any note about
+thread colours. A file that does not match its original is refused.
+
+* **Who may do what.** Converting and the preview are open to guests. The
+  download (`GET /api/tools/files/{id}/download`, `?sheet=true` for the colour
+  sheet) needs a signed-in account and returns a 5-minute signed URL.
+* **Storage.** No database row: the file, its colour sheet and a `meta.json`
+  go to `tools/<id>/` in the private bucket. The API refuses them after 24
+  hours and a bucket rule deletes them after a day (`deploy/google/setup.sh`).
+* **Limits.** 10 MB, 200,000 stitches, 30 conversions per address in ten
+  minutes (counted in memory, so per server instance).
+* **Formats.** Read: PES, DST, JEF, EXP, VP3, XXX, PEC, each tested against
+  files the engine sewed (`api/tests/stitch_files/`). JEF is read and written
+  with trims as three zero-length jumps, the convention the engine's own JEF
+  files use; the library's defaults drop trims on writing and invent them on
+  reading.
+
 ## Moving heavy geometry out later
 
 The contract that the web app and the routers depend on is:
