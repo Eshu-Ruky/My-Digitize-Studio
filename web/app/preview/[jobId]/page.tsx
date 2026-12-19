@@ -1,11 +1,13 @@
 "use client";
 import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { StitchDetails } from "@/components/StitchDetails";
 import { useRouter } from "next/navigation";
+import { useOffer } from "@/hooks/useOffer";
 import { api, ApiError, type Job } from "@/lib/api";
+import { refreshSignIn, resendConfirmation } from "@/lib/firebase-account";
 import { rememberUpload, retryForm } from "@/lib/last-upload";
 import { money, quote } from "@/lib/pricing";
 import { formatSize } from "@/lib/units";
@@ -19,6 +21,34 @@ export default function PreviewPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
+  const router = useRouter();
+  const { offer, free: offerFree, refresh: refreshOffer } = useOffer();
+  const [claiming, setClaiming] = useState(false);
+  const [resent, setResent] = useState(false);
+  // "Sign In & Download Free" pressed while signed out: claim as soon as they are in.
+  const claimAfterSignIn = useRef(false);
+
+  const claimFree = useCallback(async () => {
+    setClaiming(true);
+    setError(null);
+    try {
+      // a just-confirmed email only shows in a fresh sign-in proof
+      await refreshSignIn().catch(() => undefined);
+      const { order_id } = await api.claimFree(jobId);
+      router.push(`/order/${order_id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't work. Please try again.");
+      setClaiming(false);
+      void refreshOffer();
+    }
+  }, [jobId, router, refreshOffer]);
+
+  useEffect(() => {
+    if (!user || !claimAfterSignIn.current) return;
+    claimAfterSignIn.current = false;
+    const t = setTimeout(() => void claimFree(), 0);
+    return () => clearTimeout(t);
+  }, [user, claimFree]);
 
   useEffect(() => {
     if (!ready) return;
@@ -88,8 +118,9 @@ export default function PreviewPage() {
   }
 
   const warnings = job.stitch_metadata?.warnings ?? [];
-  // Preview picture only: the real check asks the API whether this customer still has a free design.
-  const free = !job.is_paid;
+  // The server decides at the claim; this only chooses which button to show.
+  const free = !job.is_paid && offerFree;
+  const confirmEmail = Boolean(user) && offer?.free_design === "confirm_email";
   return (
     <Shell>
       {canceled && <p className="mb-4 rounded border border-line bg-white p-3">Checkout was canceled. Your preview is still here.</p>}
@@ -152,8 +183,29 @@ export default function PreviewPage() {
             )}
             {free ? (
               <>
-                <button className="btn-primary mt-4 w-full text-lg" onClick={() => openAuth("Sign in to download your free design.")}>
-                  {user ? "Download My Free Design" : "Sign In & Download Free"}
+                {confirmEmail && (
+                  <p className="mt-3 rounded-md border border-warn-line bg-warn-bg p-3 text-sm" role="note">
+                    One step left: we sent a confirmation link to <strong>{offer?.email}</strong>. Click it, then press the button below.{" "}
+                    <button
+                      type="button"
+                      className="font-semibold underline"
+                      disabled={resent}
+                      onClick={() => resendConfirmation().then(() => setResent(true), () => setError("We couldn't send the link just now. Please try again in a minute."))}
+                    >
+                      {resent ? "Link sent again" : "Send the link again"}
+                    </button>
+                  </p>
+                )}
+                <button
+                  className="btn-primary mt-4 w-full text-lg"
+                  disabled={claiming || offer === null}
+                  onClick={() => {
+                    if (user) return void claimFree();
+                    claimAfterSignIn.current = true;
+                    openAuth("Sign in to download your free design.");
+                  }}
+                >
+                  {claiming ? "Getting your files ready…" : confirmEmail ? "I've Confirmed: Download Free" : user ? "Download My Free Design" : "Sign In & Download Free"}
                 </button>
                 <p className="mt-2 text-sm text-muted">
                   No card needed. Sign in with Google, or with your email and a password. One free design for each customer.
@@ -167,6 +219,7 @@ export default function PreviewPage() {
                   {buying ? "Opening secure checkout…" : "Buy & Download Stitch Files"}
                 </button>
                 <p className="mt-2 text-sm text-muted">
+                  {offer?.free_design === "used" ? "Your free design has been used. " : ""}
                   Secure card payment by Stripe. No account needed{user ? "" : ": you can check out as a guest"}.
                 </p>
               </>

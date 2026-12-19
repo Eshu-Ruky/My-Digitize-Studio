@@ -76,7 +76,11 @@ export default function OrderPage() {
       {order?.status === "paid" && order.job && (
         <>
           <h1 className="text-3xl font-bold">Thank you. Your files are ready.</h1>
-          {order.buyer_email && <p className="mt-2 text-muted">A receipt is on its way to {order.buyer_email}.</p>}
+          {order.free ? (
+            <p className="mt-2 text-muted">This was your free first design. Nothing was charged.</p>
+          ) : (
+            order.buyer_email && <p className="mt-2 text-muted">A receipt is on its way to {order.buyer_email}.</p>
+          )}
 
           <div className="mt-6 grid gap-6 md:grid-cols-2">
             <div className="card p-5">
@@ -113,7 +117,7 @@ export default function OrderPage() {
             </p>
           )}
 
-          <div className="card mt-6 p-5">
+          {!order.free && <div className="card mt-6 p-5">
             <h2 className="text-lg font-bold">Receipt</h2>
             <dl className="mt-2 space-y-1">
               {order.line_items.map((li) => (
@@ -123,7 +127,7 @@ export default function OrderPage() {
                 <dt>Total paid</dt><dd>{money(order.amount_total_cents, order.currency)}</dd>
               </div>
             </dl>
-          </div>
+          </div>}
         </>
       )}
     </div>
