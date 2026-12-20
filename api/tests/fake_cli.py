@@ -105,9 +105,10 @@ if group == "preview" and cmd == "realistic":
     Image.new("RGB", (400, 200), (40, 60, 90)).save(opt("--out"))
     out({"preview": opt("--out"), "dpi": int(opt("--dpi"))})
 if group == "params" and cmd == "set":
-    state["trimmed"] = opt("--ids").split(",")
-    save()
-    out({"ids": state["trimmed"], "errors": []})
+    if "--trim-after" in args:
+        state["trimmed"] = opt("--ids").split(",")
+        save()
+    out({"ids": opt("--ids").split(","), "errors": []})
 if group == "preview" and cmd == "stats":
     out({"stitch_count": 4300, "color_stops": [{"index": 0, "rgb": "#c8102e", "stitches": 4300}],
          "estimated_time_seconds": 380})
