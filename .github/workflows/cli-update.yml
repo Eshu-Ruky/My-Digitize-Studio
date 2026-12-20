@@ -88,6 +88,16 @@ jobs:
           done
           [ "$failed" = 0 ] || { echo "::error::A sample job did not finish with the new CLI"; exit 1; }
 
+      # The free resizer rebuilds stitch files with the engine's importer. A CLI
+      # version that no longer rebuilds the samples would quietly turn it into
+      # plain scaling, so that stops the update too.
+      - name: Resize sample stitch files with the real engine
+        if: steps.check.outputs.update == 'true'
+        run: |
+          docker run --rm -v "$PWD/api/scripts:/scripts:ro" -v "$PWD/api/tests/stitch_files:/stitch:ro" \
+            -v "$PWD/smoke-out:/out" digitize-api python /scripts/smoke_resize.py \
+            || { echo "::error::The resizer did not re-stitch a sample stitch file with the new CLI"; exit 1; }
+
       - name: Keep the sample previews
         if: always() && steps.check.outputs.update == 'true'
         uses: actions/upload-artifact@v4

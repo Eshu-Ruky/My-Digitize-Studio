@@ -85,6 +85,46 @@ export type ConvertResult = {
   preview: string;
 };
 
+/** A stitch file as the resizer shows it the moment it is chosen. */
+export type InspectResult = {
+  source: StitchFileSummary & { filename: string; thread_m: number };
+  has_colors: boolean;
+  preview_colors: string[];
+  /** PNG data URL: a flat drawing of the file's thread. */
+  preview: string;
+};
+/** What the engine recognised in one color of the file. */
+export type ResizeFound = { block: number; color: string | null; satin: number; fill: number; running: number; manual: number };
+export type ResizeSpacing = { fill_row_mm: number | null; satin_mm: number | null };
+export type ResizeJob = {
+  id: string;
+  /** "limited": this file can only be resized between min_scale and max_scale. */
+  status: "queued" | "working" | "ready" | "limited" | "failed";
+  source: StitchFileSummary & { filename: string; thread_m?: number };
+  target: string;
+  scale: number;
+  expires_in_hours: number;
+  message?: string;
+  min_scale?: number;
+  max_scale?: number;
+  // when ready
+  /** "restitched": rebuilt and sewn again at the same density. "scaled": its own stitches, scaled. */
+  method?: "restitched" | "scaled";
+  filename?: string;
+  sheet_filename?: string;
+  result?: StitchFileSummary & { thread_m: number };
+  /** The resized file read back and its outline compared with the original at the new size. */
+  check?: { ok: boolean; outline_within: number };
+  found?: ResizeFound[];
+  /** Density settings before and after; empty for "scaled". */
+  spacing?: { before?: ResizeSpacing; after?: ResizeSpacing };
+  notes?: string[];
+  preview_colors?: string[];
+  /** PNG data URLs, drawn to the same scale. */
+  before?: string;
+  after?: string;
+};
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -167,6 +207,21 @@ export const api = {
     form.set("target", target);
     return request<ConvertResult>("/api/tools/convert", { method: "POST", body: form });
   },
+  /** A stitch file's size, stitch count and drawing. Nothing is stored. */
+  inspectStitchFile: (file: File) => {
+    const form = new FormData();
+    form.set("file", file);
+    return request<InspectResult>("/api/tools/inspect", { method: "POST", body: form });
+  },
+  /** Queue a resize. `scale` is new size over original (1.5 = 150 %). Ask resizeStatus for the outcome. */
+  resizeStitchFile: (file: File, target: string, scale: number) => {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("target", target);
+    form.set("scale", scale.toFixed(5));
+    return request<ResizeJob>("/api/tools/resize", { method: "POST", body: form });
+  },
+  resizeStatus: (id: string) => request<ResizeJob>(`/api/tools/resize/${id}`),
   downloadToolFile: (id: string, sheet = false) =>
     request<{ url: string; filename: string }>(`/api/tools/files/${id}/download${sheet ? "?sheet=true" : ""}`),
   /** The signed-in customer's designs, newest first. */

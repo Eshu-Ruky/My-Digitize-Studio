@@ -18,6 +18,7 @@ export function Footer() {
           <li><Link href="/#upload" className="link">Upload artwork</Link></li>
           <li><Link href="/dashboard" className="link">My Files</Link></li>
           <li><Link href="/tools/convert" className="link">Convert a stitch file</Link></li>
+          <li><Link href="/tools/resize" className="link">Resize a stitch file</Link></li>
         </ul>
       </div>
       <p className="container border-t border-rule py-5 text-sm text-ink-2">

@@ -321,6 +321,48 @@ thread colours. A file that does not match its original is refused.
   files use; the library's defaults drop trims on writing and invent them on
   reading.
 
+## Free tools: the stitch file resizer
+
+`/tools/resize` (`web/components/tools/Resizer.tsx`) changes the size of a
+machine file and keeps its stitch density. Scaling needle points does not:
+at 150 % the same stitches cover more than twice the area. So the engine
+rebuilds the design (`api/app/services/stitch_resize.py`):
+
+1. `document import-machine` reads the file back into satin columns, fills and
+   running lines, with the spacing, angle and underlay it measures from the
+   stitches. Two corrections are made around it: a jump the file carries
+   without a cut gets a cut first (`cut_carried_jumps`; the importer would
+   otherwise rebuild the dragged thread as a sewn line), and an underlay angle
+   written once per section of a fill is kept once (`single_underlay_angles`;
+   "90 90" sews the underlay twice). Both belong in the CLI in the end.
+2. **Gate.** The rebuilt design is sewn at the original size and measured
+   against the upload, colour by colour (`measure`): at least 97 % of the
+   outline within 0.5 mm, thread length within 10 %. Any stitches the importer
+   could not name (manual-stitch paths) fail it outright.
+3. Pass: `document resize --scale`, `export file`, and the finished file is
+   measured against the upload's outline at the new size (`final_gate`).
+   Allowed from 50 % to 200 %.
+4. Fail (either gate, or an engine error): the file's own needle points are
+   scaled with pyembroidery, only from 90 % to 110 %. Outside that range the
+   answer is `limited`, with the range, and nothing is written.
+
+* **Flow.** `POST /api/tools/inspect` (figures and a drawing as soon as a file
+  is chosen; nothing stored). `POST /api/tools/resize` checks the request,
+  stores the upload and queues the job; `GET /api/tools/resize/{id}` reports
+  `queued`, `working`, `ready`, `limited` or `failed`. The job needs the
+  engine, so on Google it runs on the worker through Cloud Tasks
+  (`/internal/tools/resize/{id}/run`), like a digitize job.
+* **Storage.** As the converter: `tools/<id>/` in the private bucket holds the
+  upload, `meta.json` (status and, for staff, the engine's steps and why a
+  file was not rebuilt), `result.json` (what the page shows) and the files.
+  Same 24 hours, same signed-in download route.
+* **Limits.** 10 MB, 200,000 stitches, 8 to 400 mm on the longer side, 10
+  resizes per address in ten minutes.
+* **Testing.** `api/tests/test_stitch_resize.py` runs everything around the
+  engine with the stand-in CLI. `api/scripts/smoke_resize.py` runs the sample
+  stitch files through the real engine and fails if a file that should be
+  re-stitched is not.
+
 ## Moving heavy geometry out later
 
 The contract that the web app and the routers depend on is:

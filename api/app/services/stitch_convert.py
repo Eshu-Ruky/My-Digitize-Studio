@@ -62,6 +62,7 @@ class Design:
     block_of: list[int]                        # colour block of each point
     cuts: set[int] = field(default_factory=set)       # i: the thread is cut after point i
     stops: set[int] = field(default_factory=set)      # i: a colour stop comes after point i
+    moves: set[int] = field(default_factory=set)      # i: the needle jumps (sews nothing) after point i
     colors: list[str] | None = None            # one per block when the file stores colours
     trims: int = 0
     jumps: int = 0
@@ -115,7 +116,7 @@ def design_from_pattern(pattern, fmt: str) -> Design:
 
     d = Design(fmt=fmt, points=[], block_of=[])
     block = 0
-    cut = stop = False
+    cut = stop = jumped = False
     for x, y, command in pattern.stitches:
         command &= COMMAND_MASK
         if command == STITCH:
@@ -126,7 +127,9 @@ def design_from_pattern(pattern, fmt: str) -> Design:
                     block += 1
                 if cut or stop:
                     d.cuts.add(last)
-            cut = stop = False
+                if jumped:
+                    d.moves.add(last)
+            cut = stop = jumped = False
             d.points.append((x / 10.0, y / 10.0))
             d.block_of.append(block)
         elif command == TRIM:
@@ -134,6 +137,7 @@ def design_from_pattern(pattern, fmt: str) -> Design:
             cut = True
         elif command == JUMP:
             d.jumps += 1
+            jumped = True
         elif command in (COLOR_CHANGE, STOP):
             stop = True
         elif command == END:
@@ -226,15 +230,17 @@ def _shade(hex_color: str, factor: float) -> tuple[int, int, int]:
     return tuple(max(0, min(255, int(int(h[i:i + 2], 16) * factor))) for i in (0, 2, 4))
 
 
-def draw_preview(design: Design, colors: list[str], max_px: int = 900) -> bytes:
+def draw_preview(design: Design, colors: list[str], max_px: int = 900, ppm: float | None = None) -> bytes:
     """A flat drawing of the thread, needle point to needle point, to scale.
-    Not the engine's thread render: quick enough to need no waiting screen."""
+    Not the engine's thread render: quick enough to need no waiting screen.
+    Pass `ppm` (pixels per mm) to draw two designs to the same scale."""
     xs = [p[0] for p in design.points]
     ys = [p[1] for p in design.points]
     pad = 1.0
     x0, y0 = min(xs) - pad, min(ys) - pad
     w_mm, h_mm = max(xs) - x0 + pad, max(ys) - y0 + pad
-    ppm = max(2.0, min(12.0, max_px / max(w_mm, h_mm)))
+    if ppm is None:
+        ppm = max(2.0, min(12.0, max_px / max(w_mm, h_mm)))
     image = Image.new("RGB", (max(1, round(w_mm * ppm)), max(1, round(h_mm * ppm))), FABRIC)
     draw = ImageDraw.Draw(image)
     width = max(1, round(0.36 * ppm))
