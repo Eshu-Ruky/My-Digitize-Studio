@@ -22,6 +22,8 @@ from .store import Store, get_store
 class Caller:
     user_id: str | None
     session_token: str | None
+    email: str | None = None
+    email_verified: bool = False
 
     def owns(self, row: dict) -> bool:
         if self.user_id and row.get("user_id") == self.user_id:
@@ -35,10 +37,13 @@ def get_caller(
     x_session_token: str | None = Header(default=None),
     store: Store = Depends(get_store),
 ) -> Caller:
-    user_id = None
+    account = None
     if authorization and authorization.lower().startswith("bearer "):
-        user_id = store.user_id_for_access_token(authorization[7:].strip())
+        account = store.account_for_access_token(authorization[7:].strip())
     token = x_session_token.strip() if x_session_token else None
     if token is not None and not (16 <= len(token) <= 128):
         token = None
-    return Caller(user_id=user_id, session_token=token)
+    if not account:
+        return Caller(user_id=None, session_token=token)
+    return Caller(user_id=account["user_id"], session_token=token, email=account.get("email"),
+                  email_verified=bool(account.get("email_verified")))

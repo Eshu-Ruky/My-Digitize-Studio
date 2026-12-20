@@ -1,12 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useOffer } from "@/hooks/useOffer";
 import { ARTWORK_HANDOFF_EVENT, LETTERING_HANDOFF_EVENT, type LetteringHandoff } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
 import { rememberUpload } from "@/lib/last-upload";
 import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
-import { MIN_SIDE_MM, quote } from "@/lib/pricing";
+import { MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
 import { ensureSessionToken } from "@/lib/session-token";
 import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
 import { ColorCustomizer } from "./ColorCustomizer";
@@ -21,6 +22,7 @@ const DEFAULT_SIDE_MM = 101.6; // 4 in
 
 export function UploadForm() {
   const router = useRouter();
+  const { free } = useOffer();
   const [mode, setMode] = useState<Mode>("standard");
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -183,7 +185,7 @@ export function UploadForm() {
             <label className="mt-3 flex items-start gap-2">
               <input type="checkbox" className="mt-1 h-5 w-5" checked={vectorize} onChange={(e) => setVectorize(e.target.checked)} />
               <span>
-                <span className="font-semibold">Add Vectorize Artwork Upgrade (included in your free design)</span>
+                <span className="font-semibold">Add Vectorize Artwork Upgrade ({free ? "included in your free design" : `+${money(PRICING.vectorize_upgrade_cents)}`})</span>
                 <span className="block text-sm">Cleaner outlines, fewer stray specks, fewer thread colors.</span>
               </span>
             </label>
@@ -214,7 +216,7 @@ export function UploadForm() {
       <div className="space-y-5 lg:col-span-2">
         <SizeInputs widthMm={size.w} heightMm={size.h} aspect={file ? aspect : null} onChange={(w, h) => setSize({ w, h })} />
         <FormatSelect value={format} onChange={setFormat} />
-        <PriceSummary quote={price} free />
+        <PriceSummary quote={price} free={free} />
         {fit && !fit.ok && (
           <div className="rounded-md border-2 border-warn-line bg-warn-bg p-4" role="alert">
             <p className="font-semibold">
