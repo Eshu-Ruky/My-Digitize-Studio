@@ -120,23 +120,121 @@
   overflow-wrap: normal;
 }
 .hero-h1 span { display: block; }
-/* Artwork: an outline, the way a vector file draws it. Stroke first, then the ground colour on top, so only the outer line shows. */
-.hero-h1-art {
+@media (min-width: 80rem) {
+  .hero-h1 { font-size: clamp(4.4rem, 6.5vw, 6.6rem); }
+}
+/* ---------- Headline: "No strings. Just thread." ----------
+   Line 1 stays artwork (outline). Line 2 is sewn across in gold, then rises like 3D puff.
+   Every rule below states the FINISHED headline; the keyframes only describe where each part
+   starts. So no scripts, or motion turned off, shows the finished headline. The pointer
+   (components/hero/HeroHeadline.tsx) moves the --puff-* values: lean, light and sheen. */
+@property --puff-d { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --puff-glow { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --puff-sx { syntax: "<length-percentage>"; inherits: true; initial-value: 30%; }
+.hero-puff {
+  --puff-rx: 0;   /* lean, in degrees */
+  --puff-ry: 0;
+  --puff-lx: 0.62; /* which way shadows fall */
+  --puff-ly: 0.78;
+  --puff-sy: 30%;
+  perspective: 900px;
+  font-size: clamp(1.55rem, 9.1vw, 4.6rem);
+}
+@media (min-width: 80rem) {
+  .hero-puff { font-size: clamp(3rem, 4.45vw, 4.7rem); }
+}
+.hero-puff .puff-wrap {
+  display: block;
+  transform-style: preserve-3d;
+  transform-origin: 30% 50%;
+  transform: rotateX(calc(var(--puff-rx) * 1deg)) rotateY(calc(var(--puff-ry) * 1deg));
+}
+.hero-puff .puff-ln {
+  display: grid;
+  position: relative;
+  width: max-content;
+  white-space: nowrap;
+}
+.hero-puff .puff-ln-2 {
+  margin-top: 0.06em;
+  letter-spacing: -0.007em;
+  animation:
+    puff-rise 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) 2.35s both,
+    puff-glow 0.6s ease-out 3.1s both,
+    puff-sweep 0.9s ease-out 3.1s both;
+}
+.hero-puff .puff-lay { grid-area: 1 / 1; display: block; }
+.hero-puff .puff-art {
   color: var(--color-obsidian);
   -webkit-text-stroke: 0.045em var(--color-periwinkle);
   paint-order: stroke fill;
 }
-/* Stitches: solid gold thread. */
-.hero-h1-out { color: var(--color-gold); }
-@media (min-width: 80rem) {
-  .hero-h1 { font-size: clamp(4.4rem, 6.5vw, 6.6rem); }
+.hero-puff .puff-ln-1 .puff-art { animation: puff-fade 0.5s ease-out 0.15s both; }
+/* The outline of line 2 ends up fully sewn over, so it is clipped away. */
+.hero-puff .puff-ln-2 .puff-art {
+  clip-path: inset(-60% -10% -60% 100%);
+  animation: puff-fade 0.5s ease-out 0.4s both, puff-unsewn 1.1s ease-in-out 1s both;
 }
-/* The offer as the headline: longer lines, so a little smaller. */
-.hero-h1-offer { font-size: clamp(2.1rem, 11.2vw, 5.4rem); }
-@media (min-width: 80rem) {
-  .hero-h1-offer { font-size: clamp(3.6rem, 5.3vw, 5.5rem); }
+.hero-puff .puff-ln-2::before,
+.hero-puff .puff-ln-2::after {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  grid-area: 1 / 1;
+  pointer-events: none;
+  clip-path: inset(-60% -10% -60% -10%);
+  animation: puff-sewn 1.1s ease-in-out 1s both;
 }
-/* The offer as a line under the old headline. */
+/* The side of the raised letters: the same word stepped away from the light, darker with depth. */
+.hero-puff .puff-ln-2::before {
+  color: #8A6524;
+  text-shadow:
+    calc(var(--puff-lx) * var(--puff-d) * 0.0125em) calc(var(--puff-ly) * var(--puff-d) * 0.0125em) 0 rgb(145 104 44),
+    calc(var(--puff-lx) * var(--puff-d) * 0.025em) calc(var(--puff-ly) * var(--puff-d) * 0.025em) 0 rgb(139 100 42),
+    calc(var(--puff-lx) * var(--puff-d) * 0.0375em) calc(var(--puff-ly) * var(--puff-d) * 0.0375em) 0 rgb(134 96 40),
+    calc(var(--puff-lx) * var(--puff-d) * 0.05em) calc(var(--puff-ly) * var(--puff-d) * 0.05em) 0 rgb(129 93 39),
+    calc(var(--puff-lx) * var(--puff-d) * 0.0625em) calc(var(--puff-ly) * var(--puff-d) * 0.0625em) 0 rgb(124 89 37),
+    calc(var(--puff-lx) * var(--puff-d) * 0.075em) calc(var(--puff-ly) * var(--puff-d) * 0.075em) 0 rgb(118 85 35),
+    calc(var(--puff-lx) * var(--puff-d) * 0.0875em) calc(var(--puff-ly) * var(--puff-d) * 0.0875em) 0 rgb(113 81 34),
+    calc(var(--puff-lx) * var(--puff-d) * 0.1em) calc(var(--puff-ly) * var(--puff-d) * 0.1em) 0 rgb(108 78 32),
+    calc(var(--puff-lx) * var(--puff-d) * 0.1125em) calc(var(--puff-ly) * var(--puff-d) * 0.1125em) 0 rgb(103 74 31),
+    calc(var(--puff-lx) * var(--puff-d) * 0.125em) calc(var(--puff-ly) * var(--puff-d) * 0.125em) 0 rgb(97 70 29),
+    calc(var(--puff-lx) * var(--puff-d) * 0.1375em) calc(var(--puff-ly) * var(--puff-d) * 0.1375em) 0 rgb(92 66 28),
+    calc(var(--puff-lx) * var(--puff-d) * 0.3em) calc(var(--puff-ly) * var(--puff-d) * 0.3em + var(--puff-d) * 0.07em) calc(var(--puff-d) * 0.25em) rgb(0 0 0 / 0.6);
+}
+/* The top: gold thread laid in rows, with a soft sheen on the side facing the light. Never pure white. */
+.hero-puff .puff-ln-2::after {
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  background-image:
+    radial-gradient(circle at var(--puff-sx) var(--puff-sy), rgb(255 247 222 / calc(0.45 * var(--puff-glow))), rgb(255 247 222 / 0) 1.9em),
+    repeating-linear-gradient(100deg, #F3D38A 0 2px, #E3BD6C 2px 4px);
+  transform: translate(calc(var(--puff-lx) * var(--puff-d) * -0.034em), calc(var(--puff-ly) * var(--puff-d) * -0.034em));
+}
+/* The needle bar that sews line 2. Gone once it has crossed. */
+.hero-puff .puff-bar {
+  display: block;
+  position: absolute;
+  top: -6%;
+  bottom: -2%;
+  left: 100%;
+  width: 2px;
+  opacity: 0;
+  background: var(--color-gold);
+  box-shadow: 0 0 14px 2px rgb(243 211 138 / 0.7);
+  animation: puff-bar 1.1s ease-in-out 1s;
+}
+.hero-puff + .hero-offer { animation: puff-offer 0.6s ease-out 3s both; }
+@keyframes puff-fade { from { opacity: 0; } }
+@keyframes puff-unsewn { from { clip-path: inset(-60% -10% -60% 0%); } }
+@keyframes puff-sewn { from { clip-path: inset(-60% 100% -60% -10%); } }
+@keyframes puff-bar { from { left: 0; opacity: 1; } 98% { opacity: 1; } to { left: 100%; opacity: 0; } }
+@keyframes puff-rise { from { --puff-d: 0; } }
+@keyframes puff-glow { from { --puff-glow: 0; } }
+@keyframes puff-sweep { from { --puff-sx: -20%; } }
+@keyframes puff-offer { from { opacity: 0; transform: translateY(14px); } }
+
+/* The plain offer, as a line under the headline. */
 .hero-offer {
   margin-top: 1.35rem;
   max-width: none;
@@ -302,4 +400,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hero-cta, .hero-cta-2 { transition: none; }
+  .hero-puff .puff-ln-2,
+  .hero-puff .puff-ln-2::before,
+  .hero-puff .puff-ln-2::after,
+  .hero-puff .puff-ln .puff-art,
+  .hero-puff .puff-bar,
+  .hero-puff + .hero-offer { animation: none; }
 }

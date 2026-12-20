@@ -59,6 +59,32 @@ export type Order = {
   job: Job | null;
 };
 
+/** One side of a conversion, as measured from the file itself. */
+export type StitchFileSummary = {
+  format: string;
+  stitches: number;
+  width_mm: number;
+  height_mm: number;
+  color_stops: number;
+  trims: number;
+  /** One per color stop, or null when the format stores no colors (DST, EXP). */
+  colors: string[] | null;
+};
+export type ConvertResult = {
+  id: string;
+  filename: string;
+  sheet_filename: string;
+  expires_in_hours: number;
+  source: StitchFileSummary & { filename: string };
+  result: StitchFileSummary;
+  /** The converted file read back and compared with the upload. */
+  check: { ok: boolean; same_stitches: boolean; same_positions: boolean; same_size: boolean; same_color_stops: boolean; cuts_kept: boolean; cuts_added: number; max_move_mm: number | null };
+  notes: string[];
+  preview_colors: string[];
+  /** PNG data URL: a flat drawing of the converted file's thread. */
+  preview: string;
+};
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -134,6 +160,15 @@ export const api = {
     const headers: Record<string, string> = opts.orderToken ? { "X-Order-Token": opts.orderToken } : {};
     return request<{ url: string; filename: string }>(`/api/jobs/${jobId}/download?${q}`, { headers });
   },
+  /** Convert a stitch file. Free and open to guests; the download needs sign-in. */
+  convertStitchFile: (file: File, target: string) => {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("target", target);
+    return request<ConvertResult>("/api/tools/convert", { method: "POST", body: form });
+  },
+  downloadToolFile: (id: string, sheet = false) =>
+    request<{ url: string; filename: string }>(`/api/tools/files/${id}/download${sheet ? "?sheet=true" : ""}`),
   /** The signed-in customer's designs, newest first. */
   myJobs: () => request<{ jobs: Job[] }>("/api/me/jobs"),
   /** Attach this browser's guest designs and orders to the signed-in account. */

@@ -112,9 +112,11 @@ gcloud storage buckets add-iam-policy-binding "gs://$PREVIEWS_BUCKET" --member a
 gcloud storage buckets describe "gs://$FILES_BUCKET" >/dev/null 2>&1 \
   || gcloud storage buckets create "gs://$FILES_BUCKET" --location "$REGION" \
        --uniform-bucket-level-access --public-access-prevention
-# customers' uploaded artwork is only needed while the job runs: delete after 30 days
+# customers' uploaded artwork is only needed while the job runs: delete after 30 days.
+# Files from the free tools (converter) are offered for 24 hours: delete after a day.
 cat > /tmp/flossbox-lifecycle.json <<'JSON'
-{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["inputs/"]}}]}
+{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["inputs/"]}},
+          {"action": {"type": "Delete"}, "condition": {"age": 1, "matchesPrefix": ["tools/"]}}]}
 JSON
 gcloud storage buckets update "gs://$FILES_BUCKET" --lifecycle-file=/tmp/flossbox-lifecycle.json >/dev/null
 for b in "$PREVIEWS_BUCKET" "$FILES_BUCKET"; do
