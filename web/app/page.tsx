@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Faq } from "@/components/home/Faq";
 import { FlatPuff } from "@/components/home/FlatPuff";
 import { OrderBar } from "@/components/home/OrderBar";
@@ -15,7 +16,10 @@ export default function Home() {
       <section id="studio" className="section">
         <div className="container mb-10 grid items-end gap-x-[var(--gap-columns)] gap-y-4 lg:grid-cols-12">
           <h2 className="lg:col-span-7">Type a name. Watch it stitch.</h2>
-          <p className="lead text-ink-2 lg:col-span-5">A sample that sews as you type. The stitch count and the run time keep up.</p>
+          <p className="lead text-ink-2 lg:col-span-5">
+            A sample that sews as you type. The stitch count and the run time keep up.{" "}
+            <Link href="/studio" className="link text-accent">Draw your own in the studio</Link>
+          </p>
         </div>
         <Studio />
       </section>

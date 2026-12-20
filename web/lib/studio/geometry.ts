@@ -13,7 +13,7 @@ export type DesignGeometry = {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const SAMPLE_MM = 0.5;
 
-function sampleOutline(d: string, dx: number, dy: number): Outline {
+export function sampleOutline(d: string, dx: number, dy: number): Outline {
   const el = document.createElementNS(SVG_NS, "path");
   const rings: Outline = [];
   for (const sub of d.split(/(?=M)/).map((s) => s.trim()).filter(Boolean)) {

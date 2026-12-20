@@ -4,6 +4,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { BrandLogo } from "@/components/BrandLogo";
 
 const LINKS = [
+  ["Studio", "/studio"],
   ["Try a name", "/#studio"],
   ["How it works", "/#how-it-works"],
   ["Questions", "/#questions"],
