@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useOffer } from "@/hooks/useOffer";
 import { ARTWORK_HANDOFF_EVENT, LETTERING_HANDOFF_EVENT, type LetteringHandoff } from "@/hooks/useUploadProcessor";
 import { api } from "@/lib/api";
+import { clearPendingArtwork, peekPendingArtwork } from "@/lib/artwork-handoff";
 import { rememberUpload } from "@/lib/last-upload";
 import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
@@ -84,6 +85,18 @@ export function UploadForm() {
     const take = (e: Event) => chooseRef.current((e as CustomEvent<File>).detail);
     window.addEventListener(ARTWORK_HANDOFF_EVENT, take);
     return () => window.removeEventListener(ARTWORK_HANDOFF_EVENT, take);
+  }, []);
+
+  // A design drawn in the studio arrives here when its page hands over to this one.
+  useEffect(() => {
+    const waiting = peekPendingArtwork();
+    if (!waiting) return;
+    const t = setTimeout(() => {
+      clearPendingArtwork();
+      chooseRef.current(waiting.file);
+      setSize((s) => ({ ...s, w: Math.round(waiting.widthMm * 10) / 10 }));
+    }, 0);
+    return () => clearTimeout(t);
   }, []);
 
   // Lettering tried out in the sample studio arrives here, ready to order.

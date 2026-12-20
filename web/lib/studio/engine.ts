@@ -38,6 +38,7 @@ function rasterise(
   center: { x: number; y: number },
   radiusMm: number,
   angleDeg: number,
+  strokeMm = 0,
 ): Mask {
   const size = Math.ceil(radiusMm * 2 * scale * MASK_RES) + 6;
   const canvas = document.createElement("canvas");
@@ -49,7 +50,14 @@ function rasterise(
   ctx.rotate(-theta);
   ctx.scale(MASK_RES * scale, MASK_RES * scale);
   ctx.translate(-center.x, -center.y);
-  ctx.fill(path, fillRule);
+  if (strokeMm > 0) {
+    // A border or a satin line: the stitched area is the path's own stroke.
+    ctx.lineWidth = strokeMm;
+    ctx.lineJoin = "round";
+    ctx.stroke(path);
+  } else {
+    ctx.fill(path, fillRule);
+  }
   const data = ctx.getImageData(0, 0, size, size).data;
   const inside = new Uint8Array(size * size);
   for (let i = 0; i < inside.length; i++) inside[i] = data[i * 4 + 3] > 127 ? 1 : 0;
@@ -170,6 +178,8 @@ export function stitchObject(
   scale: number,
   center: { x: number; y: number },
   radiusMm: number,
+  /** Over zero, the object is the path's stroke of this width (a satin border or line) instead of its inside. */
+  strokeMm = 0,
 ): StitchedObject {
   const top: Segments = [];
   const rows: number[] = [];
@@ -184,7 +194,7 @@ export function stitchObject(
     return { top, rows, under, caps, count };
   }
 
-  const mask = rasterise(path, fillRule, scale, center, radiusMm, angleDeg);
+  const mask = rasterise(path, fillRule, scale, center, radiusMm, angleDeg, strokeMm);
   const spans = stitch === "tatami" ? fillRows(mask, densityMm) : columnRows(mask, densityMm);
   const back = (u: number, v: number, vertical?: boolean) => (vertical ? mask.back(v, u) : mask.back(u, v));
   const pc = pullCompMm / 2;
@@ -222,7 +232,7 @@ export function stitchObject(
 
   if (settings.underlay) {
     count += runAlong(outline, UNDERLAY_LEN, under);
-    const cross = stitch === "tatami" ? rasterise(path, fillRule, scale, center, radiusMm, angleDeg + 90) : mask;
+    const cross = stitch === "tatami" ? rasterise(path, fillRule, scale, center, radiusMm, angleDeg + 90, strokeMm) : mask;
     const crossBack = (u: number, v: number, vertical?: boolean) => (vertical ? cross.back(v, u) : cross.back(u, v));
     for (const s of stitch === "tatami" ? fillRows(cross, UNDERLAY_SPACING) : columnRows(cross, UNDERLAY_SPACING)) {
       if (s.u1 - s.u0 < 1.2) continue;

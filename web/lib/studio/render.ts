@@ -2,7 +2,18 @@
 import type { StitchedObject } from "./engine";
 import { FABRICS, THREADS, type FabricId, type ObjectSettings } from "./presets";
 
-export type RenderObject = { stitched: StitchedObject; settings: ObjectSettings; path: Path2D; fillRule: CanvasFillRule };
+export type RenderObject = {
+  stitched: StitchedObject;
+  settings: ObjectSettings;
+  path: Path2D;
+  fillRule: CanvasFillRule;
+  /** A CSS colour for the thread, in place of the named thread in the settings. */
+  color?: string;
+  /** Over zero, the object is the path's stroke of this width in mm. */
+  strokeMm?: number;
+  /** Paint only this many top stitches, for a sew-out in progress. */
+  limit?: number;
+};
 export type RenderInput = {
   objects: RenderObject[];
   /** Design bounds in mm at the chosen size. */
@@ -34,8 +45,10 @@ function css(expr: string): string {
 }
 
 const token = (name: string) => `var(${name})`;
-const darker = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-shade))`);
-const lighter = (name: string, keep: number) => css(`color-mix(in oklab, var(${name}) ${keep}%, var(--color-light))`);
+/** A token name (--color-…) or any CSS colour. */
+const colour = (c: string) => (c.startsWith("--") ? token(c) : c);
+const darker = (name: string, keep: number) => css(`color-mix(in oklab, ${colour(name)} ${keep}%, var(--color-shade))`);
+const lighter = (name: string, keep: number) => css(`color-mix(in oklab, ${colour(name)} ${keep}%, var(--color-light))`);
 
 function seeded(seed: number) {
   let s = seed;
@@ -117,14 +130,18 @@ function strokeParts(ctx: CanvasRenderingContext2D, segs: number[], a: number, b
   ctx.stroke();
 }
 
-function paintThread(ctx: CanvasRenderingContext2D, o: RenderObject, scale: number, pxPerMm: number, dpr: number) {
+export function paintThread(ctx: CanvasRenderingContext2D, o: RenderObject, scale: number, pxPerMm: number, dpr: number) {
   const { stitched, settings } = o;
-  const name = THREADS.find((t) => t.id === settings.thread)!.token;
+  const name = o.color ?? THREADS.find((t) => t.id === settings.thread)!.token;
   const scaled = new Path2D();
   scaled.addPath(o.path, new DOMMatrix().scale(scale));
   const puff = settings.stitch === "puff";
+  const total = stitched.top.length / 4;
+  const limit = o.limit === undefined ? total : Math.min(total, o.limit);
+  if (limit <= 0) return;
+  const sewn = (i: number) => i < limit;
 
-  if (settings.stitch !== "run") {
+  if (settings.stitch !== "run" && limit >= total) {
     ctx.save();
     if (puff) {
       ctx.shadowColor = css("color-mix(in oklab, var(--color-shade) 55%, transparent)");
@@ -132,38 +149,45 @@ function paintThread(ctx: CanvasRenderingContext2D, o: RenderObject, scale: numb
       ctx.shadowOffsetX = 0.9 * pxPerMm * dpr;
       ctx.shadowOffsetY = 1.1 * pxPerMm * dpr;
     }
-    ctx.fillStyle = darker(name, 62);
-    ctx.fill(scaled, o.fillRule);
+    if (o.strokeMm) {
+      ctx.strokeStyle = darker(name, 62);
+      ctx.lineWidth = o.strokeMm * scale;
+      ctx.lineJoin = "round";
+      ctx.stroke(scaled);
+    } else {
+      ctx.fillStyle = darker(name, 62);
+      ctx.fill(scaled, o.fillRule);
+    }
     ctx.restore();
   }
 
-  const shades = [css(token(name)), lighter(name, 88), darker(name, 88)];
+  const shades = [css(colour(name)), lighter(name, 88), darker(name, 88)];
   if (settings.stitch === "tatami") {
     ctx.lineCap = "butt";
     ctx.lineWidth = Math.max(0.3, settings.densityMm * 0.95);
     shades.forEach((shade, k) => {
       ctx.strokeStyle = shade;
-      strokeParts(ctx, stitched.top, 0.04, 0.96, (i) => stitched.rows[i] % 3 === k);
+      strokeParts(ctx, stitched.top, 0.04, 0.96, (i) => sewn(i) && stitched.rows[i] % 3 === k);
     });
   } else if (settings.stitch === "run") {
     ctx.lineCap = "round";
     ctx.lineWidth = 0.42;
     ctx.strokeStyle = darker(name, 70);
-    strokeParts(ctx, stitched.top, 0, 1);
+    strokeParts(ctx, stitched.top, 0, 1, sewn);
     ctx.lineWidth = 0.3;
     ctx.strokeStyle = shades[0];
-    strokeParts(ctx, stitched.top, 0.08, 0.92);
+    strokeParts(ctx, stitched.top, 0.08, 0.92, sewn);
   } else {
     ctx.lineCap = "butt";
     ctx.lineWidth = Math.max(0.28, settings.densityMm * 1.3);
     shades.forEach((shade, k) => {
       ctx.strokeStyle = shade;
-      strokeParts(ctx, stitched.top, 0, 1, (i) => stitched.rows[i] % 3 === k);
+      strokeParts(ctx, stitched.top, 0, 1, (i) => sewn(i) && stitched.rows[i] % 3 === k);
     });
     // Thread sheen: the middle of each stitch catches the light; over foam the ends roll away from it.
     ctx.globalAlpha = puff ? 0.5 : 0.32;
     ctx.strokeStyle = lighter(name, 62);
-    strokeParts(ctx, stitched.top, puff ? 0.16 : 0.3, puff ? 0.46 : 0.6);
+    strokeParts(ctx, stitched.top, puff ? 0.16 : 0.3, puff ? 0.46 : 0.6, sewn);
     if (puff) {
       ctx.globalAlpha = 0.3;
       ctx.strokeStyle = darker(name, 55);
@@ -177,14 +201,21 @@ function paintThread(ctx: CanvasRenderingContext2D, o: RenderObject, scale: numb
   }
 }
 
-function paintXray(ctx: CanvasRenderingContext2D, o: RenderObject, scale: number) {
+export function paintXray(ctx: CanvasRenderingContext2D, o: RenderObject, scale: number) {
   const { stitched, settings } = o;
-  const name = THREADS.find((t) => t.id === settings.thread)!.token;
+  const name = o.color ?? THREADS.find((t) => t.id === settings.thread)!.token;
   const scaled = new Path2D();
   scaled.addPath(o.path, new DOMMatrix().scale(scale));
   ctx.globalAlpha = 0.16;
-  ctx.fillStyle = css(token(name));
-  ctx.fill(scaled, o.fillRule);
+  if (o.strokeMm) {
+    ctx.strokeStyle = css(colour(name));
+    ctx.lineWidth = o.strokeMm * scale;
+    ctx.lineJoin = "round";
+    ctx.stroke(scaled);
+  } else if (settings.stitch !== "run") {
+    ctx.fillStyle = css(colour(name));
+    ctx.fill(scaled, o.fillRule);
+  }
   ctx.globalAlpha = 1;
   ctx.lineCap = "round";
   ctx.strokeStyle = css(token("--color-accent-2"));
