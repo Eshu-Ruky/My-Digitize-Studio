@@ -28,6 +28,10 @@ CASES = {
   "puff_text": dict(mode="3d_puff", fmt="dst", w=110, h=40, text={"text": "ACE", "font_id": "archivo-black", "font_source": "builtin", "height_mm": 20, "color": "#1f3a5f"}),
   # White parts (#F8FAFC): the preview and thread list must keep them white (not pale blue).
   "wolf": dict(mode="standard", fmt="dst", w=100, h=105, art="wolf.svg"),
+  # Flat artwork with a dark silhouette at the back: the rim must sew as a satin
+  # border after the shapes on it, and the fills must not all run one way.
+  "bear": dict(mode="standard", fmt="dst", w=95, h=90, art="bear.svg"),
+  "crest": dict(mode="standard", fmt="dst", w=85, h=100, art="crest.svg"),
   "std_svg_text": dict(mode="standard", fmt="dst", w=100, h=90, art="logo.svg", text={"text": "SMITH", "font_id": "anton", "font_source": "builtin", "height_mm": 15}),
 }
 only = sys.argv[1:] or list(CASES)

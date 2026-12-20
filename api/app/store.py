@@ -48,6 +48,19 @@ class Store(Protocol):
     def download(self, bucket: str, path: str) -> bytes: ...
     # auth
     def user_id_for_access_token(self, token: str) -> str | None: ...
+    def account_for_access_token(self, token: str) -> dict | None:
+        """Who the sign-in proof belongs to: user_id, email, email_verified."""
+        ...
+    # the free first design (routers/free.py). False here = this store cannot
+    # record claims, so the offer is off.
+    supports_free_design: bool
+    def claim_free_design(self, keys: list[str], record: dict) -> bool:
+        """Record one free design under every key, all or nothing. False if
+        any key already has one. Two calls at once can never both win. Each
+        record's "kind" is its key's prefix (uid, mail, dev)."""
+        ...
+    def free_design_claimed(self, keys: list[str]) -> bool: ...
+    def count_free_designs(self, ip_hash: str, day: str) -> int: ...
 
 
 class SupabaseStore:
@@ -134,6 +147,29 @@ class SupabaseStore:
         user = getattr(resp, "user", None)
         return str(user.id) if user else None
 
+    def account_for_access_token(self, token: str) -> dict | None:
+        try:
+            user = getattr(self.client.auth.get_user(token), "user", None)
+        except Exception:
+            return None
+        if not user:
+            return None
+        return {"user_id": str(user.id), "email": getattr(user, "email", None),
+                "email_verified": bool(getattr(user, "email_confirmed_at", None))}
+
+    # The free first design is recorded in Firestore only. Supabase is the old
+    # setup, kept as a backup: the offer is off there.
+    supports_free_design = False
+
+    def claim_free_design(self, keys: list[str], record: dict) -> bool:
+        return False
+
+    def free_design_claimed(self, keys: list[str]) -> bool:
+        return True
+
+    def count_free_designs(self, ip_hash: str, day: str) -> int:
+        return 0
+
 
 class MemoryStore:
     """In-memory Store for tests and local UI work without Supabase."""
@@ -143,6 +179,8 @@ class MemoryStore:
         self.orders: dict[str, dict] = {}
         self.objects: dict[tuple[str, str], tuple[bytes, str]] = {}
         self.tokens: dict[str, str] = {}  # access token -> user id
+        self.accounts: dict[str, dict] = {}  # user id -> {"email", "email_verified"}
+        self.free_claims: dict[str, dict] = {}
 
     def insert_job(self, row: dict) -> dict:
         row = {"id": str(uuid.uuid4()), "created_at": now_iso(), "status": "queued",
@@ -226,6 +264,29 @@ class MemoryStore:
 
     def user_id_for_access_token(self, token: str) -> str | None:
         return self.tokens.get(token)
+
+    def account_for_access_token(self, token: str) -> dict | None:
+        user_id = self.tokens.get(token)
+        if not user_id:
+            return None
+        return {"user_id": user_id, "email": f"{user_id}@example.com", "email_verified": True,
+                **self.accounts.get(user_id, {})}
+
+    supports_free_design = True
+
+    def claim_free_design(self, keys: list[str], record: dict) -> bool:
+        if any(k in self.free_claims for k in keys):
+            return False
+        for k in keys:
+            self.free_claims[k] = {**record, "key": k, "kind": k.split("_", 1)[0], "created_at": now_iso()}
+        return True
+
+    def free_design_claimed(self, keys: list[str]) -> bool:
+        return any(k in self.free_claims for k in keys)
+
+    def count_free_designs(self, ip_hash: str, day: str) -> int:
+        return sum(1 for k, r in self.free_claims.items()
+                   if k.startswith("uid_") and r.get("ip_hash") == ip_hash and r.get("day") == day)
 
 
 _override: Any = None

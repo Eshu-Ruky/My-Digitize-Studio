@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     inkscape_bin: str = "inkscape"
     cli_timeout_seconds: int = 300
     max_concurrent_jobs: int = 2
+    # The per-shape decisions a digitizer makes (services/stitch_decisions.py):
+    # borders as satin sewn after their fill, a stitch direction for every fill,
+    # fabric settings. STITCH_DECISIONS=false sews every design the old way.
+    stitch_decisions: bool = True
 
     # ---- AI redraw for the Vectorize Artwork Upgrade (vectorizer/) ----
     # Address of the Unlimited-SVG service. Blank = off: the upgrade uses the
@@ -90,6 +94,12 @@ class Settings(BaseSettings):
     # line of redrawn lettering is sewn in the one that fits the customer's
     # letters best (services/stitch_fonts.py). Blank = off.
     stitch_fonts_dir: str = "/home/app/.config/inkscape/extensions/inkstitch/fonts/src"
+
+    # ---- The free first design (routers/free.py) ----
+    # The offer itself is switched in shared/pricing.json ("first_design_free"),
+    # which the website reads too. This caps free designs from one internet
+    # address in a day, against scripts that make accounts in bulk.
+    free_designs_per_ip_per_day: int = 3
 
     max_upload_mb: int = 25
     signed_url_seconds: int = 300

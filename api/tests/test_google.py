@@ -312,3 +312,20 @@ def test_migration_keeps_ids_owners_and_google_links(gstore):
     assert got["stitch_metadata"] == {"stops": [[1, 2]]}
     assert [j["id"] for j in gstore.list_jobs_for_user("5f0c-uuid")] == ["job-1"]
     assert file_keys(rows) == [("previews", "job-1/preview.png"), ("stitch-files", "job-1/design.dst")]
+
+
+def test_google_store_free_design_claims(gstore):
+    keys = ["uid_aaa", "mail_bbb", "dev_ccc"]
+    record = {"user_id": "uid-1", "job_id": "j1", "ip_hash": "ip1", "day": "2026-12-19"}
+    assert gstore.supports_free_design and gstore.free_design_claimed(keys) is False
+    assert gstore.claim_free_design(keys, record) is True
+    assert gstore.free_design_claimed(["uid_zzz", "mail_bbb"]) is True
+    # all or nothing: one key taken refuses the lot and writes none of the others
+    assert gstore.claim_free_design(["uid_new", "mail_bbb"], record) is False
+    assert gstore.free_design_claimed(["uid_new"]) is False
+    # the daily count is per claim (the account's record), not per key
+    assert gstore.count_free_designs("ip1", "2026-12-19") == 1
+    assert gstore.claim_free_design(["uid_new", "mail_new"], record) is True
+    assert gstore.count_free_designs("ip1", "2026-12-19") == 2
+    assert gstore.count_free_designs("ip1", "2026-12-20") == 0
+    assert gstore.free_design_claimed([]) is False

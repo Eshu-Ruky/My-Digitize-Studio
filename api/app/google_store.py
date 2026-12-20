@@ -31,6 +31,9 @@ log = logging.getLogger(__name__)
 
 JOBS = "digitize_jobs"
 ORDERS = "orders"
+# One document per key that has had its free first design: the account, the
+# mailbox behind it and the browser it was claimed from (routers/free.py).
+FREE_CLAIMS = "free_claims"
 
 # Stored as JSON text (see module docstring).
 JSON_FIELDS = ("color_overrides", "text_params", "stitch_metadata", "pipeline_log", "line_items")
@@ -48,7 +51,7 @@ JOB_DEFAULTS: dict[str, Any] = {
 ORDER_DEFAULTS: dict[str, Any] = {
     "status": "pending", "paid_at": None, "user_id": None, "session_token": None,
     "stripe_session_id": None, "stripe_payment_intent": None, "buyer_email": None,
-    "currency": "usd", "line_items": [], "vectorize_upgrade": False,
+    "currency": "usd", "line_items": [], "vectorize_upgrade": False, "kind": None,
 }
 
 FIREBASE_CERTS_URL = ("https://www.googleapis.com/robot/v1/metadata/x509/"
@@ -105,7 +108,8 @@ class FirebaseTokenVerifier:
                 self._fetched = time.time()
             return self._certs
 
-    def user_id(self, token: str) -> str | None:
+    def claims(self, token: str) -> dict | None:
+        """The checked contents of a sign-in proof, or None if it is not ours."""
         from google.auth import jwt
 
         if not token or not self.project_id:
@@ -117,8 +121,18 @@ class FirebaseTokenVerifier:
             return None
         if claims.get("iss") != f"https://securetoken.google.com/{self.project_id}":
             return None
-        uid = claims.get("sub")
-        return str(uid) if uid else None
+        return claims if claims.get("sub") else None
+
+    def user_id(self, token: str) -> str | None:
+        claims = self.claims(token)
+        return str(claims["sub"]) if claims else None
+
+    def account(self, token: str) -> dict | None:
+        claims = self.claims(token)
+        if not claims:
+            return None
+        return {"user_id": str(claims["sub"]), "email": claims.get("email"),
+                "email_verified": bool(claims.get("email_verified"))}
 
 
 class GoogleStore:
@@ -276,3 +290,43 @@ class GoogleStore:
     # -- auth ---------------------------------------------------------------
     def user_id_for_access_token(self, token: str) -> str | None:
         return self.verifier.user_id(token)
+
+    def account_for_access_token(self, token: str) -> dict | None:
+        account = getattr(self.verifier, "account", None)
+        if account is not None:
+            return account(token)
+        user_id = self.verifier.user_id(token)
+        return {"user_id": user_id, "email": None, "email_verified": False} if user_id else None
+
+    # -- the free first design ------------------------------------------------
+    supports_free_design = True
+
+    def claim_free_design(self, keys: list[str], record: dict) -> bool:
+        from google.api_core import exceptions
+
+        # create() refuses a document that exists, and a batch is all or
+        # nothing: two requests at once cannot both get a free design.
+        batch = self.db.batch()
+        now = now_iso()
+        for key in keys:
+            batch.create(self.db.collection(FREE_CLAIMS).document(key),
+                         {**record, "key": key, "kind": key.split("_", 1)[0], "created_at": now})
+        try:
+            batch.commit()
+        except (exceptions.Conflict, exceptions.FailedPrecondition):
+            return False
+        return True
+
+    def free_design_claimed(self, keys: list[str]) -> bool:
+        refs = [self.db.collection(FREE_CLAIMS).document(key) for key in keys]
+        return any(snap.exists for snap in self.db.get_all(refs)) if refs else False
+
+    def count_free_designs(self, ip_hash: str, day: str) -> int:
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        # equality filters only, so no composite index is needed
+        query = (self.db.collection(FREE_CLAIMS)
+                 .where(filter=FieldFilter("kind", "==", "uid"))
+                 .where(filter=FieldFilter("ip_hash", "==", ip_hash))
+                 .where(filter=FieldFilter("day", "==", day)).limit(50))
+        return sum(1 for _ in query.stream())

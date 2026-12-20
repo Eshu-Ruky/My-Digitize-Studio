@@ -43,6 +43,8 @@ export type Job = {
   is_paid: boolean;
   watermarked_preview_url: string | null;
 };
+/** The free first design for this visitor (GET /api/me/offer). */
+export type Offer = { free_design: "available" | "confirm_email" | "used" | "off"; email?: string };
 export type Order = {
   id: string;
   status: "pending" | "paid" | "refunded" | "expired";
@@ -51,6 +53,8 @@ export type Order = {
   line_items: { name: string; amount_cents: number }[];
   buyer_email: string | null;
   claimed: boolean;
+  /** The free first design: nothing was charged. */
+  free?: boolean;
   download_token: string | null;
   job: Job | null;
 };
@@ -136,6 +140,14 @@ export const api = {
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),
   checkout: (jobId: string) =>
     request<{ checkout_url: string; order_id: string }>("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ job_id: jobId }),
+    }),
+  offer: () => request<Offer>("/api/me/offer"),
+  /** Claim the free first design for a finished preview. Needs sign-in; no payment page. */
+  claimFree: (jobId: string) =>
+    request<{ order_id: string }>("/api/free-order", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ job_id: jobId }),
