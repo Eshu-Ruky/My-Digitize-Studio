@@ -382,3 +382,51 @@ def test_google_store_free_design_claims(gstore):
     assert gstore.count_free_designs("ip1", "2026-12-19") == 2
     assert gstore.count_free_designs("ip1", "2026-12-20") == 0
     assert gstore.free_design_claimed([]) is False
+
+
+# ---------------------------------------------------------------------------
+# Waking the worker while the customer fills in the form
+# ---------------------------------------------------------------------------
+def test_wake_worker_queues_one_named_call_per_slot(tasks_settings, monkeypatch):
+    fake = FakeTasks()
+    monkeypatch.setattr(job_queue.time, "time", lambda: 1_000_000.0)
+    assert job_queue.wake_worker(tasks_settings, fake) is True
+    parent, task = fake.created[0]
+    slot = int(1_000_000 // job_queue.WAKE_EVERY_SECONDS)
+    assert task["name"] == f"{parent}/tasks/wake-{slot}"
+    assert task["http_request"]["url"] == "https://worker.example.run.app/internal/warm"
+    assert task["http_request"]["oidc_token"]["audience"] == "https://worker.example.run.app"
+
+    class Taken(FakeTasks):
+        def create_task(self, parent, task):
+            raise RuntimeError("409 AlreadyExists")   # someone woke it in this slot
+    assert job_queue.wake_worker(tasks_settings, Taken()) is False
+
+
+def test_warm_endpoint_queues_a_wake_up(tasks_settings, store, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.routers.digitize.wake_worker", lambda settings: calls.append(settings) or True)
+    with TestClient(app) as c:
+        r = c.post("/api/warm")
+    assert r.status_code == 202 and r.json() == {"queued": True} and len(calls) == 1
+
+
+def test_worker_warm_route_runs_one_tiny_engine_job(tasks_settings, tmp_path):
+    from tests.conftest import cli_calls
+
+    worker = FastAPI()
+    worker.include_router(internal.router)
+    with TestClient(worker) as w:
+        r = w.post("/internal/warm")
+    assert r.status_code == 200 and r.json()["warm"] is True and r.json()["engine"] is True
+    assert [c[:2] for c in cli_calls(tmp_path)] == [["document", "open"], ["export", "file"]]
+
+
+def test_worker_warm_route_answers_even_without_an_engine(tasks_settings, monkeypatch):
+    monkeypatch.setenv("CLI_BIN", "/nonexistent/cli")
+    config.get_settings.cache_clear()
+    worker = FastAPI()
+    worker.include_router(internal.router)
+    with TestClient(worker) as w:
+        r = w.post("/internal/warm")
+    assert r.status_code == 200 and r.json()["engine"] is False

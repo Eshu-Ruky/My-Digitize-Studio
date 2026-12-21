@@ -19,7 +19,11 @@ steps:
   - id: worker
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: gcloud
+    # gen2: a full Linux micro-VM instead of the gVisor sandbox. Same price; faster CPU, and the
+    # stitch engine starts 30-40 programs per order, which the sandbox's emulated system calls
+    # slow down. Its slower start is covered by the wake-up the order form sends (/api/warm).
     args: ["run", "services", "update", "flossbox-worker", "--region", "${_REGION}", "--quiet",
+           "--execution-environment", "gen2",
            "--image", "${_REGION}-docker.pkg.dev/$PROJECT_ID/flossbox/api:${_TAG}"]
   - id: api
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim

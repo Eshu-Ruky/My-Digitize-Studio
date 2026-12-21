@@ -59,12 +59,13 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
     assert ["tools", "auto-run"] == calls[names.index("tools auto-run")][:2]
     s2s = calls[names.index("tools shapes-to-satin")]
     assert s2s[s2s.index("--ids") + 1] == "elem_1"  # 10 px square: 2.6 mm, satin
-    # lint's untrimmed jump got a trim, then lint ran again
+    # lint's untrimmed jump got a trim; lint isn't run again just to refresh its list
     trims = next(c for c in calls if c[:2] == ["params", "set"] and "--trim-after" in c)
     assert trims[trims.index("--ids") + 1] == "s1" and trims[-2:] == ["--trim-after", "true"]
+    assert not [f for f in job["stitch_metadata"]["lint_findings"] if f["check"] == "jump_untrimmed"]
     # the digitizer's decisions ran: fabric settings, then overlaps once the order is final
     assert names.index("document set-fabric") < names.index("tools sequence") < names.index("tools auto-overlap")
-    assert names.count("validate lint") == 2
+    assert names.count("validate lint") == 1
     assert "preview realistic" in names and "preview generate" not in names
     assert "tools puff" not in names
     prep = calls[names.index("document prep")]
@@ -530,3 +531,56 @@ def test_vectorizer_client_sends_the_picture_and_reads_the_svg(tmp_path, monkeyp
         with pytest.raises(ai_vectorizer.VectorizerUnavailable):
             ai_vectorizer.redraw(picture, settings)
     assert ai_vectorizer.enabled(settings) and not ai_vectorizer.enabled(Settings(vectorizer_url=" "))
+
+
+def test_the_preview_is_published_before_the_all_formats_zip(client, store, tmp_path, monkeypatch):
+    """The zip costs an engine run nobody needs before they've seen the preview and paid."""
+    from app.services import digitizer as d
+
+    seen = {}
+    real_bundle = d.Digitizer.bundle
+
+    def bundle(self):
+        seen.update(store.jobs[self.spec.job_id])   # the row as it stood while the zip was made
+        return real_bundle(self)
+
+    monkeypatch.setattr(d.Digitizer, "bundle", bundle)
+    job_id = upload(client).json()["job_id"]
+    assert seen["status"] == "preview_ready" and seen["preview_path"] and seen["stitch_file_path"]
+    assert seen["stitch_bundle_path"] is None and seen["stitch_metadata"]["bundle_pending"] is True
+    job = store.jobs[job_id]
+    assert job["stitch_bundle_path"] == f"{job_id}/design-all-formats.zip"
+    assert "bundle_pending" not in job["stitch_metadata"]
+    timing = job["pipeline_log"][-1]
+    assert timing["step"] == "timing" and timing["job_seconds"] >= 0
+    assert timing["waited_for_worker_seconds"] is not None
+
+
+def test_download_says_the_zip_is_coming_while_it_is_made(client, store):
+    job_id = upload(client).json()["job_id"]
+    store.jobs[job_id].update(is_paid=True, stitch_bundle_path=None,
+                              stitch_metadata={**store.jobs[job_id]["stitch_metadata"], "bundle_pending": True})
+    r = client.get(f"/api/jobs/{job_id}/download?bundle=true", headers=H())
+    assert r.status_code == 409 and "still being made" in r.json()["detail"]
+    assert client.get(f"/api/jobs/{job_id}/download", headers=H()).status_code == 200
+    # a zip that failed for good is just missing
+    store.jobs[job_id]["stitch_metadata"].pop("bundle_pending")
+    assert client.get(f"/api/jobs/{job_id}/download?bundle=true", headers=H()).status_code == 404
+
+
+def test_a_failed_zip_never_fails_the_order(client, store, monkeypatch):
+    from app.services import digitizer as d
+
+    def boom(self):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(d.Digitizer, "bundle", boom)
+    job_id = upload(client).json()["job_id"]
+    job = store.jobs[job_id]
+    assert job["status"] == "preview_ready" and job["stitch_bundle_path"] is None
+    assert "bundle_pending" not in job["stitch_metadata"]
+
+
+def test_warm_is_a_no_op_without_cloud_tasks(client):
+    r = client.post("/api/warm")
+    assert r.status_code == 202 and r.json() == {"queued": False}

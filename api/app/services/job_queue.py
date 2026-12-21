@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 
 from fastapi import BackgroundTasks
@@ -29,6 +30,10 @@ log = logging.getLogger(__name__)
 INPUTS_PREFIX = "inputs"
 # Cloud Tasks allows an HTTP task up to 30 minutes.
 TASK_DEADLINE_SECONDS = 1800
+# Wake-up calls (wake_worker): at most one per this many seconds, however many
+# customers start an order. Cloud Tasks refuses a second task with the same name.
+WAKE_EVERY_SECONDS = 120
+WAKE_DEADLINE_SECONDS = 60
 
 
 def input_key(job_id: str, filename: str) -> str:
@@ -46,6 +51,42 @@ def start_job(job_id: str, ws: Workspace, *, settings: Settings, store: Store,
                      "application/octet-stream")
     ws.remove()  # this API instance is done with it; the worker fetches the copy
     _create_task(job_id, settings, task_client)
+
+
+def wake_worker(settings: Settings, client=None) -> bool:
+    """Start a stitch worker while the customer is still filling in the order form.
+
+    The worker scales to zero when idle, and starting one (the engine image,
+    Inkscape, the first engine run) is part of what a customer waits for after
+    pressing the button. This queues a call to the worker's `/internal/warm`, so
+    by the time the order arrives an instance is up. One call per
+    WAKE_EVERY_SECONDS at most (a named task); every failure is ignored: waking
+    up is only ever a head start. True when a call was queued.
+    """
+    if settings.job_runner != "cloud_tasks" or not (
+            settings.tasks_queue and settings.tasks_worker_url and settings.tasks_service_account):
+        return False
+    try:
+        if client is None:
+            from google.cloud import tasks_v2
+
+            client = tasks_v2.CloudTasksClient()
+        worker = settings.tasks_worker_url.rstrip("/")
+        slot = int(time.time() // WAKE_EVERY_SECONDS)
+        client.create_task(parent=settings.tasks_queue, task={
+            "name": f"{settings.tasks_queue}/tasks/wake-{slot}",
+            "http_request": {
+                "http_method": "POST",
+                "url": f"{worker}/internal/warm",
+                "oidc_token": {"service_account_email": settings.tasks_service_account,
+                               "audience": worker},
+            },
+            "dispatch_deadline": {"seconds": WAKE_DEADLINE_SECONDS},
+        })
+        return True
+    except Exception as exc:  # AlreadyExists (someone woke it this slot), quota, anything
+        log.info("worker wake-up not queued: %s", type(exc).__name__)
+        return False
 
 
 def _create_task(job_id: str, settings: Settings, client=None, path: str | None = None) -> None:

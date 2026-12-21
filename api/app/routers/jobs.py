@@ -62,6 +62,10 @@ def download(
         raise HTTPException(status_code=402, detail="This design hasn't been purchased yet.")
 
     key = job.get("stitch_bundle_path") if bundle else job.get("stitch_file_path")
+    if not key and bundle and (job.get("stitch_metadata") or {}).get("bundle_pending"):
+        # the preview is published before the zip is made (services/digitizer.py run_digitize_job)
+        raise HTTPException(status_code=409, detail="The all-formats zip is still being made. "
+                                                    "Please try again in a few seconds.")
     if not key:
         raise HTTPException(status_code=404, detail="File not available")
     name = key.rsplit("/", 1)[-1]
