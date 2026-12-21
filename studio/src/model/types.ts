@@ -143,6 +143,18 @@ export interface StitchObject {
   text?: TextSpec;
   /** Objects sharing a group id select and move together. */
   group?: string;
+  /** Stitches this part came from (an opened stitch file made editable). See engine/kept.ts. */
+  kept?: KeptStitches;
+}
+
+/** A part's original stitches and the shape and settings they were made for. */
+export interface KeptStitches {
+  /** Flat [x, y, cmd, …], like Geometry 'stitches'. */
+  data: number[];
+  type: StitchType;
+  geometry: Geometry;
+  params: ObjectParams;
+  advanced?: AdvancedParams;
 }
 
 export interface Thread {

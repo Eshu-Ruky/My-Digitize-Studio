@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usesKeptStitches } from '../../engine/kept';
 import { Icon } from '../../components/Icon';
 import { IconButton, NumberInput, ParamRow, SegmentedControl, Select, Switch, toast } from '../../components/ui';
 import { resolveParams } from '../../engine/objects';
@@ -185,6 +186,7 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
           <Icon name="lock-closed" small /> Locked
         </p>
       )}
+      {o.kept && <KeptNote o={o} readOnly={readOnly} />}
       <fieldset disabled={disabled || readOnly} className="props-body">
         <SegmentedControl<StitchType>
           label="Stitch type"
@@ -426,6 +428,32 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
         {advanced && <AdvancedSection o={o} />}
       </fieldset>
     </section>
+  );
+}
+
+/** Parts made editable from a stitch file sew their original stitches until they are changed. */
+function KeptNote({ o, readOnly }: { o: StitchObject; readOnly: boolean }) {
+  if (usesKeptStitches(o)) {
+    return <p className="prop-hint kept-note">Sewn with its original stitches. Moving or turning keeps them; a new shape, size or stitch setting restitches it here.</p>;
+  }
+  const k = o.kept!;
+  const restore = () =>
+    useEditor.getState().update(
+      (p) => ({
+        ...p,
+        objects: p.objects.map((x) => (x.id === o.id ? { ...x, type: k.type, geometry: k.geometry, params: k.params, advanced: k.advanced ?? x.advanced } : x)),
+      }),
+      { dirty: [o.id] },
+    );
+  return (
+    <p className="prop-hint kept-note">
+      Restitched here after your changes.{' '}
+      {!readOnly && !o.locked && (
+        <button className="btn small" onClick={restore}>
+          Put back the original stitches
+        </button>
+      )}
+    </p>
   );
 }
 
@@ -772,6 +800,12 @@ export function DesignSection() {
               options={gridSizes(project.units).map((g) => ({ value: String(g.value), label: g.label }))}
               onChange={(v) => s.setGrid({ size: Number(v) })}
             />
+          </div>
+          <label htmlFor="underneath" className="prop-label">
+            Underlay
+          </label>
+          <div className="grid-row">
+            <Switch id="underneath" label="Show stitches underneath in Realistic" checked={grid.underneath} onChange={(v) => s.setGrid({ underneath: v })} />
           </div>
           <span className="prop-label">Snap</span>
           <div className="chips-row">

@@ -54,6 +54,7 @@ const EXTRA: Record<string, string> = {
   guides: '<path d="M12 2v20M2 12h20" stroke-dasharray="2 2"/><rect x="6" y="6" width="6" height="6" rx="1"/>',
   shirt: '<path d="M9 4c.6 1.4 1.7 2 3 2s2.4-.6 3-2l5 2.5-1.8 4-2.2-1V20H8V9.5l-2.2 1L4 6.5z"/>',
   home: '<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 };
 

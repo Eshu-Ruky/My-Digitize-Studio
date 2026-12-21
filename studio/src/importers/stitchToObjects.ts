@@ -79,13 +79,19 @@ export function stitchesToObjects(o: StitchObject): StitchObject[] {
     const c = classify(pts);
     n++;
     const base = { thread: o.thread, visible: true, locked: false, advanced: { tieIn: true, tieOff: true } };
+    // Keep the original stitches with the part: they are sewn until the part is changed.
+    const data = roundPts(pts).flatMap(([x, y]) => [x, y, CMD.STITCH]);
+    const keep = (obj: StitchObject): StitchObject => ({
+      ...obj,
+      kept: { data, type: obj.type, geometry: obj.geometry, params: obj.params, advanced: obj.advanced },
+    });
     if (c.kind === 'run') {
       const line = simplify(pts, 2) as P[];
-      out.push({ ...base, id: newId('o'), name: `${o.name} run ${n}`, type: 'run', geometry: { kind: 'polyline', points: roundPts(line) }, params: { stitchLength: 25 } });
+      out.push(keep({ ...base, id: newId('o'), name: `${o.name} run ${n}`, type: 'run', geometry: { kind: 'polyline', points: roundPts(line) }, params: { stitchLength: 25 } }));
       continue;
     }
     const areas = normalizeAreas(c.area, 'nonzero');
-    out.push({
+    out.push(keep({
       ...base,
       id: newId('o'),
       name: `${o.name} ${c.kind} ${n}`,
@@ -95,7 +101,7 @@ export function stitchesToObjects(o: StitchObject): StitchObject[] {
         parts: areas.map((a) => ({ points: roundPts(simplifyRing(a.outer, 1.5) as P[]), holes: a.holes.map((h) => roundPts(simplifyRing(h, 1.5) as P[])) })),
       },
       params: c.kind === 'fill' ? { angleDeg: c.angleDeg } : {},
-    });
+    }));
   }
   return out;
 }

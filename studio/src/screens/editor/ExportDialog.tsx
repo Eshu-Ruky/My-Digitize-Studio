@@ -1,47 +1,34 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { Dialog, Select, toast } from '../../components/ui';
-import { generatePlan } from '../../engine/plan';
-import { zip } from '../../export/zip';
-import { batchFiles, parseNames } from '../../export/batch';
-import { sectionProject, splitDesign } from '../../model/split';
+import { Dialog, toast } from '../../components/ui';
 import { saveDesign } from '../../storage/projectFile';
 import { appliqueCutSvg } from '../../export/cutFile';
 import { colorBlockStats, colorSheetPdf, downloadBytes, encodeFormat, fileBaseName } from '../../export/export';
 import { FORMATS } from '../../formats';
-import type { FileFormat, Project } from '../../model/types';
+import type { FileFormat } from '../../model/types';
 import { fmtInt, fmtLen, sewMinutes } from '../../model/units';
-import { FLAT_HOOPS, getMachine, hoopLabel, THREAD_CHARTS } from '../../presets';
+import { getMachine, hoopLabel, THREAD_CHARTS } from '../../presets';
 import { backgroundEngine } from '../../engine/client';
+import { designImage } from '../../render/stitchRender';
+import { exportToSite } from '../../site';
 import { useEditor } from '../../store/editor';
 
-const ORDER: FileFormat[] = ['PES', 'DST', 'JEF', 'EXP', 'VP3', 'XXX', 'HUS'];
-
-/** Start with splitting when the design is bigger than its hoop. */
-function outOfHoopInit(project: Project): boolean {
-  return useEditor.getState().warnings.some((w) => w.kind === 'out-of-hoop') && project.objects.length > 0;
-}
+// The formats the site's order makes (api/app/routers/studio.py); the zip has all four.
+const ORDER: FileFormat[] = ['PES', 'DST', 'JEF', 'EXP'];
 
 export function ExportDialog({ onClose }: { onClose(): void }) {
   const project = useEditor((s) => s.project)!;
   const plan = useEditor((s) => s.plan)!;
   const warnings = useEditor((s) => s.warnings);
   const machineFormat = project.machine.defaultFormat;
-  const [format, setFormat] = useState<FileFormat>(machineFormat ?? 'PES');
+  const [format, setFormat] = useState<FileFormat>(machineFormat && ORDER.includes(machineFormat) ? machineFormat : 'PES');
   const [name, setName] = useState(fileBaseName(project));
   const [sheet, setSheet] = useState(true);
   const [json, setJson] = useState(false);
   const hasApplique = project.objects.some((o) => o.visible && o.type === 'applique');
   const [cut, setCut] = useState(true);
   const [thumb, setThumb] = useState<string | undefined>();
-  const [splitHoop, setSplitHoop] = useState<string>(outOfHoopInit(project) ? FLAT_HOOPS[FLAT_HOOPS.length - 1].id : 'none');
-  const hoopFor = FLAT_HOOPS.find((x) => x.id === splitHoop);
-  const textObjs = project.objects.filter((o) => o.visible && o.text);
-  const [batch, setBatch] = useState(false);
-  const [batchId, setBatchId] = useState(textObjs[0]?.id ?? '');
-  const [namesText, setNamesText] = useState('');
-  const names = parseNames(namesText);
-  const split = useMemo(() => (hoopFor ? splitDesign(project, hoopFor) : null), [project, hoopFor]);
+  const [sending, setSending] = useState(false);
   useEffect(() => {
     let alive = true;
     void backgroundEngine()
@@ -62,33 +49,25 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const blocks = colorBlockStats(project, plan);
   const size = `${fmtLen(w, units)} × ${fmtLen(h, units)} ${units}`;
 
+  // Saving a machine file is paid, the first one free (Ruky, 2026-12-21): the design goes
+  // to the site, which shows its price, the free claim or checkout, then the download.
   const download = async () => {
+    setSending(true);
     try {
       const base = name.trim() || 'design';
-      if (batch && names.length) {
-        const files = await batchFiles(project, batchId, names, format, base);
-        downloadBytes(zip(files), `${base}-${files.length}-names.zip`, 'application/zip');
-      } else if (split && hoopFor && split.sections.length > 1) {
-        const n = split.sections.length;
-        const files = split.sections.map((sec) => {
-          const sp = sectionProject(project, split, sec, hoopFor);
-          return { name: `${base}-${sec.index + 1}-of-${n}.${info.ext}`, data: encodeFormat(format, sp, generatePlan(sp)) };
-        });
-        downloadBytes(zip(files), `${base}-${n}-hoopings.zip`, 'application/zip');
-      } else if (split && hoopFor) {
-        const sp = sectionProject(project, split, split.sections[0], hoopFor);
-        downloadBytes(encodeFormat(format, sp, generatePlan(sp)), `${base}.${info.ext}`);
-      } else downloadBytes(encodeFormat(format, project, plan), `${base}.${info.ext}`);
+      const img = designImage(project, plan, 8);
+      const picture = img ? await (await fetch(img.url)).blob() : null;
+      const next = await exportToSite(encodeFormat('VP3', project, plan), picture, base, format);
       if (sheet) downloadBytes(await colorSheetPdf(project, plan, thumb), `${base}-color-sheet.pdf`, 'application/pdf');
       if (hasApplique && cut) {
         const svg = appliqueCutSvg(project.objects.filter((o) => o.visible));
         if (svg) downloadBytes(svg, `${base}-applique-cut.svg`, 'image/svg+xml');
       }
       if (json) await saveDesign(project);
-      toast(`Downloaded ${base}.${info.ext}`);
-      onClose();
+      window.location.assign(next);
     } catch (e) {
-      toast(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      toast(`Could not continue: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      setSending(false);
     }
   };
 
@@ -104,9 +83,9 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           <button className="btn page" onClick={onClose}>
             Cancel
           </button>
-          <button className="btn page pri" onClick={download} disabled={!plan.stitchCount || (batch && !names.length)}>
+          <button className="btn page pri" onClick={download} disabled={!plan.stitchCount || sending}>
             <Icon name="export" small />
-            {batch && names.length ? `Download ${names.length} ${format} files` : `Download ${format}`}
+            {sending ? 'Saving your design…' : `Continue to download ${format}`}
           </button>
         </>
       }
@@ -131,27 +110,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
               </button>
             ))}
           </div>
-          <div className="prop-grid two ex-split">
-            <label htmlFor="hooping" className="prop-label">
-              Hooping
-            </label>
-            <Select
-              id="hooping"
-              value={splitHoop}
-              onChange={setSplitHoop}
-              options={[
-                { value: 'none', label: `One hooping (${hoopLabel(project.hoop)} mm)` },
-                ...FLAT_HOOPS.map((x) => ({ value: x.id, label: `Split for ${hoopLabel(x)} mm` })),
-              ]}
-            />
-          </div>
-          {split && (
-            <p className="meta split-note" role="status">
-              {split.sections.length === 1 ? 'Fits in one hooping.' : `${split.sections.length} hoopings (${split.cols} × ${split.rows}), with alignment marks. Downloads as a zip.`}
-              {split.oversize.length > 0 && ` ${split.oversize.length} object${split.oversize.length === 1 ? ' is' : 's are'} too big for one hooping.`}
-            </p>
-          )}
-          {outOfHoop && !split ? (
+          {outOfHoop ? (
             <div className="compat bad" role="alert">
               <Icon name="error" />
               <div>
@@ -182,29 +141,9 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             <input id="fname" value={name} onChange={(e) => setName(e.target.value.replace(/[\\/:*?"<>|]/g, ''))} onKeyDown={(e) => e.stopPropagation()} />
             <span className="mono ext">.{info.ext}</span>
           </div>
-          {textObjs.length > 0 && (
-            <label className="check">
-              <input type="checkbox" checked={batch} onChange={(e) => setBatch(e.target.checked)} />
-              Batch names (one file per name)
-            </label>
-          )}
-          {batch && textObjs.length > 0 && (
-            <div className="batch">
-              {textObjs.length > 1 && (
-                <Select id="batchobj" label="Lettering to replace" value={batchId} onChange={setBatchId} options={textObjs.map((o) => ({ value: o.id, label: o.name }))} />
-              )}
-              <textarea
-                className="input batch-names"
-                aria-label="Names, one per line"
-                placeholder={'Ava\nNoah\nMia'}
-                rows={5}
-                value={namesText}
-                onChange={(e) => setNamesText(e.target.value)}
-                onKeyDown={(e) => e.stopPropagation()}
-              />
-              <span className="meta">{names.length} names</span>
-            </div>
-          )}
+          <p className="ex-price-note">
+            <Icon name="check-circle" small /> Your first machine file is free when you sign in. You'll see the price, if any, before you pay.
+          </p>
           <label className="check">
             <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />
             Also download a printable color sheet (PDF)

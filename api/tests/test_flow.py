@@ -74,6 +74,10 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
     # someone else can't see it, and it's not downloadable before payment
     assert client.get(f"/api/jobs/{job_id}", headers=H("guest-ffffffffffffffff")).status_code == 404
     assert client.get(f"/api/jobs/{job_id}/download", headers=H()).status_code == 402
+    # ...but its owner may open it in the Design Studio: editing is free, saving is paid
+    r = client.get(f"/api/jobs/{job_id}/studio-file", headers=H())
+    assert r.status_code == 200 and r.content
+    assert client.get(f"/api/jobs/{job_id}/studio-file", headers=H("guest-ffffffffffffffff")).status_code == 404
 
     created = {}
 
@@ -110,6 +114,10 @@ def test_standard_svg_end_to_end(client, store, tmp_path, monkeypatch):
                    headers={"X-Order-Token": order["download_token"]})
     assert r.status_code == 200 and r.json()["filename"] == "design-all-formats.zip"
     assert client.get(f"/api/jobs/{job_id}/download", headers={"X-Order-Token": "wrong"}).status_code == 404
+
+    # once the zip exists the studio gets its PES (PES keeps the thread colours)
+    r = client.get(f"/api/jobs/{job_id}/studio-file", headers=H())
+    assert r.status_code == 200 and r.headers["content-disposition"].endswith('.pes"')
 
 
 def test_puff_with_text_puffs_art_and_text_after_sequencing(client, tmp_path):

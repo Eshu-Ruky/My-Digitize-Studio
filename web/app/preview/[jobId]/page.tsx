@@ -226,7 +226,12 @@ export default function PreviewPage() {
             )}
             {error && <p role="alert" className="mt-2 text-sm font-semibold text-thread">{error}</p>}
           </div>
-          <Link href="/" className="inline-block font-semibold text-navy underline">Start over with different artwork</Link>
+          {job.artwork_kind === "studio" ? (
+            // Made in the Design Studio (a separate app at /studio, so a plain link). The design stays saved there.
+            <a href="/studio" className="inline-block font-semibold text-navy underline">Back to the Design Studio</a>
+          ) : (
+            <Link href="/" className="inline-block font-semibold text-navy underline">Start over with different artwork</Link>
+          )}
         </div>
       </div>
     </Shell>

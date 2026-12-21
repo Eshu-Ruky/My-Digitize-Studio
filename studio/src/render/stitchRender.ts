@@ -1,4 +1,5 @@
 import { hexToRgb, rgbToHex } from '../model/project';
+import { underneathStitches } from './underneath';
 import { CMD, type Project, type StitchPlan } from '../model/types';
 import { getFabric, type FabricPreset } from '../presets';
 
@@ -62,7 +63,7 @@ export function blockStarts(plan: StitchPlan): number[] {
   return starts;
 }
 
-function buildRange(plan: StitchPlan, start: number, end: number, hex: string, hidden?: Set<number>, only?: Set<number>): BlockPaths {
+function buildRange(plan: StitchPlan, start: number, end: number, hex: string, hidden?: Set<number>, only?: Set<number>, under?: Uint8Array): BlockPaths {
   const buckets = Array.from({ length: BUCKETS }, () => new Path2D());
   const all = new Path2D();
   const jumps = new Path2D();
@@ -72,6 +73,7 @@ function buildRange(plan: StitchPlan, start: number, end: number, hex: string, h
     const c = cmds[i];
     if (hidden && obj[i] >= 0 && hidden.has(obj[i])) continue;
     if (only && !only.has(obj[i])) continue;
+    if (under && under[i]) continue;
     const x0 = xs[i - 1];
     const y0 = ys[i - 1];
     const x1 = xs[i];
@@ -96,12 +98,14 @@ function buildRange(plan: StitchPlan, start: number, end: number, hex: string, h
 
 /**
  * `hidden` holds object indexes to leave out (e.g. text being edited in place);
- * `only` keeps just those objects (e.g. the ones being dragged).
+ * `only` keeps just those objects (e.g. the ones being dragged);
+ * `hideUnderneath` leaves out stitches that later stitching covers (underlay, travel).
  */
-export function buildPathCache(project: Project, plan: StitchPlan, hidden?: Set<number>, only?: Set<number>): PathCache {
+export function buildPathCache(project: Project, plan: StitchPlan, hidden?: Set<number>, only?: Set<number>, hideUnderneath = false): PathCache {
   const colors = blockColors(project, plan);
   const starts = blockStarts(plan);
-  const blocks = starts.map((s, i) => buildRange(plan, s, i + 1 < starts.length ? starts[i + 1] : plan.cmds.length, colors[i] ?? '#888888', hidden, only));
+  const under = hideUnderneath ? underneathStitches(plan) : undefined;
+  const blocks = starts.map((s, i) => buildRange(plan, s, i + 1 < starts.length ? starts[i + 1] : plan.cmds.length, colors[i] ?? '#888888', hidden, only, under));
   return { plan, blocks };
 }
 
@@ -264,7 +268,8 @@ export function drawThumbnail(project: Project, plan: StitchPlan, width = 400, h
   const cy = (b.minY + b.maxY) / 2;
   ctx.setTransform(scale, 0, 0, scale, width / 2 - cx * scale, height / 2 - cy * scale);
   fillFabric(ctx, project.fabricPreset, null, scale);
-  drawBlocks(ctx, buildPathCache(project, plan).blocks, scale < 0.6 && project.source === 'stitch-file' ? 'stitches' : 'realistic', scale);
+  const style = scale < 0.6 && project.source === 'stitch-file' ? 'stitches' : 'realistic';
+  drawBlocks(ctx, buildPathCache(project, plan, undefined, undefined, style === 'realistic').blocks, style, scale);
   return c;
 }
 
@@ -305,6 +310,6 @@ export function designImage(project: Project, plan: StitchPlan, pxPerMm = 8): { 
   const ctx = c.getContext('2d');
   if (!ctx) return null;
   ctx.setTransform(scale, 0, 0, scale, (pad - b.minX) * scale, (pad - b.minY) * scale);
-  drawBlocks(ctx, buildPathCache(project, plan).blocks, 'realistic', scale);
+  drawBlocks(ctx, buildPathCache(project, plan, undefined, undefined, true).blocks, 'realistic', scale);
   return { url: c.toDataURL('image/png'), wMm: (b.maxX - b.minX + 2 * pad) / 10, hMm: (b.maxY - b.minY + 2 * pad) / 10 };
 }
