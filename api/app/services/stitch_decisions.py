@@ -22,6 +22,19 @@ Where the rules come from (2026-12-19 review, sources in the pull request):
   Elliott, Impressions "Digitizing Realistic Designs"; Wilcom auto-digitizing
   notes; embroidery-digitization skill, sections 3 and 16);
 * the two halves of a mirrored design (a face, a crest) get mirrored angles.
+
+Added from the digitizing rulebook (project document, 2026-12-20; entry
+numbers in brackets so a rule can be traced to its sources):
+* a fill sewn over another fill: the lower one is cut away under it, keeping
+  only an overlap band at the edge, so the design doesn't stack layer on layer
+  and turn stiff (B4, X7, Q3, O17); a satin sewn over a fill keeps the fill
+  whole underneath (D9);
+* a fill with satin columns sewn on top of it (letters, bars, details) turns
+  its rows well away from their stitches, so the satin edges don't sink into
+  the fill's rows (L23, O16);
+* among the angles a rule allows, a fill takes one whose rows cross it in one
+  piece, so it sews in as few sections as possible and no seam shows where
+  two sections of rows meet (O14, X10).
 """
 from __future__ import annotations
 
@@ -60,6 +73,33 @@ SPLIT_SEAM_OVERLAP_MM = 0.5
 ELONGATED = 1.6          # long side / short side of the tightest box
 MIRROR_MATCH = 0.85      # overlap of a shape with its neighbour's mirror image
 TOUCH_MM = 0.3
+# Broken rows (split_rows): scanned every 1 mm, at most 60 lines a shape;
+# pieces shorter than a stitch don't count; shares within 10 % are equal.
+SPLIT_SCAN_MM = 1.0
+SPLIT_SCAN_ROWS = 60
+SPLIT_MIN_PIECE_MM = 1.0
+SPLIT_ROWS_STEP = 0.1
+SPLIT_ROWS_BAD = 3   # 30 % of rows broken or more (in steps of SPLIT_ROWS_STEP)
+# Cutting a fill away under a later fill. The band kept under the upper
+# fill's edge: 1 mm (B4's highlight margin, the low end of B5's 1-2 mm). Only
+# holes worth a cut are made: a small hole costs more travel round it than
+# it saves (the CLI's auto-knockout found the same), and a cut that splits
+# the lower fill into islands adds trims (O1), so neither is made.
+CUT_OVERLAP_MM = 1.0
+CUT_MIN_AREA_MM2 = 25.0
+CUT_MIN_WIDTH_MM = 3.0
+FILL_MIN_WIDTH_MM = 2.0   # D1: the shortest safe fill stitch
+# Satin-sized shapes, as digitizer.py chooses them (SATIN_LIMITS_MM): mean and
+# inscribed width in mm at or under which a filled shape sews as a satin.
+SATIN_LIMIT_MM = (7.0, 9.0)
+# A satin on top of a fill: how much it must overlap the fill to count, and
+# the rows offered when its stitches already take the usual angles. 40 and
+# 140 sit 40-50 degrees from both level and upright satin stitches (L23 turns
+# the fill 45 degrees from upright letters) without landing on 45 itself.
+SATIN_ON_TOP_MM2 = 1.0
+SATIN_ON_TOP_SHARE = 0.5
+LETTERING_MIN_SATINS = 3
+CLEAR_OF_SATIN = (140.0, 40.0)
 RIGHT_HALF = "_right"  # id suffix of the right half of a shape sewn as two halves
 
 
@@ -78,7 +118,16 @@ class Shape:
     after: str | None = None     # a border sews right after this shape
     angle: float | None = None
     split_x: float | None = None  # sew as a left and a right half, mirrored angles
+    satin: bool = False          # sews as a satin column (by width), not as a fill
+    cut_geom: object = None      # a fill with the part under later fills cut away
+    cut_under: list[str] = field(default_factory=list)  # the fills it is cut away under
+    satins_on_top: list[str] = field(default_factory=list)
     why: str = ""
+
+    @property
+    def sew_geom(self):
+        """The area that will be stitched (after any cut)."""
+        return self.cut_geom if self.cut_geom is not None else self.geom
 
     def facts(self) -> dict:
         out = {"role": self.role, "why": self.why}
@@ -88,6 +137,11 @@ class Shape:
             out["after"] = self.after
         if self.split_x is not None:
             out["split_down_the_middle"] = True
+        if self.cut_geom is not None:
+            out["cut_under"] = self.cut_under
+            out["cut_mm2"] = round(self.geom.area - self.cut_geom.area, 1)
+        if self.satins_on_top:
+            out["satins_on_top"] = self.satins_on_top
         return out
 
 
@@ -117,7 +171,8 @@ class Plan:
 
     @property
     def restructures(self) -> bool:
-        return any(s.role in ("border", "hidden") or s.split_x is not None for s in self.shapes)
+        return any(s.role in ("border", "hidden") or s.split_x is not None or s.cut_geom is not None
+                   for s in self.shapes)
 
     def log(self) -> dict:
         return {s.id: s.facts() for s in self.shapes}
@@ -257,6 +312,110 @@ def assign_roles(shapes: list[Shape]) -> None:
                  f"a satin border sewn after them, not a whole fill under them")
 
 
+def split_rows(geom, angle: float) -> float:
+    """Share of a fill's rows at ``angle`` that the shape breaks into more than
+    one piece. The engine sews a broken row's pieces in separate sections, and
+    where two sections meet a seam shows (wolf cheek, 2026-12-21: 35 % of rows
+    broken at 107 degrees and a line down the fill, none at 62). A digitizer
+    sews a fill in as few sections as possible (O14)."""
+    from shapely import affinity
+    from shapely.geometry import LineString
+
+    if geom is None or geom.is_empty:
+        return 0.0
+    # engine angles run counter-clockwise on the page, whose y runs down:
+    # turning the shape by +angle lays its rows level
+    g = affinity.rotate(geom, angle, origin="centroid")
+    minx, miny, maxx, maxy = g.bounds
+    step = max(SPLIT_SCAN_MM, (maxy - miny) / SPLIT_SCAN_ROWS)
+    rows = broken = 0
+    y = miny + step / 2
+    while y < maxy:
+        cut = g.intersection(LineString([(minx - 1, y), (maxx + 1, y)]))
+        pieces = sum(1 for p in getattr(cut, "geoms", [cut]) if p.length >= SPLIT_MIN_PIECE_MM)
+        if pieces:
+            rows += 1
+            broken += pieces > 1
+        y += step
+    return broken / rows if rows else 0.0
+
+
+def mark_satins(shapes: list[Shape], satin_limit: tuple[float, float] = SATIN_LIMIT_MM) -> None:
+    """Which shapes will sew as satin columns: lines with body, and filled
+    shapes narrow enough (the same width rule digitizer.py applies after the
+    plan). Borders are satins too, but sew round the edge, not on top."""
+    for s in shapes:
+        if s.role == "line":
+            s.satin = s.stroke_width_mm >= SATIN_STROKE_MIN_MM
+        elif s.role == "fill":
+            mean, inscribed = widths(s.geom)
+            s.satin = mean <= satin_limit[0] and inscribed <= satin_limit[1]
+
+
+def _pieces(geom) -> list:
+    return [p for p in getattr(geom, "geoms", [geom]) if p.geom_type == "Polygon" and not p.is_empty]
+
+
+def assign_cuts(shapes: list[Shape], satin_limit: tuple[float, float] = SATIN_LIMIT_MM) -> None:
+    """Cut each fill away under the fills sewn over it, keeping an overlap band.
+
+    A digitizer doesn't sew a fill and then a second fill on top of it: two
+    full layers make a stiff, board-like patch, break needles and cost
+    stitches (X6, X7; a design is one layer, two where things overlap, three at
+    most: Q3). The lower fill is cut out under the upper one, leaving a band
+    under its edge so pull can't open a gap (B4, X2). A satin over a fill is
+    different: it sews on the unbroken fill (D9), so satins never cut.
+    """
+    from shapely.ops import unary_union
+
+    for s in shapes:
+        if s.role != "fill" or s.satin:
+            continue
+        covers = [t for t in shapes[s.order + 1:] if t.role == "fill" and not t.satin
+                  and t.geom.intersects(s.geom)]
+        if not covers:
+            continue
+        cover = unary_union([t.geom for t in covers])
+        inner = cover.buffer(-CUT_OVERLAP_MM)
+        if inner.is_empty:
+            continue
+        under = s.geom.intersection(inner)
+        holes = sorted((p for p in _pieces(under) if p.area >= CUT_MIN_AREA_MM2
+                        and widths(p)[1] >= CUT_MIN_WIDTH_MM), key=lambda p: p.area, reverse=True)
+        rest, made = s.geom, []
+        for hole in holes:
+            trial = _cut(rest, hole, cover)
+            if trial is None or len(_pieces(trial)) > len(_pieces(s.geom)):
+                continue   # it would fall apart into islands, each a trim (O1)
+            mean, inscribed = widths(trial)
+            if mean <= satin_limit[0] and inscribed <= satin_limit[1]:
+                continue   # what's left would sew as a satin ring under the fill: keep it a fill
+            rest = trial
+            made.append(hole)
+        if not made:
+            continue
+        hole = unary_union(made)
+        s.cut_geom = rest
+        s.cut_under = [t.id for t in covers if t.geom.intersects(hole)]
+        s.why = (s.why + "; " if s.why else "") + (
+            f"the {s.geom.area - rest.area:.0f} mm² under {', '.join(s.cut_under)} is cut away, "
+            f"keeping a {CUT_OVERLAP_MM:g} mm overlap, so the fills don't stack")
+
+
+def _cut(geom, hole, cover):
+    """``geom`` less ``hole``, and less any strip the cut leaves narrower than a
+    fill can sew (2 mm: D1) where the cover hides it anyway; None if nothing
+    sensible is left."""
+    rest = geom.difference(hole).buffer(0)
+    k = FILL_MIN_WIDTH_MM / 2
+    opened = rest.buffer(-k).buffer(k).intersection(rest)
+    strips = rest.difference(opened).intersection(cover)
+    if not strips.is_empty and strips.area > 0:
+        rest = rest.difference(strips).buffer(0)
+    rest = _drop_crumbs(rest)
+    return None if rest.is_empty else rest
+
+
 def _drop_crumbs(geom, min_mm2: float = 0.3):
     from shapely.ops import unary_union
 
@@ -350,8 +509,39 @@ def assign_angles(shapes: list[Shape]) -> None:
     if first.geom.area >= 0.4 * (maxx - minx) * (maxy - miny) and len(fills) > 1:
         background = first
 
+    # Satin columns sewn straight onto each fill, and the way their stitches
+    # lie: across a long column. A compact satin's stitches can run any way,
+    # so it counts only in a row of several, which is lettering: upright
+    # stems with level stitches and level bars with upright ones (L23).
+    on_top: dict[str, list[float]] = {}
+    for s in fills:
+        if s.satin:
+            continue
+        dirs: list[float] = []
+        compact: list[str] = []
+        for t in shapes[s.order + 1:]:
+            if not t.satin or t.role not in ("fill", "line"):
+                continue
+            lying_on = t.geom.intersection(s.geom)
+            if lying_on.area < SATIN_ON_TOP_MM2 or lying_on.area < SATIN_ON_TOP_SHARE * t.geom.area:
+                continue   # it only meets the fill's edge: a neighbour, not a satin on it
+            between = [u.geom for u in shapes[s.order + 1:t.order] if _covers(u) and u.geom.intersects(lying_on)]
+            if between and lying_on.difference(unary_union(between)).area < SATIN_ON_TOP_SHARE * t.geom.area:
+                continue   # it lies on something sewn over the fill (a pupil on an eye)
+            direction, stretch = _long_axis(t.geom)
+            if stretch >= ELONGATED:
+                dirs.append((direction + 90) % 180)
+                s.satins_on_top.append(t.id)
+            else:
+                compact.append(t.id)
+        if len(compact) >= LETTERING_MIN_SATINS:
+            dirs += [0.0, 90.0]
+            s.satins_on_top += compact
+        if dirs:
+            on_top[s.id] = sorted({round(d, 1) for d in dirs})
+
     def near_angles(s: Shape) -> list[float]:
-        out = []
+        out = list(on_top.get(s.id, []))
         for t in touching(s):
             if t.angle is not None:
                 out.append(t.angle)
@@ -363,12 +553,38 @@ def assign_angles(shapes: list[Shape]) -> None:
     centred = [f for f in fills if f.id in own_mirror]
     face = max(centred, key=lambda f: shown(f).area) if mirrored_design and centred else None
 
+    split_cache: dict[tuple[str, float], int] = {}
+
+    def broken_rows(s: Shape, angle: float) -> int:
+        key = (s.id, angle)
+        if key not in split_cache:
+            split_cache[key] = round(split_rows(s.geom, angle) / SPLIT_ROWS_STEP)
+        return split_cache[key]
+
     def settle(s: Shape, wanted: list[float], why: str) -> None:
         near = near_angles(s)
-        best = max(wanted, key=lambda a: (min((_gap(a, n) for n in near), default=90.0) >= MIN_NEIGHBOUR_DEGREES,
-                                          -wanted.index(a)))
+        if s.id in on_top:
+            # Satin stitches on top: the fill's rows keep well clear of them so
+            # the satin edges don't sink between the rows (L23, O16).
+            wanted = wanted + [a for a in CLEAR_OF_SATIN if a not in wanted]
+            if min((_gap(a, n) for a in wanted[:1] for n in on_top[s.id]), default=90.0) < MIN_NEIGHBOUR_DEGREES:
+                why += "; rows turned away from the satin stitches sewn on top of it"
+        # Clear of its neighbours first; then the angle whose rows the shape
+        # breaks least (each broken row is a seam where two sections of rows
+        # meet: O14, X10); then the order the rule asked for.
+        def rank(a: float, options: list[float]):
+            return (min((_gap(a, n) for n in near), default=90.0) >= MIN_NEIGHBOUR_DEGREES,
+                    -broken_rows(s, a), -options.index(a))
+
+        best = max(wanted, key=lambda a: rank(a, wanted))
+        if broken_rows(s, best) >= SPLIT_ROWS_BAD:
+            # A seam would run through it: look past the rule's own angles.
+            wider = wanted + [a for a in ANGLE_CHOICES + CLEAR_OF_SATIN if a not in wanted]
+            best = max(wider, key=lambda a: rank(a, wider))
         if near and min(_gap(best, n) for n in near) < MIN_NEIGHBOUR_DEGREES:
             best = max(wanted, key=lambda a: min(_gap(a, n) for n in near))
+        if broken_rows(s, best) < broken_rows(s, wanted[0]):
+            why += "; turned so its rows aren't broken into separate sections"
         s.angle, s.why = round(best % 180, 1), why
 
     # Largest first: big shapes set the look, small ones fit round them.
@@ -414,20 +630,25 @@ def assign_angles(shapes: list[Shape]) -> None:
 # ---------------------------------------------------------------------------
 # The plan, and the artwork rewritten to match it
 # ---------------------------------------------------------------------------
-def plan_design(svg_path: Path) -> Plan:
+def plan_design(svg_path: Path, satin_limit: tuple[float, float] = SATIN_LIMIT_MM) -> Plan:
+    """``satin_limit``: (mean, inscribed) width in mm up to which a filled shape
+    sews as a satin column; digitizer.py passes the order's own (puff allows
+    wider columns)."""
     shapes = read_shapes(svg_path)
     assign_roles(shapes)
+    mark_satins(shapes, satin_limit)
     assign_angles(shapes)
+    assign_cuts(shapes, satin_limit)
     return Plan(shapes)
 
 
-def plan_design_bytes(svg: bytes) -> Plan:
+def plan_design_bytes(svg: bytes, satin_limit: tuple[float, float] = SATIN_LIMIT_MM) -> Plan:
     import tempfile
 
     with tempfile.NamedTemporaryFile(suffix=".svg") as tmp:
         tmp.write(svg)
         tmp.flush()
-        return plan_design(Path(tmp.name))
+        return plan_design(Path(tmp.name), satin_limit)
 
 
 def _path_d(geom) -> str:
@@ -548,11 +769,31 @@ def restructure(svg: bytes, plan: Plan) -> tuple[bytes, list[str]]:
             changed.append(s.id)
     for s in plan.shapes:
         el = by_id.get(s.id)
+        if s.cut_geom is None or s.split_x is not None or el is None or s.role != "fill":
+            continue
+        d = _path_d(s.cut_geom)
+        if not d or not movable(el):
+            s.cut_geom, s.cut_under = None, []
+            continue
+        ns = el.tag.split("}")[0] + "}" if "}" in el.tag else ""
+        path = etree.Element(f"{ns}path")
+        for key in ("id", "class", "style"):
+            if el.get(key):
+                path.set(key, el.get(key))
+        path.set("d", d)
+        path.set("fill", s.color or el.get("fill") or "#000000")
+        path.set("fill-rule", "evenodd")
+        el.addprevious(path)
+        take_out(el)
+        by_id[s.id] = path
+        changed.append(s.id)
+    for s in plan.shapes:
+        el = by_id.get(s.id)
         if s.split_x is None or el is None or s.role != "fill":
             continue
-        halves = _halves(s.geom, s.split_x)
+        halves = _halves(s.sew_geom, s.split_x)
         if halves is None or not movable(el):
-            s.split_x, s.angle = None, 90.0
+            s.split_x, s.angle, s.cut_geom, s.cut_under = None, 90.0, None, []
             s.why = "centred in a mirrored design: upright rows keep both sides alike"
             continue
         ns = el.tag.split("}")[0] + "}" if "}" in el.tag else ""

@@ -631,8 +631,9 @@ class Digitizer:
     def plan_design(self) -> stitch_decisions.Plan | None:
         """Read the artwork as a digitizer would (services/stitch_decisions.py)
         and redraw what the plan changes: borders as their rim, sewn after the
-        shapes they surround; hidden shapes dropped; a centred shape that needs
-        it cut into two mirrored halves. None when the artwork can't be read or
+        shapes they surround; hidden shapes dropped; fills cut away under the
+        fills sewn over them; a centred shape that needs it cut into two
+        mirrored halves. None when the artwork can't be read or
         the decisions are switched off: every step after this then works as it
         did before the plan existed, so nothing here may fail the job."""
         if self.settings is not None and not self.settings.stitch_decisions:
@@ -640,7 +641,8 @@ class Digitizer:
         svg = self.ws.work / "design.svg"
         started = time.monotonic()
         try:
-            plan = stitch_decisions.plan_design(svg)
+            limit = SATIN_LIMITS_MM[self.spec.mode]
+            plan = stitch_decisions.plan_design(svg, (limit["mean"], limit["inscribed"]))
             changed: list[str] = []
             if plan.restructures:
                 data, changed = stitch_decisions.restructure(svg.read_bytes(), plan)
