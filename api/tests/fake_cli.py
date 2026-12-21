@@ -60,6 +60,27 @@ if group == "document" and cmd == "prep":
     n = iter(range(1, 1000))
     svg.write_text(re.sub(r"<path(?![^>]*\sid=)", lambda m: f"<path id='elem_{next(n)}'", svg.read_text()))
     out({"ids_assigned": True})
+if group == "document" and cmd == "import-machine":
+    # the stitch-file resizer: remember the file; `export file` sews it back.
+    # FAKE_CLI_MACHINE: "manual" = one run was not recognised; "double-underlay"
+    # = a fill with the same underlay angle twice; "shifted" = the rebuilt
+    # design sews its second half 3 mm to the side; "shifted-resized" = only
+    # once it has been resized.
+    mode = os.environ.get("FAKE_CLI_MACHINE", "")
+    state.update({"machine": opt("--file"), "scale": 1.0})
+    save()
+    angle = "90 90" if mode == "double-underlay" else "90"
+    Path(opt("--svg-out")).write_text(
+        "<svg xmlns='http://www.w3.org/2000/svg' xmlns:inkstitch='http://inkstitch.org/namespace'>"
+        f'<path id="fill_1" inkstitch:row_spacing_mm="0.25" inkstitch:fill_underlay_angle="{angle}"/>'
+        '<path id="satin_2" inkstitch:zigzag_spacing_mm="0.4"/></svg>')
+    elements = {"satin": 1, "fill": 1, "running": 0, "manual": 1 if mode == "manual" else 0}
+    out({"svg": opt("--svg-out"), "mode": "recognized", "elements": elements,
+         "blocks": [{"block": 1, "color": "#293133", "elements": elements}]})
+if group == "document" and cmd == "resize" and "--scale" in args:
+    state["scale"] = state.get("scale", 1.0) * float(opt("--scale"))
+    save()
+    out({"scale": float(opt("--scale")), "recalculated": {}, "kept_hand_set": {}})
 if group == "document" and cmd == "resize":
     w, h = (float(x) for x in opt("--fit").split("x"))
     out({"size_mm": {"before": {"width": 10, "height": 10}, "after": {"width": w, "height": h * 0.5}}})
@@ -112,6 +133,19 @@ if group == "params" and cmd == "set":
 if group == "preview" and cmd == "stats":
     out({"stitch_count": 4300, "color_stops": [{"index": 0, "rgb": "#c8102e", "stitches": 4300}],
          "estimated_time_seconds": 380})
+if group == "export" and cmd == "file" and state.get("machine"):
+    import pyembroidery
+    jef = {"trims": True, "trim_at": 3, "trim_distance": None}
+    pattern = pyembroidery.read(state["machine"], jef if state["machine"].endswith(".jef") else None)
+    mode = os.environ.get("FAKE_CLI_MACHINE", "")
+    scale = state.get("scale", 1.0)
+    shift = 30 if mode == "shifted" or (mode == "shifted-resized" and scale != 1.0) else 0  # 3 mm
+    half = len(pattern.stitches) // 2
+    for i, stitch in enumerate(pattern.stitches):
+        stitch[0] = stitch[0] * scale + (shift if i >= half else 0)
+        stitch[1] *= scale
+    pyembroidery.write(pattern, opt("--out"), {"trims": True} if opt("--format") == "jef" else None)
+    out({"out": opt("--out"), "format": opt("--format")})
 if group == "export" and cmd == "file":
     Path(opt("--out")).write_bytes(b"FAKE-" + opt("--format").encode())
     out({"stitches": 4321, "engine_check": []})

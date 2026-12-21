@@ -238,6 +238,59 @@ def test_google_store_files_and_tokens(gstore):
     assert gstore.user_id_for_access_token("bad") is None
 
 
+def test_signed_url_signs_with_a_cloud_platform_token(monkeypatch):
+    """On Cloud Run the storage client's token only carries storage scopes and
+    the IAM signBlob API refuses it, so download links are signed with a
+    separate cloud-platform token (the live error of 2026-12-21)."""
+    import google.auth
+
+    asked = {}
+
+    class NoKeyCredentials:  # like Cloud Run's: no private key, no sign_bytes
+        token = "storage-only-token"
+        service_account_email = "run@example.iam.gserviceaccount.com"
+
+    class Signer:
+        service_account_email = "run@example.iam.gserviceaccount.com"
+        token = None
+        refreshed = 0
+
+        @property
+        def valid(self):
+            return self.token is not None
+
+        def refresh(self, request):
+            self.refreshed += 1
+            self.token = "cloud-platform-token"
+
+    signer = Signer()
+
+    def fake_default(scopes=None, **_):
+        asked["scopes"] = scopes
+        return signer, "proj"
+
+    monkeypatch.setattr(google.auth, "default", fake_default)
+    seen = []
+
+    class RecordingBlob(FakeBlob):
+        def generate_signed_url(self, **kwargs):
+            seen.append(kwargs)
+            return "https://signed/ok"
+
+    gcs = FakeGcs()
+    gcs._credentials = NoKeyCredentials()
+    gcs.bucket = lambda name: type("B", (), {"blob": lambda self, path: RecordingBlob(gcs.objects, name, path)})()
+    store = GoogleStore(project_id="p", previews_bucket="pv", files_bucket="files", signing_account="",
+                        firestore_client=object(), storage_client=gcs, verifier=FakeVerifier())
+
+    assert store.signed_url("stitch-files", "j/design.zip", 300, download_name="design.zip") == "https://signed/ok"
+    store.signed_url("stitch-files", "j/design.dst", 300)
+    assert asked["scopes"] == ["https://www.googleapis.com/auth/cloud-platform"]
+    assert seen[0]["access_token"] == "cloud-platform-token"
+    assert seen[0]["service_account_email"] == "run@example.iam.gserviceaccount.com"
+    assert signer.refreshed == 1  # reused while still valid
+
+
 # ---------------------------------------------------------------------------
 # Firebase ID tokens
 # ---------------------------------------------------------------------------

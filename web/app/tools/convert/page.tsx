@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Converter } from "@/components/tools/Converter";
+import { ToolTabs } from "@/components/tools/ToolTabs";
 import { BRAND_NAME, FORMATS, TOOL_KEEP_HOURS } from "@/lib/config";
 
 const TARGETS = FORMATS.map((f) => f.label.slice(1));
@@ -29,13 +30,16 @@ export default function ConvertPage() {
   return (
     <>
       <section className="container tool-head grid items-end gap-x-[var(--gap-columns)] gap-y-5 lg:grid-cols-12">
-        <p className="text-sm font-medium text-ink-2 lg:col-span-12">Free tool for stitch files</p>
+        <p className="text-sm font-medium text-ink-2 lg:col-span-12">Free tools for stitch files</p>
         <h1 className="tool-h1 lg:col-span-7">
           Convert a stitch file. <span>Stitch for stitch.</span>
         </h1>
         <p className="lead text-ink-2 lg:col-span-5">
           Turn a PES into a DST, a DST into a JEF, or any other pair. Every needle point stays where the digitizer put it.
         </p>
+        <div className="lg:col-span-12">
+          <ToolTabs current="convert" />
+        </div>
       </section>
 
       <section aria-label="Converter">
@@ -61,7 +65,11 @@ export default function ConvertPage() {
               </p>
             </div>
             <p className="mt-8 text-ink-2">
-              Only have a picture or a logo, not a stitch file?{" "}
+              Need the design at another size?{" "}
+              <Link href="/tools/resize" className="link text-ink">
+                Resize a stitch file
+              </Link>
+              . Only have a picture or a logo, not a stitch file?{" "}
               <Link href="/#upload" className="link text-ink">
                 Upload your artwork
               </Link>{" "}

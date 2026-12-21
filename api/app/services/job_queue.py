@@ -89,7 +89,9 @@ def wake_worker(settings: Settings, client=None) -> bool:
         return False
 
 
-def _create_task(job_id: str, settings: Settings, client=None) -> None:
+def _create_task(job_id: str, settings: Settings, client=None, path: str | None = None) -> None:
+    """Queue a call to the worker. `path` is the worker route to call; left
+    out, the digitize job's."""
     missing = [n for n, v in (("TASKS_QUEUE", settings.tasks_queue),
                               ("TASKS_WORKER_URL", settings.tasks_worker_url),
                               ("TASKS_SERVICE_ACCOUNT", settings.tasks_service_account)) if not v]
@@ -103,7 +105,7 @@ def _create_task(job_id: str, settings: Settings, client=None) -> None:
     task = {
         "http_request": {
             "http_method": "POST",
-            "url": f"{worker}/internal/jobs/{job_id}/run",
+            "url": worker + (path or f"/internal/jobs/{job_id}/run"),
             "headers": {"Content-Type": "application/json"},
             "body": json.dumps({"job_id": job_id}).encode(),
             "oidc_token": {"service_account_email": settings.tasks_service_account,
@@ -112,6 +114,17 @@ def _create_task(job_id: str, settings: Settings, client=None) -> None:
         "dispatch_deadline": {"seconds": TASK_DEADLINE_SECONDS},
     }
     client.create_task(parent=settings.tasks_queue, task=task)
+
+
+def start_resize_job(file_id: str, *, settings: Settings, background: BackgroundTasks) -> None:
+    """Run a stitch-file resize (services/tool_jobs.py). Its upload is already
+    in private storage under tools/<id>/, so there is nothing to copy."""
+    from .tool_jobs import run_resize_job
+
+    if settings.job_runner != "cloud_tasks":
+        background.add_task(run_resize_job, file_id)
+        return
+    _create_task(file_id, settings, path=f"/internal/tools/resize/{file_id}/run")
 
 
 def fetch_inputs(job: dict, ws: Workspace, store: Store) -> None:

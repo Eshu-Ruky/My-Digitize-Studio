@@ -1,4 +1,4 @@
-"""The worker service's one route, called by Cloud Tasks (JOB_RUNNER=cloud_tasks).
+"""The worker service's routes, called by Cloud Tasks (JOB_RUNNER=cloud_tasks).
 
 Mounted only when SERVICE_ROLE=worker. That Cloud Run service is not public:
 Cloud Run checks the Cloud Tasks OIDC token before the request reaches here.
@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from ..config import get_settings
 from ..services.digitizer import Workspace, blank_canvas_svg, run_digitize_job
 from ..services.job_queue import fetch_inputs
+from ..services.tool_jobs import run_resize_job
 from ..store import Store, get_store
 
 router = APIRouter()
@@ -83,3 +84,10 @@ def warm():
         except (OSError, subprocess.SubprocessError) as exc:
             log.info("warm-up engine run skipped: %s", type(exc).__name__)
     return {"warm": True, "engine": ok, "seconds": round(time.monotonic() - started, 1)}
+
+
+@router.post("/internal/tools/resize/{file_id}/run")
+def run_resize(file_id: str, store: Store = Depends(get_store)):
+    """A stitch-file resize from the free tools page, run inside this request
+    for the same reason. A repeated task finds the outcome and does nothing."""
+    return {"id": file_id, "status": run_resize_job(file_id, store=store, settings=get_settings())}
