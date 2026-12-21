@@ -54,6 +54,7 @@ ORDER_DEFAULTS: dict[str, Any] = {
     "currency": "usd", "line_items": [], "vectorize_upgrade": False, "kind": None,
 }
 
+CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 FIREBASE_CERTS_URL = ("https://www.googleapis.com/robot/v1/metadata/x509/"
                       "securetoken@system.gserviceaccount.com")
 
@@ -152,6 +153,8 @@ class GoogleStore:
         self.buckets = {PREVIEWS_BUCKET: previews_bucket, STITCH_BUCKET: files_bucket}
         self.signing_account = signing_account
         self.verifier = verifier or FirebaseTokenVerifier(project_id)
+        self._signer = None  # credentials for signing download links, made on first use
+        self._signer_lock = threading.Lock()
 
     @classmethod
     def from_settings(cls, s: Settings) -> "GoogleStore":
@@ -275,14 +278,29 @@ class GoogleStore:
         if credentials is not None and not hasattr(credentials, "sign_bytes"):
             # Cloud Run credentials hold no private key: sign through the IAM
             # API as the service account (needs Service Account Token Creator
-            # on itself; deploy/google/setup.sh grants it).
-            from google.auth.transport.requests import Request
-
-            credentials.refresh(Request())
+            # on itself; deploy/google/setup.sh grants it). The storage
+            # client's own token is limited to storage scopes, which the IAM
+            # API refuses (ACCESS_TOKEN_SCOPE_INSUFFICIENT), so the signing
+            # call gets its own cloud-platform token.
+            signer = self._signing_credentials()
             kwargs["service_account_email"] = (self.signing_account
+                                               or getattr(signer, "service_account_email", None)
                                                or getattr(credentials, "service_account_email", None))
-            kwargs["access_token"] = credentials.token
+            kwargs["access_token"] = signer.token
         return blob.generate_signed_url(**kwargs)
+
+    def _signing_credentials(self):
+        """A token the IAM signBlob API accepts, refreshed when it runs out."""
+        from google.auth.transport.requests import Request
+
+        with self._signer_lock:
+            if self._signer is None:
+                import google.auth
+
+                self._signer, _ = google.auth.default(scopes=[CLOUD_PLATFORM_SCOPE])
+            if not self._signer.valid:
+                self._signer.refresh(Request())
+            return self._signer
 
     def download(self, bucket: str, path: str) -> bytes:
         return self._blob(bucket, path).download_as_bytes()
