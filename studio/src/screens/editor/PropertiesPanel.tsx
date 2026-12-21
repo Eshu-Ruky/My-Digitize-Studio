@@ -801,6 +801,12 @@ export function DesignSection() {
               onChange={(v) => s.setGrid({ size: Number(v) })}
             />
           </div>
+          <label htmlFor="underneath" className="prop-label">
+            Underlay
+          </label>
+          <div className="grid-row">
+            <Switch id="underneath" label="Show stitches underneath in Realistic" checked={grid.underneath} onChange={(v) => s.setGrid({ underneath: v })} />
+          </div>
           <span className="prop-label">Snap</span>
           <div className="chips-row">
             <button className="toggle-chip" aria-pressed={grid.snap} onClick={() => s.setGrid({ snap: !grid.snap })}>

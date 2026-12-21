@@ -48,10 +48,12 @@ export interface GridPrefs {
   snap: boolean;
   /** Snap to other objects' edges and centers and to the hoop. */
   smart: boolean;
+  /** Realistic view: also draw stitches that later stitching covers (underlay, travel). */
+  underneath: boolean;
 }
 
 const PREFS_KEY = 'tatami.gridPrefs';
-const DEFAULT_GRID: GridPrefs = { show: true, size: 50, snap: false, smart: true };
+const DEFAULT_GRID: GridPrefs = { show: true, size: 50, snap: false, smart: true, underneath: false };
 
 function loadGridPrefs(): GridPrefs {
   try {

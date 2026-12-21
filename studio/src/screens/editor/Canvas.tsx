@@ -218,6 +218,9 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   // Stitch paths are only built for the view on screen: Artwork and Objects never pay for them,
   // and Stitches/Realistic build them when you switch there (stitches themselves come from the worker).
   const needStitches = view === 'stitches' || view === 'realistic' || sim.active;
+  // Realistic view shows the design as it looks sewn: covered underlay and travel left out.
+  // The simulator shows everything, since those stitches are on top until covered.
+  const hideUnderneath = view === 'realistic' && !sim.active && !grid.underneath;
   // Objects being dragged are drawn separately (transformed) on top of a cached scene.
   const dragKey = xf && !xf.backdrop ? xf.ids.join(',') : '';
   const dragIdx = useMemo(() => {
@@ -231,11 +234,11 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     if (!plan || !needStitches) return null;
     const hidden = new Set<number>(dragIdx ?? []);
     if (editingIndex >= 0) hidden.add(editingIndex);
-    return buildPathCache(project, plan, hidden.size ? hidden : undefined);
-  }, [plan, project.threads, editingIndex, needStitches, dragIdx]); // eslint-disable-line react-hooks/exhaustive-deps
+    return buildPathCache(project, plan, hidden.size ? hidden : undefined, undefined, hideUnderneath);
+  }, [plan, project.threads, editingIndex, needStitches, dragIdx, hideUnderneath]); // eslint-disable-line react-hooks/exhaustive-deps
   const dragCache = useMemo(
-    () => (plan && needStitches && dragIdx ? buildPathCache(project, plan, undefined, dragIdx) : null),
-    [plan, project.threads, needStitches, dragIdx], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (plan && needStitches && dragIdx ? buildPathCache(project, plan, undefined, dragIdx, hideUnderneath) : null),
+    [plan, project.threads, needStitches, dragIdx, hideUnderneath], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // After a drop, keep showing the moved stitches until the worker has the new ones.
