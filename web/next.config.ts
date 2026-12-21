@@ -21,6 +21,11 @@ function firebaseEnv(): Record<string, string> {
 
 const nextConfig: NextConfig = {
   env: firebaseEnv(),
+  // The Design Studio (source in /studio) is a separate browser app, built into
+  // public/studio by `npm run build:site` there. Serve its page at /studio.
+  async rewrites() {
+    return [{ source: "/studio", destination: "/studio/index.html" }];
+  },
   images: {
     // Watermarked previews come from the public Cloud Storage previews bucket.
     remotePatterns: [{ protocol: "https", hostname: "storage.googleapis.com" }],

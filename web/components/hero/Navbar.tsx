@@ -23,9 +23,16 @@ export function Navbar() {
         <ul className="m-0 hidden list-none items-center gap-x-8 p-0 lg:flex">
           {LINKS.map(([label, href]) => (
             <li key={label}>
-              <Link href={href} className="text-sm font-medium whitespace-nowrap text-slate-300 no-underline transition-colors hover:text-ink">
-                {label}
-              </Link>
+              {/* The studio is a separate app served from web/public/studio, so it gets a full page load. */}
+              {href === "/studio" ? (
+                <a href={href} className="text-sm font-medium whitespace-nowrap text-slate-300 no-underline transition-colors hover:text-ink">
+                  {label}
+                </a>
+              ) : (
+                <Link href={href} className="text-sm font-medium whitespace-nowrap text-slate-300 no-underline transition-colors hover:text-ink">
+                  {label}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

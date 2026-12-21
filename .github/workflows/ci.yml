@@ -47,3 +47,24 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  studio:
+    name: Design Studio
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The site serves the built studio from web/public/studio; it must match the source.
+      - run: npm run build:site
+      - name: Built studio is up to date
+        run: git diff --exit-code --stat -- ../web/public/studio || (echo "Run 'npm run build:site' in studio/ and commit web/public/studio." && exit 1)
