@@ -27,3 +27,22 @@ export const STITCH_READ_EXTS = [".pes", ".dst", ".jef", ".exp", ".vp3", ".xxx",
 export const ACCEPT_STITCH = STITCH_READ_EXTS.join(",");
 export const TOOL_MAX_UPLOAD_MB = 10;
 export const TOOL_KEEP_HOURS = 24;
+
+/**
+ * The resizer's limits, in percent of the original size (api/app/services/stitch_resize.py).
+ * A file the engine rebuilds is re-stitched anywhere in the wide range; one it cannot rebuild
+ * has its own stitches scaled, within the narrow range only.
+ */
+export const RESIZE_MIN_PCT = 50;
+export const RESIZE_MAX_PCT = 200;
+export const RESIZE_PLAIN_MIN_PCT = 90;
+export const RESIZE_PLAIN_MAX_PCT = 110;
+export const RESIZE_MIN_SIDE_MM = 8;
+export const RESIZE_MAX_SIDE_MM = 400;
+/** Common hoop sizes, smallest first, to say which one a resized design fits. */
+export const HOOPS = [
+  { w: 100, h: 100, label: "4 × 4 in (100 × 100 mm)" },
+  { w: 130, h: 180, label: "5 × 7 in (130 × 180 mm)" },
+  { w: 160, h: 260, label: "6 × 10 in (160 × 260 mm)" },
+  { w: 200, h: 300, label: "8 × 12 in (200 × 300 mm)" },
+] as const;

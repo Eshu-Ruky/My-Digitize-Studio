@@ -286,3 +286,177 @@
     font-size: 1.22rem;
   }
 }
+
+/* ---------- Switch between the tools ---------- */
+.tool-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  border: 1px solid var(--color-rule-ink);
+  border-radius: 10px;
+  background: var(--color-paper);
+  padding: 0.25rem;
+}
+.tool-tabs a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  border-radius: 7px;
+  padding-inline: 1.1rem;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tool-tabs a:hover {
+  color: var(--color-ink);
+}
+.tool-tabs a[aria-current="page"] {
+  background: var(--color-gold);
+  color: var(--color-gold-ink);
+}
+
+/* ---------- Resizer: size boxes, format chips ---------- */
+.tool-size {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.6rem;
+}
+.tool-chips {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.tool-chips button {
+  min-height: 2.75rem;
+  cursor: pointer;
+  border: 1px solid var(--color-rule-ink);
+  border-radius: 8px;
+  background: var(--color-paper);
+  font-family: var(--font-outlier);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+.tool-chips button[aria-checked="true"] {
+  border-color: var(--color-gold);
+  box-shadow: inset 0 0 0 1px var(--color-gold);
+  color: var(--color-gold);
+}
+.tool-chips button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.tool-limit {
+  border: 1px solid var(--color-gold);
+  border-radius: 10px;
+  background: rgba(243, 211, 138, 0.06);
+  padding: 0.9rem 1rem;
+  font-size: var(--text-sm);
+}
+
+/* ---------- Before and after, to one scale ---------- */
+.tool-pair {
+  --box: min(17rem, 72vw);
+  align-items: center;
+}
+.tool-pair figure {
+  /* the design's share of one square box, so both drawings are to the same scale */
+  width: calc(var(--box) * var(--share) + 1.2rem);
+  flex: none;
+}
+.tool-pair .tool-swatch img {
+  width: 100%;
+  max-height: none;
+}
+.tool-arrow {
+  display: grid;
+  justify-items: center;
+  color: var(--color-gold);
+  font-size: var(--text-sm);
+}
+.tool-arrow span:first-child {
+  font-size: 1.6rem;
+  line-height: 1;
+  transform: rotate(90deg);
+}
+
+/* ---------- What the engine found ---------- */
+.tool-found {
+  display: grid;
+  gap: 1.5rem var(--gap-columns);
+  padding-block: 3rem 0;
+}
+.tool-found-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  border-bottom: 1px solid var(--color-rule);
+  padding-block: 1rem;
+}
+.tool-found-row i {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 50%;
+}
+.tool-found-row > span {
+  font-family: var(--font-outlier);
+  font-size: var(--text-sm);
+  color: var(--color-emerald);
+}
+
+/* ---------- Stretched against re-stitched ---------- */
+.tool-compare {
+  display: grid;
+  gap: 1.5rem;
+}
+.tool-compare figure {
+  margin: 0;
+}
+.tool-compare img {
+  width: 100%;
+  border: 1px solid var(--color-rule-ink);
+  border-radius: 10px;
+}
+.tool-compare figcaption {
+  margin-top: 0.7rem;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+}
+.tool-compare figcaption b {
+  display: block;
+  font-weight: 600;
+}
+
+@media (min-width: 40rem) {
+  .tool-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 64rem) {
+  .tool-pair {
+    --box: 19rem;
+    gap: 2rem;
+  }
+  .tool-arrow span:first-child {
+    transform: none;
+  }
+  .tool-found {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    padding-block: 4rem 0;
+  }
+  .tool-found > div:first-child {
+    grid-column: span 4;
+  }
+  .tool-found > div:last-child {
+    grid-column: 6 / span 7;
+  }
+  /* as many cells as the tool reports, in one row */
+  .tool-hud dl {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}
