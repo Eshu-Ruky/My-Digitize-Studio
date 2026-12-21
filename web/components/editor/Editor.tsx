@@ -16,6 +16,7 @@ import { MM_PER_IN } from "@/lib/units";
 import { ToolIcon } from "./icons";
 import { Greeting, LessonCard } from "./Lesson";
 import { Inspector, LessonTarget, OrderList } from "./Panels";
+import { studioDesignTips, studioObjectTips } from "@/lib/tips";
 import { Stage, type Tool } from "./Stage";
 
 type History = { past: Design[]; present: Design; future: Design[]; key: string; at: number };
@@ -244,6 +245,17 @@ export default function Editor() {
   // Lesson
   const ctx: LessonCtx = { design, tool, selectedId, geoms, sawXray, watched };
   const step = progress.step >= 0 && !progress.finished ? LESSON[progress.step] : null;
+
+  // Rulebook tips for what is being designed; kept out of the way while the lesson runs.
+  const tips = useMemo(() => {
+    if (step && !progress.hidden) return [];
+    const objs = shown.objects.flatMap((o) => {
+      const g = geoms.get(o.id);
+      return g ? [{ ...o, box: g.box }] : [];
+    });
+    const sel = selected ? objs.find((o) => o.id === selected.id) : undefined;
+    return [...(sel ? studioObjectTips(sel, objs, design.fabric) : []), ...studioDesignTips(objs)];
+  }, [step, progress.hidden, shown.objects, geoms, selected, design.fabric]);
   const done = step ? step.tasks.map((t) => t.done(ctx)) : [];
   const nextTask = step ? step.tasks.find((_, i) => !done[i]) : undefined;
   const target = step && !progress.hidden ? (nextTask?.target?.(ctx) ?? null) : null;
@@ -449,6 +461,7 @@ export default function Editor() {
           <Inspector
             design={design}
             object={selected}
+            tips={tips}
             geom={selected ? geoms.get(selected.id) : undefined}
             color={color}
             onChange={(patch, key) => selected && update(selected.id, patch, key)}

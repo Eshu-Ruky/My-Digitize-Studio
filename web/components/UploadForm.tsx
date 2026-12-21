@@ -18,6 +18,8 @@ import { ModeToggle } from "./ModeToggle";
 import { PriceSummary } from "./PriceSummary";
 import { SizeInputs } from "./SizeInputs";
 import { EMPTY_TEXT, TextCustomizer, textProblem, type TextState } from "./TextCustomizer";
+import { TipCard } from "./TipCard";
+import { orderTips } from "@/lib/tips";
 
 const DEFAULT_SIDE_MM = 101.6; // 4 in
 
@@ -141,6 +143,16 @@ export function UploadForm() {
     (!price ? "Choose a smaller size." : null) ||
     (Math.min(size.w, size.h) < MIN_SIDE_MM - 0.05 ? "Choose a larger size: each side must be at least 0.25 in." : null);
 
+  // Short tips from the digitizing rulebook for what the customer has chosen so far.
+  const tips = orderTips({
+    mode,
+    fileExt: ext,
+    colorCount: Object.keys(colorMap).length,
+    widthMm: size.w,
+    heightMm: size.h,
+    lettering: hasText ? { text: text.text, heightMm: text.heightMm, fontId: text.fontId === "custom" ? null : text.fontId } : null,
+  });
+
   async function submit() {
     if (problem) return;
     setSubmitting(true);
@@ -255,6 +267,7 @@ export function UploadForm() {
             </div>
           </div>
         )}
+        <TipCard tips={tips} />
         <div>
           <button type="button" className="btn-primary w-full text-lg" disabled={Boolean(problem) || submitting} onClick={submit}>
             {submitting ? "Uploading…" : "See Stitch Preview"}

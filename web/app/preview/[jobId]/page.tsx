@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { SewingTips } from "@/components/SewingTips";
 import { StitchDetails } from "@/components/StitchDetails";
 import { useRouter } from "next/navigation";
 import { useOffer } from "@/hooks/useOffer";
@@ -159,6 +160,7 @@ export default function PreviewPage() {
               {warnings.map((w) => <li key={w}>{w}</li>)}
             </ul>
           )}
+          <SewingTips job={job} />
         </div>
         <div className="space-y-6 lg:col-span-2">
           <div className="card p-5">

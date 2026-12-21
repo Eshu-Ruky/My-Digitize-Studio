@@ -1,6 +1,8 @@
 "use client";
 import { createContext, useContext } from "react";
 import { Slider } from "@/components/studio/StudioControls";
+import { TipCard } from "@/components/TipCard";
+import type { Tip } from "@/lib/tips";
 import { BUILTIN_FONTS } from "@/lib/fonts";
 import type { StitchedObject } from "@/lib/studio/engine";
 import {
@@ -35,11 +37,12 @@ function Swatches({ value, onPick, colors, prefix }: { value: string | null; onP
 
 /** Settings for the selected object, or for the hoop when nothing is selected. */
 export function Inspector({
-  design, object, geom, color, onChange, onStitch, onColor, onFabric, onAddBorder, onDuplicate, onDelete,
+  design, object, geom, tips, color, onChange, onStitch, onColor, onFabric, onAddBorder, onDuplicate, onDelete,
 }: {
   design: Design;
   object: EdObject | null;
   geom: Geometry | undefined;
+  tips: Tip[];
   color: string;
   onChange: (patch: Partial<EdObject>, key: string) => void;
   onStitch: (s: Stitch) => void;
@@ -57,6 +60,7 @@ export function Inspector({
       <section aria-labelledby="insp-title" className="studio-panel">
         <h2 id="insp-title" className="studio-h">Nothing selected</h2>
         <p className="mt-1 text-sm text-muted">Pick a tool on the left and draw on the hoop, or click a shape to change it.</p>
+        <TipCard tips={tips} max={1} className="mt-3" />
         <fieldset className="mt-5">
           <legend className="label">Thread colour for the next shape: <span className="font-normal text-ink-2">{colorName(color)}</span></legend>
           <Swatches value={color} onPick={onColor} colors={THREAD_COLORS} prefix="color" />
@@ -80,6 +84,7 @@ export function Inspector({
         <h2 id="insp-title" className="studio-h truncate">{object.name}</h2>
         <span className="num shrink-0 text-sm text-muted">{size}</span>
       </div>
+      <TipCard tips={tips} max={1} className="mt-3" />
 
       {object.kind === "text" && (
         <div className="mt-4 grid gap-4">
