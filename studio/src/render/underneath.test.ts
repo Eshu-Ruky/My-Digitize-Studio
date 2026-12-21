@@ -51,3 +51,21 @@ describe('short stitches', () => {
     expect(Array.from(under.slice(1, 4))).toEqual([1, 1, 1]);
   });
 });
+
+describe('travel along the rows', () => {
+  it('hides a running-stitch travel that the rows sew over, keeps the rows', () => {
+    // Travel: 2 mm running stitches along y = 50, then rows along x every 0.25 mm, 4 mm stitches.
+    const pts: [number, number][] = [[0, 50]];
+    for (let x = 20; x <= 100; x += 20) pts.push([x, 50]);
+    const travelEnd = pts.length;
+    for (let r = 0; r <= 40; r++) {
+      const y = 25 + r * 2.5;
+      const xsr = r % 2 === 0 ? [0, 40, 80, 100] : [100, 60, 20, 0];
+      for (const x of xsr) pts.push([x, Math.round(y)]);
+    }
+    const under = underneathStitches(plan(pts));
+    expect(Array.from(under.slice(1, travelEnd)).every((v) => v === 1)).toBe(true);
+    // The last row has no rows after it: it shows.
+    expect(Array.from(under.slice(-3)).every((v) => v === 0)).toBe(true);
+  });
+});
