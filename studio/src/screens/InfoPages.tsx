@@ -230,7 +230,7 @@ export function HelpPage() {
       <section className="info-section">
         <h2>Where are my designs?</h2>
         <p>
-          Designs are saved automatically in this browser (IndexedDB) — nothing is uploaded. Clearing site data or using a private window removes them. To back
+          Designs are saved automatically in this browser (IndexedDB). Clearing site data or using a private window removes them. To back
           up or move a design, <b>Save</b> it (<kbd>⌘S</kbd>) as a <b>.xtatami</b> file. Open it again with <b>Open file</b> (<kbd>⌘O</kbd>) and carry on where you
           left off; in Chrome and Edge, later saves go straight back to the same file.
         </p>
@@ -260,10 +260,11 @@ export function AboutPage() {
         </p>
       </section>
       <section className="info-section">
-        <h2>Private by design</h2>
+        <h2>Where your designs live</h2>
         <p>
-          Everything runs on your device. Your artwork and designs never leave your browser — there are no accounts and no uploads. The stitch engine runs in a
-          background worker so the editor stays responsive.
+          Designs you make here are saved in this browser, and the editor's stitches are made on your device. Artwork you import goes to our digitizing engine,
+          which sends the stitches back to edit here. When you save a machine file, the design goes to My Digitize Studio so you can download it (your first
+          one is free).
         </p>
       </section>
       <section className="info-section">

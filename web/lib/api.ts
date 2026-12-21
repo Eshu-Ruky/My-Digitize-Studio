@@ -32,6 +32,8 @@ export type Job = {
   target_width_mm: number;
   target_height_mm: number;
   artwork_filename: string | null;
+  /** "vector" or "raster" for uploads; "studio" for a design saved from the Design Studio. */
+  artwork_kind?: string | null;
   text_params: { text: string; font_id: string | null; font_source: string; height_mm: number } | null;
   vectorize_upgrade: boolean;
   stitch_metadata: StitchMetadata | null;

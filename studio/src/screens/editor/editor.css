@@ -386,3 +386,5 @@
 .mockup-fit.warn .i { color: var(--sb-accent, #F3D38A); }
 .mockup-note { color: var(--sb-text-muted); font-size: var(--sb-fs-base); }
 @media (max-width: 760px) { .mockup { grid-template-columns: 1fr; } }
+.ex-price-note { display: flex; gap: 8px; align-items: flex-start; color: var(--sb-accent); margin: 4px 0 2px; line-height: 1.4; }
+.ex-price-note .i { flex: none; margin-top: 2px; }

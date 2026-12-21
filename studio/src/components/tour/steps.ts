@@ -16,7 +16,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'welcome',
     kicker: 'Welcome',
     title: 'Embroidery digitizing, right in your browser',
-    body: 'This studio turns artwork into machine embroidery files. Nothing is uploaded: your designs stay on this device.',
+    body: 'This studio turns artwork into machine embroidery files. Pictures you import go through our digitizing engine; your designs are saved on this device.',
     chips: ['Stays on your device', 'Works offline', 'Autosaves'],
     image: 'welcome.jpg',
     alt: 'A badge design shown as realistic thread on fabric',

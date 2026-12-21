@@ -131,3 +131,15 @@ kbd { font-family: var(--sb-font-mono); font-size: var(--sb-fs-sm); background: 
   .wizard { padding: 24px 16px; }
   .info-dl { grid-template-columns: 1fr; }
 }
+
+/* Engine import (Home → Import artwork) */
+.engine-import { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; padding: 20px; }
+.engine-art { background: #fff; border-radius: var(--sb-r-md); display: flex; align-items: center; justify-content: center; padding: 10px; min-height: 160px; }
+.engine-art img { max-width: 100%; max-height: 220px; object-fit: contain; }
+.engine-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; line-height: 1.5; }
+.engine-free { color: var(--sb-accent); font-weight: 600; }
+.engine-size { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.engine-size .num { width: 110px; }
+.engine-status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--sb-r-md); background: var(--sb-bg-raised); }
+.engine-status.bad { color: #ffb4a8; }
+@media (max-width: 640px) { .engine-import { grid-template-columns: 1fr; } }

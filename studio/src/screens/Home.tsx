@@ -4,13 +4,15 @@ import { Icon } from '../components/Icon';
 import { PageFooter, PageHeader } from '../components/PageChrome';
 import { IconButton, toast } from '../components/ui';
 import sample from '../model/harbor-club-badge.tatami.json';
-import { newId } from '../model/project';
+import { colorName, newId, normalizeHex } from '../model/project';
 import { TEMPLATES, type TemplateInfo } from '../model/templateInfo';
 import type { Project } from '../model/types';
 import { fmtInt, fmtRelative } from '../model/units';
 import { hoopLabel } from '../presets';
 import { deleteProject, listProjects, loadProject, type ProjectSummary } from '../storage/db';
 import { openFromDisk, persistNew, persistOpened, pickArtwork, projectFromFile, type Opened } from './actions';
+import { EngineImportDialog } from './EngineImportDialog';
+import { artworkKind } from '../importers/files';
 import { BRAND_NAME, PRODUCT_NAME } from '../brand';
 
 const TEMPLATE_ICONS: Record<TemplateInfo['id'], JSX.Element> = {
@@ -152,11 +154,16 @@ export function Home() {
     }
   };
 
-  const fromPicked = (pick: () => Promise<File | null>) => () =>
-    open(async () => {
-      const f = await pick();
-      return f ? projectFromFile(f) : null;
-    });
+  // Pictures and SVGs go to our engine first (Ruky, 2026-12-21); stitch and design files open as they are.
+  const [engineFile, setEngineFile] = useState<File | null>(null);
+  const importArtwork = async () => {
+    if (busy) return;
+    const f = await pickArtwork();
+    if (!f) return;
+    const kind = artworkKind(f.name, f.type);
+    if (kind === 'raster' || kind === 'svg') setEngineFile(f);
+    else void open(async () => projectFromFile(f));
+  };
 
   const filtered = useMemo(
     () => (projects ?? []).filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())),
@@ -183,14 +190,14 @@ export function Home() {
         <section className="hero">
           <div className="hero-text">
             <h1>Your designs</h1>
-            <p>Saved in this browser. No account, nothing uploaded.</p>
+            <p>Saved in this browser. Free to design and edit; your first machine file is free too.</p>
           </div>
           <div className="hero-actions">
             <button className="btn page cta" onClick={() => open(openFromDisk)} disabled={busy}>
               <Icon name="folder" small />
               Open file
             </button>
-            <button className="btn page cta" onClick={fromPicked(pickArtwork)} disabled={busy}>
+            <button className="btn page cta" onClick={importArtwork} disabled={busy}>
               <Icon name="upload" small />
               Import artwork
             </button>
@@ -266,6 +273,29 @@ export function Home() {
         </section>
       </main>
       <PageFooter />
+      {engineFile && (
+        <EngineImportDialog
+          file={engineFile}
+          onClose={() => setEngineFile(null)}
+          onOpenHere={() => {
+            const f = engineFile;
+            setEngineFile(null);
+            void open(async () => projectFromFile(f));
+          }}
+          onDone={(stitches, colors) => {
+            setEngineFile(null);
+            void open(async () => {
+              const res = await projectFromFile(stitches);
+              const threads = res.project.threads.map((t, i) => {
+                if (!colors[i]) return t;
+                const hex = normalizeHex(colors[i]);
+                return { ...t, hex, name: colorName(hex), chartCode: null };
+              });
+              return { ...res, project: { ...res.project, threads }, note: 'Digitized by our engine. Press Make editable to change its shapes.' };
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
