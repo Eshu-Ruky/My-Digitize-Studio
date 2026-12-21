@@ -135,6 +135,11 @@ export const api = {
     form.set("artwork", file);
     return request<import("./puff-fit").SvgMeasure>("/api/measure-svg", { method: "POST", body: form });
   },
+  /** Start a stitch worker while the customer fills in the order form (a head start, so the
+   *  preview comes back sooner). Fire and forget: any failure is ignored. */
+  warm: () => {
+    void fetch(`${API_URL}/api/warm`, { method: "POST", keepalive: true }).catch(() => {});
+  },
   createJob: (form: FormData) =>
     request<{ job_id: string; status: string }>("/api/digitize", { method: "POST", body: form }),
   getJob: (jobId: string) => request<Job>(`/api/jobs/${jobId}`),

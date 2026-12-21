@@ -39,6 +39,17 @@ export function UploadForm() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [measure, setMeasure] = useState<{ file: File; m: SvgMeasure } | null>(null);
 
+  // Wake a stitch worker as soon as there is something to stitch, so it is up by the
+  // time the customer has picked a size and pressed the button (once per visit).
+  const warmed = useRef(false);
+  const hasSomething = Boolean(file) || (text.enabled && text.text.trim().length > 0);
+  useEffect(() => {
+    if (hasSomething && !warmed.current) {
+      warmed.current = true;
+      api.warm();
+    }
+  }, [hasSomething]);
+
   const ext = file ? fileExt(file.name) : "";
   const isRaster = RASTER_EXTS.includes(ext);
   const puffRaster = mode === "3d_puff" && isRaster;

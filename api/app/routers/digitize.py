@@ -14,7 +14,7 @@ from ..catalog import font_catalog, pricing_table
 from ..config import get_settings
 from ..pricing import SizeTooLarge, quote
 from ..services.digitizer import FONT_EXTS, RASTER_EXTS, VECTOR_EXTS, Workspace
-from ..services.job_queue import start_job
+from ..services.job_queue import start_job, wake_worker
 from ..services.svg_colors import normalize
 from ..store import Store, get_store
 
@@ -57,6 +57,15 @@ def _parse_colors(raw: str | None) -> dict[str, str]:
             raise _bad(f"not a colour: {k} -> {v}")
         out[src] = dst
     return out
+
+
+@router.post("/warm", status_code=202)
+def warm():
+    """The order form calls this when a customer picks a file or types lettering, so
+    a stitch worker is starting while they choose the size and press the button
+    (services/job_queue.py wake_worker). No body, nothing stored; one wake-up per
+    two minutes reaches Google however many people call it."""
+    return {"queued": wake_worker(get_settings())}
 
 
 @router.post("/digitize", status_code=202)

@@ -314,9 +314,9 @@ def blank_canvas_svg(width_mm: float, height_mm: float) -> str:
 class DigitizeResult:
     preview_png: Path
     stitch_file: Path
-    bundle_zip: Path | None
     metadata: dict
     warnings: list[str]
+    digitizer: "Digitizer"   # makes the all-formats zip once the preview is out
 
 
 class Digitizer:
@@ -924,7 +924,12 @@ class Digitizer:
         if untrimmed:
             self.cli.run("params set (trims)", ["params", "set", "--project", self.P,
                                                 "--ids", ",".join(untrimmed), "--trim-after", "true"])
-            findings = self._lint()
+            # Those jumps are trimmed now; nothing else a trim changes is linted. Linting
+            # again only refreshed this list (three more engine runs, 4-9 s a job), and the
+            # stitch-file check (verify_threads) still reads the finished file after this.
+            fixed = set(untrimmed)
+            findings = [f for f in findings
+                        if not (f.get("check") == "jump_untrimmed" and f.get("after") in fixed)]
         return findings
 
     def _lint(self) -> list[dict]:
@@ -1118,11 +1123,19 @@ class Digitizer:
             ids.update(element_id for distance, element_id in near[:3] if distance <= STRAY_NEAR_MM)
         return ids
 
-    def export(self) -> tuple[Path, Path | None, dict]:
+    def export(self) -> tuple[Path, dict]:
         primary = self.ws.out / f"design.{self.spec.output_format}"
         if getattr(self, "_exported", None) is None or not primary.exists():
             primary = self._export_primary()
         exported = self._exported
+        decoded = self.cli.run("validate decode", ["validate", "decode", str(primary)], check=False)
+        return primary, {"export": exported, "decoded": decoded}
+
+    def bundle(self) -> Path | None:
+        """Every format in one zip, with a thread list. Made after the preview is
+        published (run_digitize_job): nobody can download it before they have seen
+        the preview and paid, and it costs another engine run (3 s here, more on
+        the live worker) that the customer used to wait through."""
         bundle = self.ws.out / "design-all-formats.zip"
         try:
             self.cli.run("export zip", ["export", "zip", "--project", self.P,
@@ -1130,10 +1143,8 @@ class Digitizer:
                                         "--threadlist", "--out", str(bundle)])
         except CliError as exc:
             log.warning("bundle export failed for %s: %s", self.spec.job_id, exc.detail)
-            bundle = None
-        decoded = self.cli.run("validate decode", ["validate", "decode", str(primary)], check=False)
-        return primary, bundle if bundle and bundle.exists() else None, {
-            "export": exported, "decoded": decoded}
+            return None
+        return bundle if bundle.exists() else None
 
     # -- orchestration -------------------------------------------------------
     def run(self) -> DigitizeResult:
@@ -1149,7 +1160,7 @@ class Digitizer:
         findings = self.check()
         self.verify_threads()          # before the preview: it may add trims
         png, stats = self.preview()
-        primary, bundle, exported = self.export()
+        primary, exported = self.export()
         metadata = build_metadata(self.spec, stats, exported, findings)
         if self.strays is not None:
             metadata["stray_threads"] = len(self.strays)
@@ -1158,9 +1169,8 @@ class Digitizer:
         if self.spec.puff:
             metadata["puff_shaded"] = self.puff_shaded
             metadata["puff_flat_parts"] = self.flat_parts
-        return DigitizeResult(preview_png=png, stitch_file=primary, bundle_zip=bundle,
-                              metadata=metadata,
-                              warnings=self.warnings)
+        return DigitizeResult(preview_png=png, stitch_file=primary, metadata=metadata,
+                              warnings=self.warnings, digitizer=self)
 
 
 def _size_after(payload: dict, fallback: tuple[float, float]) -> tuple[float, float]:
@@ -1199,6 +1209,27 @@ def build_metadata(spec: JobSpec, stats: dict, exported: dict, findings: list[di
 # ---------------------------------------------------------------------------
 # Entry point for routers (BackgroundTasks)
 # ---------------------------------------------------------------------------
+def _seconds_since(iso: Any) -> float | None:
+    """Seconds from a row's created_at (UTC ISO text) to now: how long the job waited
+    for a worker (the queue, a worker starting up, upload copying)."""
+    from datetime import datetime, timezone
+    try:
+        then = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    return round((datetime.now(timezone.utc) - then).total_seconds(), 1)
+
+
+def _timing(waited: float | None, started: float, preview_at: float | None = None) -> dict:
+    """Last pipeline log entry: where a customer's wait went (the steps above carry their own
+    seconds). `preview_seconds`: from the worker picking the job up to the preview going out."""
+    now = round(time.monotonic() - started, 1)
+    return {"step": "timing", "waited_for_worker_seconds": waited,
+            "preview_seconds": now if preview_at is None else preview_at, "job_seconds": now}
+
+
 def _slots(settings: Settings) -> threading.BoundedSemaphore:
     global _job_slots
     if _job_slots is None:
@@ -1216,11 +1247,13 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
     runner = CliRunner(settings.cli_bin, ws.work, settings.cli_timeout_seconds)
 
     with _slots(settings):
+        started = time.monotonic()
         try:
             job = store.get_job(job_id)
             if job is None:
                 return
             store.update_job(job_id, {"status": "processing", "error_message": None})
+            waited = _seconds_since(job.get("created_at"))
             spec = build_spec(job, ws, catalog, settings.fonts_dir)
             digitizer = Digitizer(spec, ws, runner, settings.inkscape_bin, settings)
             try:
@@ -1244,26 +1277,37 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
             stitch_key = f"{job_id}/design.{spec.output_format}"
             store.upload(STITCH_BUCKET, stitch_key, result.stitch_file.read_bytes(),
                          "application/octet-stream")
-            bundle_key = None
-            if result.bundle_zip:
-                bundle_key = f"{job_id}/design-all-formats.zip"
-                store.upload(STITCH_BUCKET, bundle_key, result.bundle_zip.read_bytes(), "application/zip")
-
             q = quote(pricing_table(), width_mm=spec.width_mm, height_mm=spec.height_mm,
                       mode=spec.mode, vectorize_upgrade=spec.vectorize_upgrade)
             store.update_job(job_id, {
                 "status": "preview_ready",
-                "stitch_metadata": {**result.metadata, "warnings": result.warnings},
+                "stitch_metadata": {**result.metadata, "warnings": result.warnings, "bundle_pending": True},
                 "preview_path": preview_key,
                 "stitch_file_path": stitch_key,
-                "stitch_bundle_path": bundle_key,
+                "stitch_bundle_path": None,
                 "price_base_cents": q.base_cents,
                 "price_puff_cents": q.puff_cents,
                 "price_vectorize_cents": q.vectorize_cents,
                 "price_total_cents": q.total_cents,
                 "currency": q.currency,
-                "pipeline_log": runner.log,
+                "pipeline_log": runner.log + [_timing(waited, started)],
             })
+            preview_at = round(time.monotonic() - started, 1)
+            # The preview is out; the all-formats zip follows (Digitizer.bundle). Download
+            # answers "still being made" for the few seconds until its path is written.
+            bundle_key = None
+            try:
+                bundle = result.digitizer.bundle()
+                if bundle is not None:
+                    bundle_key = f"{job_id}/design-all-formats.zip"
+                    store.upload(STITCH_BUCKET, bundle_key, bundle.read_bytes(), "application/zip")
+            except Exception:  # the preview and the main file are out: never fail the order now
+                log.exception("all-formats zip failed for %s", job_id)
+                bundle_key = None
+            store.update_job(job_id, {
+                "stitch_bundle_path": bundle_key,
+                "stitch_metadata": {**result.metadata, "warnings": result.warnings},
+                "pipeline_log": runner.log + [_timing(waited, started, preview_at)]})
         except DigitizeError as exc:
             log.warning("job %s failed: %s", job_id, exc.detail or exc.customer_message)
             store.update_job(job_id, {"status": "failed", "error_message": exc.customer_message,

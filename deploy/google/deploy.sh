@@ -42,7 +42,7 @@ gcloud run deploy flossbox-worker \
   --image "$IMAGE" --region "$REGION" --service-account "$RUN_SA" \
   --no-allow-unauthenticated --port 8000 \
   --cpu 1 --memory 2Gi --concurrency 1 --timeout 1800 \
-  --min-instances 0 --max-instances 3 \
+  --min-instances 0 --max-instances 3 --execution-environment gen2 \
   --set-env-vars "$WORKER_ENV" \
   --quiet
 WORKER_URL="$(gcloud run services describe flossbox-worker --region "$REGION" --format='value(status.url)')"
