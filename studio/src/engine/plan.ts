@@ -3,6 +3,7 @@ import { areasOf, dist, geometryBounds, norm, sub, type P } from './geom';
 import { travelContext, travelPath, type TravelContext } from './travel';
 import { removeHiddenStitches } from './hidden';
 import { generateObject, resolveParams, type Piece } from './objects';
+import { keptStitches } from './kept';
 
 /** Moves up to this length are sewn as a stitch instead of a jump (0.1 mm). */
 export const TRAVEL_STITCH_MAX = 20;
@@ -116,8 +117,11 @@ export function generatePlan(project: Project): StitchPlan {
     }
     const r = resolveParams(obj, project.fabricPreset);
     let pieces: Piece[];
+    const kept = obj.geometry.kind === 'stitches' ? null : keptStitches(obj);
     if (obj.geometry.kind === 'stitches') {
       pieces = rawPieces(obj.geometry.data);
+    } else if (kept) {
+      pieces = rawPieces(kept);
     } else {
       pieces = generateObject(obj, project.fabricPreset, b.pos);
     }
@@ -141,7 +145,7 @@ export function generatePlan(project: Project): StitchPlan {
       pendingTrim = true;
     }
 
-    const isRaw = obj.geometry.kind === 'stitches';
+    const isRaw = obj.geometry.kind === 'stitches' || !!kept;
     // Hops between this object's own parts can travel inside it instead of jumping.
     let ctx: TravelContext | null | undefined;
     const travel = (from: P, to: P): P[] | null => {
@@ -192,7 +196,7 @@ export function generatePlan(project: Project): StitchPlan {
       // Skip a first point that duplicates the current position.
       const startAt = b.pos && dist(b.pos, pts[0]) < 0.5 ? 1 : 0;
       if (isRaw) {
-        rawEmit(b, piece as RawPiece, index);
+        rawEmit(b, piece as RawPiece, index, !!kept);
       } else {
         for (let i = startAt; i < pts.length; i++) b.moveTo(CMD.STITCH, pts[i], index);
       }
@@ -292,10 +296,12 @@ function rawPieces(data: number[]): Piece[] {
   return [{ pts, raw: data } as RawPiece as Piece];
 }
 
-function rawEmit(b: Builder, piece: RawPiece, index: number) {
+function rawEmit(b: Builder, piece: RawPiece, index: number, skipLanding = false) {
   const d = piece.raw;
   for (let i = 0; i + 2 < d.length; i += 3) {
     const c = d[i + 2];
+    // Kept stitches start where the jump lands: no extra stitch on the same spot.
+    if (skipLanding && i === 0 && b.pos && b.pos[0] === d[0] && b.pos[1] === d[1]) continue;
     if (c === CMD.STITCH || c === CMD.JUMP) b.moveTo(c, [d[i], d[i + 1]], index);
     else if (c === CMD.TRIM || c === CMD.STOP) b.marker(c, index);
   }

@@ -205,9 +205,8 @@ export function HelpPage() {
       <section className="info-section">
         <h2>Big designs, names and lace</h2>
         <p>
-          At export, <b>Hooping</b> splits a design that is bigger than your hoop into several hoopings with alignment marks (one file each, in a zip).{' '}
-          <b>Batch names</b> makes one file per name from a list. The <b>Free-standing lace</b> fabric adds a lattice underlay and warns about parts that do
-          not touch the rest. Opened stitch files can be turned into editable objects with <b>Make editable</b>.
+          The <b>Free-standing lace</b> fabric adds a lattice underlay and warns about parts that do
+          not touch the rest. Opened stitch files can be turned into editable objects with <b>Make editable</b>; each part keeps its original stitches until you reshape it or change its settings.
         </p>
       </section>
 

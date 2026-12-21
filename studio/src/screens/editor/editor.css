@@ -363,6 +363,8 @@
 .tab-name:focus-visible, .tab-close:focus-visible, .tab-new:focus-visible { outline: 2px solid var(--sb-accent); outline-offset: -2px; }
 @media (hover: none) { .tab:not(.on) .tab-close { opacity: 1; } }
 .prop-hint { margin: 2px 0 0; font-size: var(--sb-fs-sm); color: var(--sb-text-muted); line-height: 1.4; }
+.kept-note { margin: 0 0 12px; }
+.kept-note .btn { margin-top: 6px; }
 
 /* Garment mock-up */
 .mockup { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 20px; padding: 20px; }

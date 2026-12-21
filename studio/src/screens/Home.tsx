@@ -291,7 +291,7 @@ export function Home() {
                 const hex = normalizeHex(colors[i]);
                 return { ...t, hex, name: colorName(hex), chartCode: null };
               });
-              return { ...res, project: { ...res.project, threads }, note: 'Digitized by our engine. Press Make editable to change its shapes.' };
+              return { ...res, project: { ...res.project, threads }, note: 'Digitized by our engine. Press Make editable to change its shapes; each part keeps the engine\'s stitches until you change it.' };
             });
           }}
         />
