@@ -124,6 +124,8 @@ export interface TextSpec {
   /** Baseline center. */
   x: number;
   y: number;
+  /** Turn of the whole lettering in degrees, counter-clockwise on screen, about the baseline center. */
+  rotation?: number;
 }
 
 export interface StitchObject {

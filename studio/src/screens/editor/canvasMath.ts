@@ -139,6 +139,28 @@ export function angleFromDrag(center: P, pointer: P): number {
   return a;
 }
 
+/**
+ * Turn (degrees, counter-clockwise on screen, between -180 and 180) for a rotate-handle drag
+ * that started at `start` and is now at `now`, around `center`. `step` snaps to whole steps.
+ */
+export function turnFromDrag(center: P, start: P, now: P, step = 0): number {
+  const a0 = Math.atan2(-(start[1] - center[1]), start[0] - center[0]);
+  const a1 = Math.atan2(-(now[1] - center[1]), now[0] - center[0]);
+  let deg = ((a1 - a0) * 180) / Math.PI;
+  deg = ((deg % 360) + 540) % 360 - 180;
+  if (step > 0) deg = Math.round(deg / step) * step;
+  else deg = Math.round(deg * 10) / 10;
+  return deg === -180 ? 180 : deg + 0;
+}
+
+/** Affine [a, b, c, d, e, f] turning by `deg` counter-clockwise on screen about (cx, cy), like rotateObject. */
+export function turnMatrix(deg: number, cx: number, cy: number): [number, number, number, number, number, number] {
+  const a = (-deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [c, s, -s, c, cx - cx * c + cy * s, cy - cx * s - cy * c];
+}
+
 /** Ellipse approximated as a polygon (world units). */
 export function ellipsePolygon(cx: number, cy: number, rx: number, ry: number): [number, number][] {
   const n = Math.max(24, Math.ceil((Math.PI * (rx + ry)) / 8));

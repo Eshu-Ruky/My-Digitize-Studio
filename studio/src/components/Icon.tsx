@@ -47,6 +47,8 @@ const EXTRA: Record<string, string> = {
   background: '<rect x="2" y="3" width="20" height="18" rx="2"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" opacity=".35"/><path d="M5 7c2 2 3-1 5 1M15 17c2 1 3-2 5 0M4 16c1.5-1 2.5 1 4 0M16 6c1 1.5 2.5-.5 4 1"/>',
   'copy-grid': '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   rotate: '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+  'turn-right': '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+  'turn-left': '<path d="M4 11a8 8 0 112.3 5.7M4 4v7h7"/>',
   union: '<rect x="3" y="3" width="12" height="12" rx="1"/><rect x="9" y="9" width="12" height="12" rx="1"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   grid: '<path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',

@@ -162,7 +162,7 @@ test.describe('editor', () => {
     await openSample(page);
     await page.getByLabel('Hoop', { exact: true }).selectOption('100x100');
     await page.keyboard.press('ControlOrMeta+a');
-    const width = page.getByLabel('Selection width in mm');
+    const width = page.getByLabel('Width in mm');
     await width.fill('110');
     await width.press('Enter');
     await expect(page.getByRole('button', { name: /warning/ })).toBeVisible();
@@ -312,6 +312,7 @@ test('arrange: group, flip, align and arranged copies', async ({ page }) => {
   await expect(arrange).toBeVisible();
   await page.getByRole('button', { name: 'Flip horizontally' }).click();
   await page.getByRole('button', { name: 'Align left' }).click();
+  await page.getByRole('button', { name: /Copies and backgrounds/ }).click();
   await page.getByRole('button', { name: 'Copy around a circle' }).click();
   await expect(page.locator('.seq-list .row')).toHaveCount(9);
   await page.keyboard.press('ControlOrMeta+g');
@@ -371,6 +372,7 @@ test('quilting: stipple fill, echo lines and a background around the design', as
   await page.getByLabel('Pattern', { exact: true }).selectOption('stipple');
   await expect(page.getByLabel('Angle in degrees')).toHaveCount(0);
   await page.getByRole('button', { name: 'New meander' }).click();
+  await page.getByRole('button', { name: /Copies and backgrounds/ }).click();
   await page.getByRole('button', { name: 'Add echo lines' }).click();
   await expect(page.locator('.seq-list .row').filter({ hasText: 'Echo' })).toHaveCount(1);
   await page.keyboard.press('ControlOrMeta+a');
@@ -459,7 +461,7 @@ test('free-standing lace: fabric choice and a warning for loose parts', async ({
 test('export can split a large design into hoopings (zip with alignment marks)', async ({ page }) => {
   await openSample(page);
   await page.keyboard.press('ControlOrMeta+a');
-  const width = page.getByLabel('Selection width in mm');
+  const width = page.getByLabel('Width in mm');
   await width.fill('150');
   await width.press('Enter');
   await page.getByRole('button', { name: 'Export' }).click();

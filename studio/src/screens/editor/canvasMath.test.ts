@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import sample from '../../model/harbor-club-badge.tatami.json';
-import type { Project } from '../../model/types';
-import { angleFromDrag, ellipsePolygon, fitZoom, geometryPath, hitTest, makeView, toScreen, toWorld, zoomAt } from './canvasMath';
+import type { Project, StitchObject } from '../../model/types';
+import { angleFromDrag, ellipsePolygon, fitZoom, geometryPath, hitTest, makeView, toScreen, toWorld, turnFromDrag, turnMatrix, zoomAt } from './canvasMath';
+import { rotateObject } from '../../model/transform';
 
 const project = sample as unknown as Project;
 
@@ -54,5 +55,34 @@ describe('canvas math', () => {
     expect(geometryPath({ kind: 'polyline', points: [[0, 0], [10, 5]] })).toBe('M0 0L10 5');
     expect(geometryPath({ kind: 'circle', cx: 0, cy: 0, r: 10 })).toMatch(/^M-10 0a10 10/);
     expect(ellipsePolygon(0, 0, 100, 50).length).toBeGreaterThanOrEqual(24);
+  });
+});
+
+describe('rotate handle', () => {
+  it('measures the turn counter-clockwise on screen (y down)', () => {
+    // From straight up to straight left is a quarter turn counter-clockwise.
+    expect(turnFromDrag([0, 0], [0, -10], [-10, 0])).toBe(90);
+    expect(turnFromDrag([0, 0], [0, -10], [10, 0])).toBe(-90);
+    expect(turnFromDrag([0, 0], [0, -10], [0, 10])).toBe(180);
+  });
+
+  it('snaps to steps when asked', () => {
+    const p: [number, number] = [Math.cos((-37 * Math.PI) / 180) * 10, Math.sin((-37 * Math.PI) / 180) * 10];
+    expect(turnFromDrag([0, 0], [10, 0], p)).toBeCloseTo(37, 1);
+    expect(turnFromDrag([0, 0], [10, 0], p, 15)).toBe(30);
+  });
+
+  it('previews exactly where rotateObject puts the shape', () => {
+    const o = {
+      id: 'a', name: 'a', type: 'run', thread: 't', visible: true, locked: false,
+      geometry: { kind: 'polyline', points: [[100, 0], [300, 50]] }, params: {}, advanced: {},
+    } as unknown as StitchObject;
+    const m = turnMatrix(33, 20, 40);
+    const turned = rotateObject(o, 33, 20, 40).geometry as { points: [number, number][] };
+    const pts = (o.geometry as { points: [number, number][] }).points;
+    pts.forEach(([x, y], i) => {
+      expect(m[0] * x + m[2] * y + m[4]).toBeCloseTo(turned.points[i][0], -0.5);
+      expect(m[1] * x + m[3] * y + m[5]).toBeCloseTo(turned.points[i][1], -0.5);
+    });
   });
 });
