@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { ParamRow, Select, Spinner } from '../../components/ui';
+import { ParamRow, SegmentedControl, Select, Spinner } from '../../components/ui';
 import { geometryBounds } from '../../engine/geom';
 import { ensureCssFont, fontDisplayName, isGoogleFont, loadCatalog, nearestWeight, type FontEntry } from '../../importers/fontCatalog';
-import { fontMetrics, loadSpecFont } from '../../importers/lettering';
+import { fontMetrics, lineStep, loadSpecFont, textLines } from '../../importers/lettering';
 import type { StitchObject, TextSpec, TextWarp } from '../../model/types';
 import type { Units } from '../../model/units';
 import { useEditor } from '../../store/editor';
@@ -35,14 +35,15 @@ function useLiveFont(spec: TextSpec) {
 }
 
 /**
- * Edit lettering directly on the canvas: an input set in the real font, sized and placed on
- * the text's baseline. Enter or clicking away keeps the text; Escape restores it.
+ * Edit lettering directly on the canvas: a text box set in the real font, sized and placed on
+ * the text's baselines. Enter or clicking away keeps the text, Shift+Enter starts a new line,
+ * Escape restores it.
  */
 export function InlineTextEditor({ o, v, color, onDone }: { o: StitchObject; v: View; color: string; onDone(): void }) {
   const spec = o.text!;
   const [value, setValue] = useState(spec.content);
   const original = useRef(spec.content);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const live = useLiveFont(spec);
 
@@ -71,6 +72,11 @@ export function InlineTextEditor({ o, v, color, onDone }: { o: StitchObject; v: 
   const fontPx = m ? ((spec.height * m.unitsPerEm) / m.capHeight) * v.s : spec.height * 1.4 * v.s;
   const asc = m ? (m.ascender / m.unitsPerEm) * fontPx : fontPx * 0.9;
   const desc = m ? (-m.descender / m.unitsPerEm) * fontPx : fontPx * 0.25;
+  const lines = value.split('\n');
+  // One CSS line per text line, as far apart as the stitched baselines.
+  const lineH = lines.length > 1 ? lineStep(spec) * v.s : asc + desc;
+  // Where the first baseline sits inside its line box (half the leading, then the ascender).
+  const firstBase = (lineH - (asc + desc)) / 2 + asc;
   const [bx, by] = toScreen(v, [spec.x, spec.y]);
   const letter = spec.spacing * v.s;
   const width = useMemo(() => {
@@ -78,29 +84,33 @@ export function InlineTextEditor({ o, v, color, onDone }: { o: StitchObject; v: 
     const ctx = document.createElement('canvas').getContext('2d');
     if (!ctx) return 100;
     ctx.font = `${fontPx}px '${live?.css ?? 'sans-serif'}'`;
-    return ctx.measureText(value || ' ').width + letter * Math.max(0, value.length - 1) + fontPx * 0.4;
+    const widest = Math.max(...value.split('\n').map((l) => ctx.measureText(l || ' ').width + letter * Math.max(0, l.length - 1)));
+    return widest + fontPx * 0.4;
   }, [value, fontPx, letter, live?.css]);
 
   return (
-    <input
+    <textarea
       ref={inputRef}
       className="inline-text"
       aria-label="Edit text"
+      title="Enter to finish · Shift+Enter for a new line"
       spellCheck={false}
+      rows={lines.length}
       value={value}
       style={{
         left: bx - width / 2,
-        top: by - asc,
+        top: by - firstBase,
         width,
-        height: asc + desc,
+        height: lineH * lines.length,
         fontSize: fontPx,
-        lineHeight: `${asc + desc}px`,
+        lineHeight: `${lineH}px`,
         letterSpacing: letter,
+        textAlign: spec.align ?? 'center',
         fontFamily: live ? `'${live.css}'` : 'var(--sb-font-sans)',
         color,
-        // Turned lettering is edited turned, pivoting on the baseline center like its outlines.
+        // Turned lettering is edited turned, pivoting on the first baseline's center like its outlines.
         transform: spec.rotation ? `rotate(${-spec.rotation}deg)` : undefined,
-        transformOrigin: `${width / 2}px ${asc}px`,
+        transformOrigin: `${width / 2}px ${firstBase}px`,
       }}
       onChange={(e) => {
         setValue(e.target.value);
@@ -108,7 +118,10 @@ export function InlineTextEditor({ o, v, color, onDone }: { o: StitchObject; v: 
       }}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') finish(false);
+        if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          finish(false);
+        }
         if (e.key === 'Escape') finish(true);
       }}
       onBlur={() => finish(false)}
@@ -197,6 +210,26 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
         <LenRow label="Height" name="Letter height" value={spec.height} min={30} max={1200} step={1} units={units} onChange={(v) => void apply({ height: v }, `h-${o.id}`)} />
         <LenRow label="Spacing" name="Letter spacing" value={spec.spacing} min={-50} max={200} step={1} units={units} onChange={(v) => void apply({ spacing: v }, `sp-${o.id}`)} />
       </div>
+      {textLines(spec).length > 1 && (
+        <>
+          <div className="prop-grid two">
+          <span className="prop-label">Align</span>
+          <SegmentedControl<'left' | 'center' | 'right'>
+            label="Line alignment"
+            value={spec.align ?? 'center'}
+            options={[
+              { value: 'left', label: 'Left' },
+              { value: 'center', label: 'Center' },
+              { value: 'right', label: 'Right' },
+            ]}
+            onChange={(a) => void apply({ align: a === 'center' ? undefined : a }, 'align')}
+          />
+          </div>
+          <div className="prop-grid">
+            <LenRow label="Lines" name="Line spacing" value={lineStep(spec)} min={Math.round(spec.height * 0.8)} max={Math.max(1500, spec.height * 4)} step={1} units={units} onChange={(v) => void apply({ lineSpacing: v }, `ls-${o.id}`)} />
+          </div>
+        </>
+      )}
       <div className="prop-grid two">
         <label htmlFor="baseline" className="prop-label">
           Baseline

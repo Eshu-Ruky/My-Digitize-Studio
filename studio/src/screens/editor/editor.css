@@ -306,7 +306,7 @@
 .inline-text {
   position: absolute; z-index: 7; border: 0; padding: 0; margin: 0; text-align: center; white-space: pre;
   background: rgba(108, 151, 255, .1); outline: 1px dashed var(--sb-handle); outline-offset: 2px; border-radius: 2px;
-  caret-color: var(--sb-handle); font-weight: normal; min-width: 24px;
+  caret-color: var(--sb-handle); font-weight: normal; min-width: 24px; resize: none; overflow: hidden;
 }
 .font-picker { position: fixed; z-index: 400; display: flex; flex-direction: column; overflow: hidden; }
 .fp-search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--sb-border-subtle); color: var(--sb-text-faint); }

@@ -65,34 +65,56 @@ function capHeight(font: Font): number {
   return h.y2 - h.y1 || font.unitsPerEm * 0.7;
 }
 
-/** Lay out text into outline parts (0.1 mm), baseline centered at (spec.x, spec.y). */
+/** Baseline-to-baseline distance between lines of lettering (0.1 mm). */
+export function lineStep(spec: Pick<TextSpec, 'height' | 'lineSpacing'>): number {
+  return spec.lineSpacing ?? Math.round(spec.height * 1.6);
+}
+
+/** The lines of a lettering object. Text around a circle or on a spiral is one line. */
+export function textLines(spec: Pick<TextSpec, 'content' | 'shape'>): string[] {
+  const lines = spec.content.replace(/\s+$/g, '').split(/\r?\n/).map((l) => l.replace(/\s+$/g, ''));
+  return spec.shape ? [lines.join(' ')] : lines;
+}
+
+/**
+ * Lay out text into outline parts (0.1 mm). The first line's baseline is centered at
+ * (spec.x, spec.y); further lines sit below it, aligned left, center or right within the block.
+ */
 export function layoutText(font: Font, spec: TextSpec): Geometry {
-  const content = spec.content.replace(/\s+$/g, '');
-  if (!content.trim()) return { kind: 'compound', parts: [] };
+  const lines = textLines(spec);
+  if (!lines.some((l) => l.trim())) return { kind: 'compound', parts: [] };
   const fontSize = (spec.height * font.unitsPerEm) / capHeight(font);
   const scale = fontSize / font.unitsPerEm;
-  const glyphs = font.stringToGlyphs(content);
-  // Horizontal layout with kerning and extra spacing.
-  const xs: number[] = [];
-  let x = 0;
-  for (let i = 0; i < glyphs.length; i++) {
-    xs.push(x);
-    x += (glyphs[i].advanceWidth ?? 0) * scale + spec.spacing;
-    if (i + 1 < glyphs.length) x += font.getKerningValue(glyphs[i], glyphs[i + 1]) * scale;
-  }
-  const total = x - spec.spacing;
-  const shaped = !!(spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
-  const place = placer(spec, total, x);
-  const rings: P[][] = [];
-  glyphs.forEach((g, i) => {
-    const d = commandsToPathData(g.getPath(xs[i] - total / 2, 0, fontSize).commands);
-    if (!d) return;
-    for (const sp of parsePath(d, 0.3)) {
-      if (sp.points.length < 3) continue;
-      // Straight glyph edges must bend with the baseline, so split them before shaping.
-      const pts = shaped ? densify(sp.points, 5) : sp.points;
-      rings.push(simplifyRing(pts.map(place), 0.3));
+  // Horizontal layout of each line with kerning and extra spacing.
+  const laid = lines.map((line) => {
+    const glyphs = font.stringToGlyphs(line);
+    const xs: number[] = [];
+    let x = 0;
+    for (let i = 0; i < glyphs.length; i++) {
+      xs.push(x);
+      x += (glyphs[i].advanceWidth ?? 0) * scale + spec.spacing;
+      if (i + 1 < glyphs.length) x += font.getKerningValue(glyphs[i], glyphs[i + 1]) * scale;
     }
+    return { glyphs, xs, advance: x, total: glyphs.length ? x - spec.spacing : 0 };
+  });
+  const widest = Math.max(...laid.map((l) => l.total));
+  const step = lineStep(spec);
+  const shaped = !!(spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
+  const rings: P[][] = [];
+  laid.forEach((l, li) => {
+    // Lines share the block's width: left and right alignment shift the shorter ones.
+    const dx = spec.align === 'left' ? (l.total - widest) / 2 : spec.align === 'right' ? (widest - l.total) / 2 : 0;
+    const place = placer(spec, l.total, l.advance, dx, li * step);
+    l.glyphs.forEach((g, i) => {
+      const d = commandsToPathData(g.getPath(l.xs[i] - l.total / 2, 0, fontSize).commands);
+      if (!d) return;
+      for (const sp of parsePath(d, 0.3)) {
+        if (sp.points.length < 3) continue;
+        // Straight glyph edges must bend with the baseline, so split them before shaping.
+        const pts = shaped ? densify(sp.points, 5) : sp.points;
+        rings.push(simplifyRing(pts.map(place), 0.3));
+      }
+    });
   });
   const areas = normalizeAreas(rings.map((r) => ({ outer: r, holes: [] })), 'nonzero');
   // A turned lettering object keeps its text: the outlines turn about the baseline center.
@@ -171,11 +193,19 @@ export function warpPoint([x, y]: P, u: number, h: number, warp: TextSpec['warp'
 }
 
 /** Map points of straight, centered text onto the spec's baseline and envelope. */
-function placer(spec: TextSpec, total: number, advance: number): (p: P) => P {
+/**
+ * Map a point of one straight, centered line onto its place: warp within the line, move the
+ * line by (dx, dy) in the block, then bend the block's baseline (arcs bend lines concentrically).
+ */
+function placer(spec: TextSpec, total: number, advance: number, dx = 0, dy = 0): (p: P) => P {
   const h = spec.height;
   const warp = spec.warp && (spec.warpAmount ?? 50) !== 0 ? spec.warp : undefined;
   const amount = spec.warpAmount ?? 50;
-  const env = (p: P): P => (warp ? warpPoint(p, total > 0 ? (p[0] + total / 2) / total : 0.5, h, warp, amount) : p);
+  const warped = (p: P): P => (warp ? warpPoint(p, total > 0 ? (p[0] + total / 2) / total : 0.5, h, warp, amount) : p);
+  const env = (p: P): P => {
+    const [x, y] = warped(p);
+    return [x + dx, y + dy];
+  };
   if (spec.shape === 'circle') {
     // The circle's length is the text's full advance, so the end meets the start.
     const R = Math.max(h, (advance + spec.spacing) / (2 * Math.PI));
@@ -233,6 +263,6 @@ export function makeTextObject(spec: TextSpec, geometry: Geometry, thread: strin
 }
 
 export function textObjectName(content: string): string {
-  const c = content.trim();
+  const c = content.trim().replace(/\s*\n\s*/g, ' ');
   return c ? `“${c.length > 24 ? `${c.slice(0, 24)}…` : c}”` : 'Text';
 }

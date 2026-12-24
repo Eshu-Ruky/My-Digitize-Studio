@@ -70,7 +70,7 @@ export function scaleObject(o: StitchObject, sx: number, sy: number, cx: number,
     // Lettering stretched unevenly can't be described as text any more: keep its outlines.
     text:
       o.text && Math.abs(sx - sy) <= 1e-6
-        ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), spacing: r(o.text.spacing * sx) }
+        ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), spacing: r(o.text.spacing * sx), lineSpacing: o.text.lineSpacing === undefined ? undefined : r(o.text.lineSpacing * sy) }
         : undefined,
   };
 }

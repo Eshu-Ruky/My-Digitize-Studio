@@ -86,6 +86,32 @@ test.describe('drawing tools', () => {
     await expect(page.locator('.row', { hasText: 'copy' })).toHaveCount(0);
   });
 
+  test('lettering takes several lines with Shift+Enter, then aligns and spaces them', async ({ page }) => {
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const c = await canvasCenter(page);
+    await page.mouse.click(c.x, c.y);
+    const inline = page.getByLabel('Edit text');
+    await expect(inline).toBeFocused();
+    await page.keyboard.type('Team');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('Captain');
+    await expect(inline).toHaveValue('Team\nCaptain');
+    await page.keyboard.press('Enter');
+    await expect(inline).toHaveCount(0);
+    await expect(page.locator('.row', { hasText: '“Team Captain”' })).toBeVisible();
+    const height = page.getByLabel('Height in mm');
+    const h1 = parseFloat(await height.inputValue());
+    // Alignment and line spacing show only for text with several lines.
+    const align = page.getByRole('group', { name: 'Line alignment' });
+    await align.getByRole('button', { name: 'Left' }).click();
+    await expect(align.getByRole('button', { name: 'Left' })).toHaveAttribute('aria-pressed', 'true');
+    const spacing = page.getByLabel('Line spacing in millimetres');
+    await spacing.fill('30');
+    await spacing.press('Enter');
+    await expect.poll(async () => parseFloat(await height.inputValue())).toBeGreaterThan(h1 + 10);
+  });
+
   test('lettering tool types text in place on the canvas', async ({ page }) => {
     await newEmptyDesign(page);
     await page.keyboard.press('t');
