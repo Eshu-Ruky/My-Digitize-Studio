@@ -2,6 +2,8 @@
   "$comment": "Upfront prices in US cents. Read by the API (what Stripe charges) and the web app (what the customer sees). PLACEHOLDER numbers: set your own before launch.",
   "currency": "usd",
   "first_design_free": true,
+  "$comment_everything_free": "TESTING SWITCH (Ruky, 2026-12-24): true makes every design free for anyone signed in, with no one-per-customer limit, and hides prices on the site. Set to false to go back to normal pricing (first design free, then paid).",
+  "everything_free": true,
   "size_tiers": [
     { "id": "small",  "label": "Up to 4 in (102 mm)",  "max_side_mm": 101.6, "price_cents": 1500 },
     { "id": "medium", "label": "Up to 8 in (203 mm)",  "max_side_mm": 203.2, "price_cents": 2500 },

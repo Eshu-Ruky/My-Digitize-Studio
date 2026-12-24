@@ -2,9 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { api, type Offer } from "@/lib/api";
-import { PRICING } from "@/lib/pricing";
+import { EVERYTHING_FREE, PRICING } from "@/lib/pricing";
 
 const OFF: Offer = { free_design: "off" };
+const ALL_FREE: Offer = { free_design: "available", everything_free: true };
 
 /**
  * Whether this visitor still has their free first design. `offer` is null while we ask.
@@ -12,16 +13,17 @@ const OFF: Offer = { free_design: "off" };
  */
 export function useOffer() {
   const { user, ready } = useAuth();
-  const [offer, setOffer] = useState<Offer | null>(PRICING.first_design_free ? null : OFF);
+  // While everything is free (testing switch), there is nothing to ask the server.
+  const [offer, setOffer] = useState<Offer | null>(EVERYTHING_FREE ? ALL_FREE : PRICING.first_design_free ? null : OFF);
 
   const refresh = useCallback(async () => {
-    if (!PRICING.first_design_free) return;
+    if (EVERYTHING_FREE || !PRICING.first_design_free) return;
     const next = await api.offer().catch(() => OFF);
     setOffer(next);
   }, []);
 
   useEffect(() => {
-    if (!ready || !PRICING.first_design_free) return;
+    if (EVERYTHING_FREE || !ready || !PRICING.first_design_free) return;
     let current = true;
     api.offer().catch(() => OFF).then((next) => {
       if (current) setOffer(next);

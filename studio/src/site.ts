@@ -14,14 +14,21 @@
 
 const SESSION_KEY = 'dm_session_token';
 
-let config: Promise<{ apiUrl: string }> | null = null;
+type SiteConfig = { apiUrl: string; everythingFree: boolean };
+let config: Promise<SiteConfig> | null = null;
 
-/** The API address, from the site (/studio-config). In local dev, VITE_API_URL or localhost:8000. */
-export function siteConfig(): Promise<{ apiUrl: string }> {
+/**
+ * The API address, from the site (/studio-config). In local dev, VITE_API_URL or localhost:8000.
+ * everythingFree is the site's testing switch (shared/pricing.json): every export is free.
+ */
+export function siteConfig(): Promise<SiteConfig> {
   config ??= fetch('/studio-config', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((c: { apiUrl?: string }) => ({ apiUrl: String(c.apiUrl || '').replace(/\/$/, '') }))
-    .catch(() => ({ apiUrl: String(import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '') }));
+    .then((c: { apiUrl?: string; everythingFree?: boolean }) => ({
+      apiUrl: String(c.apiUrl || '').replace(/\/$/, ''),
+      everythingFree: Boolean(c.everythingFree),
+    }))
+    .catch(() => ({ apiUrl: String(import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, ''), everythingFree: false }));
   return config;
 }
 

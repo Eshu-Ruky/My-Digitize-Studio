@@ -3,7 +3,7 @@ import type opentype from "opentype.js";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { LETTERING_HANDOFF_EVENT, type LetteringHandoff } from "@/hooks/useUploadProcessor";
 import { BUILTIN_FONTS, fontUrl, puffHeightRangeMm } from "@/lib/fonts";
-import { money, quote } from "@/lib/pricing";
+import { quote, shownPrice } from "@/lib/pricing";
 import { runTimeSeconds, stitchObject } from "@/lib/studio/engine";
 import { buildGeometry, scaleOutline } from "@/lib/studio/geometry";
 import { MAX_TEXT_LENGTH, PRESETS, THREADS, WIDTH_RANGE_MM } from "@/lib/studio/presets";
@@ -161,7 +161,7 @@ export function Studio() {
         </figure>
         <p className="num flex justify-between bg-ink px-4 py-2 text-sm text-paper lg:hidden" aria-hidden="true">
           <span>{design ? design.telemetry.stitches.toLocaleString("en-US") : 0} stitches</span>
-          <span>{price ? money(price.totalCents) : ""}</span>
+          <span>{price ? shownPrice(price.totalCents) : ""}</span>
         </p>
       </div>
 

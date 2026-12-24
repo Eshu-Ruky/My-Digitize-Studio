@@ -139,3 +139,30 @@ def test_someone_elses_design_cannot_be_claimed_and_the_offer_can_be_switched_of
     monkeypatch.setattr("app.routers.free.pricing_table", lambda: table)
     assert client.get("/api/me/offer", headers=auth).json() == {"free_design": "off"}
     assert client.post("/api/free-order", json={"job_id": mine}, headers=auth).status_code == 409
+
+
+def test_everything_free_switch_gives_every_design_free_and_keeps_the_first_free_one(client, store, monkeypatch):
+    table = {**catalog.pricing_table(), "everything_free": True}
+    monkeypatch.setattr("app.routers.free.pricing_table", lambda: table)
+    auth = signed_in(store, email="new@shop.example", email_verified=False)
+    assert client.get("/api/me/offer", headers=auth).json() == {"free_design": "available", "everything_free": True}
+
+    # a guest still signs in to download
+    guest_job = upload(client).json()["job_id"]
+    assert client.post("/api/free-order", json={"job_id": guest_job}, headers=H()).status_code == 401
+
+    # several designs, no email confirmation, no daily limit per network
+    jobs = [client.post("/api/digitize", headers=auth, **_form()).json()["job_id"] for _ in range(5)]
+    for job_id in jobs:
+        r = client.post("/api/free-order", json={"job_id": job_id}, headers=auth)
+        assert r.status_code == 200, r.text
+        order = client.get(f"/api/orders/{r.json()['order_id']}", headers=auth).json()
+        assert order["status"] == "paid" and order["free"] and order["free_testing"]
+        assert order["amount_total_cents"] == 0
+        assert client.get(f"/api/jobs/{job_id}/download", headers=auth).status_code == 200
+    assert not store.free_claims  # nothing recorded against the customer's own free design
+
+    # switched back off: the customer's first free design is still theirs
+    table["everything_free"] = False
+    auth = signed_in(store, email="new@shop.example", email_verified=True)
+    assert client.get("/api/me/offer", headers=auth).json() == {"free_design": "available"}
