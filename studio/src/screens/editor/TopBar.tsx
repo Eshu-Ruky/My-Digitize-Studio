@@ -4,6 +4,7 @@ import { Icon, Logo } from "../../components/Icon";
 import { IconButton, SegmentedControl } from "../../components/ui";
 import { useEditor, type ViewMode } from "../../store/editor";
 import { BRAND_NAME } from "../../brand";
+import { downloadPicture, downloadTemplate, downloadWorksheet } from "./printActions";
 
 interface Props {
   onExport(): void;
@@ -181,6 +182,27 @@ export function TopBar({
                 onClick={() => (setMenu(false), s.setDialog("mockup"))}
               >
                 <Icon name="shirt" small /> Try it on a garment…
+              </button>
+              <button
+                role="menuitem"
+                disabled={!hasStitches}
+                onClick={() => (setMenu(false), void downloadWorksheet())}
+              >
+                <Icon name="print" small /> Print worksheet (PDF)
+              </button>
+              <button
+                role="menuitem"
+                disabled={!hasStitches}
+                onClick={() => (setMenu(false), void downloadTemplate())}
+              >
+                <Icon name="crosshair" small /> Print life-size template (PDF)
+              </button>
+              <button
+                role="menuitem"
+                disabled={!hasStitches}
+                onClick={() => (setMenu(false), void downloadPicture())}
+              >
+                <Icon name="image" small /> Save picture (PNG)
               </button>
               <Link role="menuitem" to="/help" target="_blank">
                 <Icon name="help" small /> Help & shortcuts

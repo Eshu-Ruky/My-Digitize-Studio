@@ -552,3 +552,18 @@ test('a new thread color comes from 140 ready-made thread colors', async ({ page
   await dlg2.getByRole('button', { name: 'Prussian Blue (Brother 1)' }).click();
   await expect(dlg2.getByLabel(/Brother #/)).toHaveValue('1');
 });
+
+test('the design menu prints a worksheet and a life-size template, and saves a picture', async ({ page }) => {
+  await openSample(page);
+  const menu = page.getByRole('button', { name: 'Design menu' });
+  for (const [item, file] of [
+    ['Print worksheet (PDF)', 'harbor-club-badge-worksheet.pdf'],
+    ['Print life-size template (PDF)', 'harbor-club-badge-template.pdf'],
+    ['Save picture (PNG)', 'harbor-club-badge.png'],
+  ] as const) {
+    await menu.click();
+    const dl = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: item }).click();
+    expect((await dl).suggestedFilename()).toBe(file);
+  }
+});

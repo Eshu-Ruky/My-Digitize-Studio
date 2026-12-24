@@ -3,6 +3,7 @@ import { serializeProject, slugify } from '../model/project';
 import { fmtInt, fmtLen, sewMinutes } from '../model/units';
 import type { FileFormat, Project, StitchPattern, StitchPlan } from '../model/types';
 import { getFabric, getMachine, hoopLabel, THREAD_CHARTS } from '../presets';
+import { orderLine, sewingOrder } from './print';
 
 export function planToPattern(project: Project, plan: StitchPlan): StitchPattern {
   return {
@@ -38,7 +39,7 @@ export function downloadProjectJson(project: Project) {
   downloadBytes(serializeProject(project), `${slugify(project.name)}.tatami.json`, 'application/json');
 }
 
-/** Printable color sheet: thumbnail, colors in order, size, stitch count. jsPDF loads on demand. */
+/** Printable worksheet: picture, size, stitch count, colors in order and the sewing order. jsPDF loads on demand. */
 export async function colorSheetPdf(project: Project, plan: StitchPlan, thumbnail?: string): Promise<Uint8Array> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
@@ -52,7 +53,7 @@ export async function colorSheetPdf(project: Project, plan: StitchPlan, thumbnai
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
   doc.setTextColor(100);
-  doc.text('Color sheet · My Digitize Studio', 18, 28);
+  doc.text('Worksheet · My Digitize Studio', 18, 28);
   doc.setTextColor(20);
   if (thumbnail) {
     try {
@@ -70,7 +71,7 @@ export async function colorSheetPdf(project: Project, plan: StitchPlan, thumbnai
     ['Colors', String(plan.colorBlocks.length)],
     ['Color changes', String(plan.colorChanges)],
     ['Trims', String(plan.trims)],
-    ['Est. sew time', `≈ ${Math.max(1, Math.round(sewMinutes(plan.stitchCount, project.spm ?? 800)))} min`],
+    ['Est. sew time', `about ${Math.max(1, Math.round(sewMinutes(plan.stitchCount, project.spm ?? 800)))} min`],
   ];
   let y = 42;
   for (const [k, v] of rows) {
@@ -108,6 +109,43 @@ export async function colorSheetPdf(project: Project, plan: StitchPlan, thumbnai
     doc.setTextColor(20);
     y += 9;
   });
+  // Sewing order: every object, which color stop it is in, and its stitch type.
+  const order = sewingOrder(project, plan);
+  if (order.length) {
+    y += 4;
+    if (y > 260) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('Sewing order', 18, y);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    y += 7;
+    doc.setTextColor(110);
+    doc.text('#', 18, y);
+    doc.text('Color', 26, y);
+    doc.text('Object', 40, y);
+    doc.text('Stitch type', 120, y);
+    doc.text('Stitches', 192, y, { align: 'right' });
+    y += 5.5;
+    for (const r of order) {
+      if (y > 284) {
+        doc.addPage();
+        y = 20;
+      }
+      const [n, color, name, type, stitches] = orderLine(r);
+      doc.setTextColor(110);
+      doc.text(n, 18, y);
+      doc.setTextColor(20);
+      doc.text(color, 28, y);
+      doc.text(name.length > 44 ? `${name.slice(0, 44)}…` : name, 40, y);
+      doc.text(type, 120, y);
+      doc.text(stitches, 192, y, { align: 'right' });
+      y += 5.5;
+    }
+  }
   return new Uint8Array(doc.output('arraybuffer'));
 }
 
