@@ -1,10 +1,90 @@
 import { useState } from 'react';
+import { Icon } from '../../components/Icon';
 import { IconButton, NumberInput, Select } from '../../components/ui';
+import { MAX_OBJECT_SIZE } from '../../engine/plan';
 import type { BackgroundKind } from '../../model/arrange';
-import { fromDisplay, toDisplay } from '../../model/units';
+import { objectsBounds } from '../../model/transform';
+import type { StitchObject } from '../../model/types';
+import { fromDisplay, toDisplay, type Units } from '../../model/units';
 import { selectedObjects, useEditor } from '../../store/editor';
 
-/** Flip, align, distribute, group and arranged copies for the selection. */
+/**
+ * Exact size, position and turn for the selection. Position is the selection's center,
+ * measured from the hoop center like the rulers (right and down are positive).
+ */
+export function SizeAndPosition({ sel, units }: { sel: StitchObject[]; units: Units }) {
+  const [lockRatio, setLockRatio] = useState(true);
+  const [turn, setTurn] = useState(15);
+  const b = objectsBounds(sel);
+  if (!b) return null;
+  const s = useEditor.getState();
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  const dec = units === 'mm' ? 1 : 2;
+  const minLen = toDisplay(10, units);
+  const maxLen = toDisplay(MAX_OBJECT_SIZE, units);
+  const resize = (axis: 'w' | 'h', v: number) => {
+    const now = axis === 'w' ? w : h;
+    const want = fromDisplay(v, units);
+    if (now <= 0 || want === Math.round(now)) return;
+    let f = want / now;
+    // Keep the other side inside the size limit when the proportions are locked.
+    const other = axis === 'w' ? h : w;
+    if (lockRatio && other * f > MAX_OBJECT_SIZE) f = MAX_OBJECT_SIZE / other;
+    if (lockRatio) s.scaleSelected(f, f);
+    else if (axis === 'w') s.scaleSelected(f, 1);
+    else s.scaleSelected(1, f);
+  };
+  const moveTo = (axis: 'x' | 'y', v: number) => {
+    const d = fromDisplay(v, units) - Math.round(axis === 'x' ? cx : cy);
+    if (d) s.translateSelected(axis === 'x' ? d : 0, axis === 'y' ? d : 0);
+  };
+  const turnBy = (deg: number) => deg && s.rotateSelected(deg);
+  return (
+    <div className="xf-box" role="group" aria-label="Size and position">
+      <label className="xf-field" title="Width">
+        <span className="xf-l">W</span>
+        <NumberInput label={`Width in ${units}`} value={toDisplay(w, units)} unit={units} decimals={dec} min={minLen} max={maxLen} onChange={(v) => resize('w', v)} />
+      </label>
+      <button
+        type="button"
+        className={`xf-lock${lockRatio ? ' on' : ''}`}
+        aria-pressed={lockRatio}
+        aria-label="Keep proportions"
+        title={lockRatio ? 'Proportions kept: width and height change together' : 'Width and height change separately'}
+        onClick={() => setLockRatio(!lockRatio)}
+      >
+        <Icon name={lockRatio ? 'lock-closed' : 'lock-open'} small />
+      </button>
+      <label className="xf-field" title="Height">
+        <span className="xf-l">H</span>
+        <NumberInput label={`Height in ${units}`} value={toDisplay(h, units)} unit={units} decimals={dec} min={minLen} max={maxLen} onChange={(v) => resize('h', v)} />
+      </label>
+      <label className="xf-field" title="Center, from the hoop center (right is positive)">
+        <span className="xf-l">X</span>
+        <NumberInput label={`Horizontal position in ${units}, from the hoop center`} value={toDisplay(cx, units)} unit={units} decimals={dec} onChange={(v) => moveTo('x', v)} />
+      </label>
+      <span />
+      <label className="xf-field" title="Center, from the hoop center (down is positive)">
+        <span className="xf-l">Y</span>
+        <NumberInput label={`Vertical position in ${units}, from the hoop center`} value={toDisplay(cy, units)} unit={units} decimals={dec} onChange={(v) => moveTo('y', v)} />
+      </label>
+      {!lockRatio && sel.some((o) => o.text) && <p className="note xf-note">Stretching lettering keeps its look but it can no longer be edited as text.</p>}
+      <div className="xf-turn">
+        <IconButton icon="turn-left" label={`Turn left ${turn}°`} onClick={() => turnBy(turn)} />
+        <label className="xf-field" title="How far each turn button turns. Drag the round handle above the selection to turn freely.">
+          <span className="xf-l">∠</span>
+          <NumberInput label="Turn step in degrees" value={turn} unit="°" decimals={turn % 1 ? 1 : 0} min={0.1} max={180} onChange={setTurn} />
+        </label>
+        <IconButton icon="turn-right" label={`Turn right ${turn}°`} onClick={() => turnBy(-turn)} />
+      </div>
+    </div>
+  );
+}
+
+/** Size, flip, align, distribute, group and arranged copies for the selection. */
 export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
   const project = useEditor((s) => s.project)!;
   const selection = useEditor((s) => s.selection);
@@ -17,6 +97,7 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
   const [echoGap, setEchoGap] = useState(40);
   const [bgKind, setBgKind] = useState<BackgroundKind>('stipple');
   const [bgMargin, setBgMargin] = useState(30);
+  const [more, setMore] = useState(false);
   const sel = selectedObjects({ project, selection });
   if (!sel.length || readOnly || sel.every((o) => o.type === 'stitches')) return null;
   const s = useEditor.getState();
@@ -33,10 +114,11 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
         </h2>
       </div>
       <fieldset className="props-body" disabled={locked}>
+        <SizeAndPosition sel={sel} units={units} />
         <div className="icon-row" role="toolbar" aria-label="Transform">
           <IconButton icon="flip-h" label="Flip horizontally" onClick={() => s.flipSelected('horizontal')} />
           <IconButton icon="flip-v" label="Flip vertically" onClick={() => s.flipSelected('vertical')} />
-          <IconButton icon="rotate" label="Rotate 90°" onClick={() => s.rotateSelected(90)} />
+          <IconButton icon="turn-left" label="Turn left 90°" onClick={() => s.rotateSelected(90)} />
           {(groups.size >= 2 || grouped) && <span className="icon-sep" />}
           {groups.size >= 2 && <IconButton icon="group" label="Group" shortcut="⌘G" onClick={() => s.groupSelected()} />}
           {grouped && <IconButton icon="ungroup" label="Ungroup" shortcut="⇧⌘G" onClick={() => s.ungroupSelected()} />}
@@ -56,6 +138,15 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
             </>
           )}
         </div>
+        <button type="button" className="disclosure" aria-expanded={more} onClick={() => setMore(!more)}>
+          <Icon name={more ? 'chevron-down' : 'chevron-right'} small />
+          <span>
+            <span className="d-title">Copies and backgrounds</span>
+            {!more && <span className="d-sub">Around a circle, in a grid, echo lines, quilted background</span>}
+          </span>
+        </button>
+        {more && (
+        <>
         <div className="copy-row">
           <span className="prop-label">Circle</span>
           <NumberInput label="Copies around the circle" value={count} decimals={0} min={2} max={60} unit="×" onChange={(v) => setCount(Math.round(v))} />
@@ -94,6 +185,8 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
           <NumberInput label="Background margin" value={toDisplay(bgMargin, units)} decimals={dec} min={0} max={toDisplay(300, units)} unit={units} onChange={(v) => setBgMargin(fromDisplay(v, units))} />
           <IconButton icon="background" label="Fill the hoop around the selection" onClick={() => s.addBackground(bgKind, bgMargin)} />
         </div>
+        </>
+        )}
       </fieldset>
     </section>
   );

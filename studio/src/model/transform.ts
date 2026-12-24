@@ -67,9 +67,11 @@ export function scaleObject(o: StitchObject, sx: number, sy: number, cx: number,
     geometry: mapGeometry(g, f, (sx + sy) / 2),
     entry: o.entry ? f(o.entry) : o.entry,
     exit: o.exit ? f(o.exit) : o.exit,
-    text: o.text
-      ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), spacing: r(o.text.spacing * sx) }
-      : undefined,
+    // Lettering stretched unevenly can't be described as text any more: keep its outlines.
+    text:
+      o.text && Math.abs(sx - sy) <= 1e-6
+        ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), spacing: r(o.text.spacing * sx) }
+        : undefined,
   };
 }
 
@@ -79,7 +81,28 @@ export function rotateObject(o: StitchObject, deg: number, cx: number, cy: numbe
   const s = Math.sin(a);
   const f: Map2 = ([x, y]) => [r(cx + (x - cx) * c - (y - cy) * s), r(cy + (x - cx) * s + (y - cy) * c)];
   const params = o.params.angleDeg !== undefined ? { ...o.params, angleDeg: normAngle(o.params.angleDeg + deg) } : o.params;
-  return { ...o, params, geometry: mapGeometry(o.geometry, f), text: undefined };
+  let text = o.text;
+  if (text) {
+    // Lettering stays editable text: its baseline center turns and it remembers the turn.
+    const [tx, ty] = f([text.x, text.y]);
+    const rotation = normTurn((text.rotation ?? 0) + deg);
+    text = { ...text, x: tx, y: ty, rotation: rotation || undefined };
+  }
+  return {
+    ...o,
+    params,
+    geometry: mapGeometry(o.geometry, f),
+    entry: o.entry ? f(o.entry) : o.entry,
+    exit: o.exit ? f(o.exit) : o.exit,
+    text,
+  };
+}
+
+/** A turn in degrees, kept between -180 (exclusive) and 180 and rounded to 0.1°. */
+export function normTurn(deg: number): number {
+  let x = ((deg % 360) + 360) % 360;
+  if (x > 180) x -= 360;
+  return Math.round(x * 10) / 10;
 }
 
 export function normAngle(a: number): number {

@@ -95,7 +95,11 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
     }
   });
   const areas = normalizeAreas(rings.map((r) => ({ outer: r, holes: [] })), 'nonzero');
-  const round = (pts: P[]): Pt[] => pts.map(([px, py]) => [Math.round(px + spec.x), Math.round(py + spec.y)]);
+  // A turned lettering object keeps its text: the outlines turn about the baseline center.
+  const rad = (-(spec.rotation ?? 0) * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const sn = Math.sin(rad);
+  const round = (pts: P[]): Pt[] => pts.map(([px, py]) => [Math.round(px * c - py * sn + spec.x), Math.round(px * sn + py * c + spec.y)]);
   return { kind: 'compound', parts: areas.map((a) => ({ points: round(a.outer), holes: a.holes.map(round) })) };
 }
 

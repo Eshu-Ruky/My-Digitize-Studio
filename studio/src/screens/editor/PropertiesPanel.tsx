@@ -609,34 +609,7 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
         <span className="meta">{objects.length} objects</span>
       </div>
       <fieldset className="props-body" disabled={!editable}>
-        <div className="wh-grid">
-          <label>
-            <span className="prop-label">Width</span>
-            <NumberInput
-              label={`Selection width in ${units}`}
-              value={toDisplay(w, units)}
-              unit={units}
-              decimals={units === 'mm' ? 1 : 2}
-              error={tooWide}
-              min={toDisplay(10, units)}
-              max={toDisplay(6000, units)}
-              onChange={(v) => w > 0 && s.scaleSelected(fromDisplay(v, units) / w, fromDisplay(v, units) / w)}
-            />
-          </label>
-          <label>
-            <span className="prop-label">Height</span>
-            <NumberInput
-              label={`Selection height in ${units}`}
-              value={toDisplay(h, units)}
-              unit={units}
-              decimals={units === 'mm' ? 1 : 2}
-              error={tooTall}
-              min={toDisplay(10, units)}
-              max={toDisplay(6000, units)}
-              onChange={(v) => h > 0 && s.scaleSelected(fromDisplay(v, units) / h, fromDisplay(v, units) / h)}
-            />
-          </label>
-        </div>
+        {/* Exact width and height are in Arrange, under Size and position. */}
         {(tooWide || tooTall) && (
           <button className="btn pri block tall-btn" onClick={() => s.scaleToFitHoop()}>
             Scale to fit hoop ({fmtLen(tooWide ? project.hoop.width : project.hoop.height, units)} {units})

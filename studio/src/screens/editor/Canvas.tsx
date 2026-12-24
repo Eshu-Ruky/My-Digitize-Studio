@@ -6,7 +6,7 @@ import { MAX_OBJECT_SIZE } from '../../engine/plan';
 import { columnFromRails } from '../../engine/satin';
 import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject } from '../../importers/lettering';
 import { deleteVertex, insertVertexAfter, listVertices, moveVertex, nearestSegment } from '../../model/nodes';
-import { objectsBounds, satinWidth, scaleObject, translateObject } from '../../model/transform';
+import { objectsBounds, rotateObject, satinWidth, scaleObject, translateObject } from '../../model/transform';
 import type { Bounds, Pt, StitchObject } from '../../model/types';
 import { fmtLen, fmtLenCompact } from '../../model/units';
 import { getFabric, hoopLabel } from '../../presets';
@@ -25,6 +25,8 @@ import {
   railPath,
   toScreen,
   toWorld,
+  turnFromDrag,
+  turnMatrix,
   zoomAt,
   type View,
 } from './canvasMath';
@@ -40,6 +42,7 @@ type Drag =
   | { kind: 'marquee'; start: P; end: P; additive: boolean }
   | { kind: 'angle'; ids: string[]; center: P }
   | { kind: 'scale'; anchor: P; startDist: number; orig: StitchObject[]; b0: Bounds | null; lines: SnapLines | null }
+  | { kind: 'rotate'; center: P; start: P; orig: StitchObject[] }
   | { kind: 'node'; id: string; key: string }
   | { kind: 'shape'; start: P; end: P }
   | { kind: 'measure'; start: P; end: P }
@@ -64,6 +67,8 @@ type Mat = [number, number, number, number, number, number];
 interface DragXf {
   ids: string[];
   m: Mat;
+  /** While turning with the rotate handle: the turn so far (degrees, counter-clockwise). */
+  turn?: number;
   phase: 'drag' | 'settle';
   backdrop?: boolean;
 }
@@ -342,7 +347,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       const m = xf.m;
       ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.cx, dpr * v.cy);
       ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      drawBlocks(ctx, dragCache.blocks, realistic ? 'realistic' : 'stitches', v.s * Math.abs(m[0]));
+      drawBlocks(ctx, dragCache.blocks, realistic ? 'realistic' : 'stitches', v.s * Math.hypot(m[0], m[1]));
     }
   }, [sceneVersion, xf, dragCache, showStitches, realistic, v.s, v.cx, v.cy]);
 
@@ -474,6 +479,11 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       const h = handle.getAttribute('data-handle')!;
       if (h === 'angle' && angleObjs && angleCenter) {
         setDrag({ kind: 'angle', ids: angleObjs.map((o) => o.id), center: angleCenter });
+        return;
+      }
+      if (h === 'rotate') {
+        const b = objectsBounds(sel)!;
+        setDrag({ kind: 'rotate', center: [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2], start: wp, orig: sel });
         return;
       }
       if (h.startsWith('corner:')) {
@@ -633,6 +643,12 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         setDragXf({ ids: drag.orig.map((o) => o.id), m: [f, 0, 0, f, ax * (1 - f), ay * (1 - f)], phase: 'drag' });
         return;
       }
+      case 'rotate': {
+        // Visual only, like moving; Shift turns in 15° steps.
+        const turn = turnFromDrag(drag.center, drag.start, wp, e.shiftKey ? 15 : 0);
+        setDragXf({ ids: drag.orig.map((o) => o.id), m: turnMatrix(turn, drag.center[0], drag.center[1]), turn, phase: 'drag' });
+        return;
+      }
       case 'node': {
         const o = s.project?.objects.find((x) => x.id === drag.id);
         if (!o) return;
@@ -657,7 +673,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     if (!drag) return;
     const s = useEditor.getState();
     const x = xfRef.current;
-    if (x && (drag.kind === 'move' || drag.kind === 'scale' || drag.kind === 'backdrop')) {
+    if (x && (drag.kind === 'move' || drag.kind === 'scale' || drag.kind === 'rotate' || drag.kind === 'backdrop')) {
       // Commit the whole drag as one change (one undo step).
       const m = x.m;
       if (drag.kind === 'backdrop') {
@@ -666,6 +682,11 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         setDragXf(null);
       } else if (drag.kind === 'move' && (m[4] || m[5])) {
         s.replaceObjects(drag.orig.map((o) => translateObject(o, m[4], m[5])));
+        setDragXf(needStitches ? { ...x, phase: 'settle' } : null);
+      } else if (drag.kind === 'rotate' && x.turn) {
+        const [cx, cy] = drag.center;
+        const turn = x.turn;
+        s.replaceObjects(drag.orig.map((o) => rotateObject(o, turn, cx, cy)));
         setDragXf(needStitches ? { ...x, phase: 'settle' } : null);
       } else if (drag.kind === 'scale' && m[0] !== 1) {
         const [ax, ay] = drag.anchor;
@@ -799,9 +820,10 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     const dragging = xf?.phase === 'drag' && !xf.backdrop;
     if (b && dragging) {
       // Live box while dragging: transform the original bounds.
-      const p0 = applyMat(xf.m, [b.minX, b.minY]);
-      const p1 = applyMat(xf.m, [b.maxX, b.maxY]);
-      b = { minX: Math.min(p0[0], p1[0]), minY: Math.min(p0[1], p1[1]), maxX: Math.max(p0[0], p1[0]), maxY: Math.max(p0[1], p1[1]) };
+      const ps = ([[b.minX, b.minY], [b.maxX, b.minY], [b.minX, b.maxY], [b.maxX, b.maxY]] as P[]).map((p) => applyMat(xf.m, p));
+      const xs = ps.map((p) => p[0]);
+      const ys = ps.map((p) => p[1]);
+      b = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
     }
     if (b) {
       const [x0, y0] = toScreen(v, [b.minX, b.minY]);
@@ -810,7 +832,8 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         <rect key="selbox" className="selbox" x={x0 - 4} y={y0 - 4} width={x1 - x0 + 8} height={y1 - y0 + 8} fill="none" stroke="var(--sb-handle)" strokeWidth={1} strokeDasharray="4 3" />,
       );
       // Dimensions of the selection, live while moving or scaling.
-      const dims = `${fmtLen(b.maxX - b.minX, project.units)} × ${fmtLen(b.maxY - b.minY, project.units)} ${project.units}`;
+      const turning = dragging && xf.turn !== undefined;
+      const dims = turning ? `${xf.turn}°` : `${fmtLen(b.maxX - b.minX, project.units)} × ${fmtLen(b.maxY - b.minY, project.units)} ${project.units}`;
       const dw = dims.length * 6.6 + 14;
       const dimY = Math.min(size.h - 24, y1 + 12);
       overlays.push(
@@ -822,6 +845,19 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         </g>,
       );
       if (editable && tool === 'select' && !editingTextId && sel.every((o) => !o.locked)) {
+        // Rotate handle: a round knob on a short stem above the box. Drag to turn; Shift for 15° steps.
+        if (!dragging || turning) {
+          const mx = (x0 + x1) / 2;
+          const top = y0 - 4;
+          overlays.push(
+            <g key="rot" className="rotate-handle">
+              <line x1={mx} y1={top} x2={mx} y2={top - 18} stroke="var(--sb-accent)" strokeWidth={1} />
+              <circle data-handle="rotate" cx={mx} cy={top - 24} r={6} fill="#fff" stroke="var(--sb-accent)" strokeWidth={1.4} className="h-rotate">
+                <title>Drag to turn (hold Shift for 15° steps)</title>
+              </circle>
+            </g>,
+          );
+        }
         for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
           const hx = cx ? x1 + 4 : x0 - 4;
           const hy = cy ? y1 + 4 : y0 - 4;

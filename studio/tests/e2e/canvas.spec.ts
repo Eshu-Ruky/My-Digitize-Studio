@@ -138,4 +138,68 @@ test.describe('canvas behaviour', () => {
     const after = (await page.locator('.overlay-layer rect.selbox').boundingBox())!;
     expect(Math.abs(after.x + after.width / 2 - (svg.x + svg.width / 2))).toBeLessThan(1.5);
   });
+
+  test('the rotate handle turns the selection freely, in 15° steps with Shift', async ({ page }) => {
+    await rectDesign(page);
+    await page.keyboard.press('v');
+    await page.locator('.seq-list .row', { hasText: 'Rectangle 1' }).click();
+    const width = page.getByLabel('Width in mm');
+    const height = page.getByLabel('Height in mm');
+    const w0 = parseFloat(await width.inputValue());
+    const h0 = parseFloat(await height.inputValue());
+    const knob = page.locator('[data-handle="rotate"]');
+    await expect(knob).toBeVisible();
+    const kb = (await knob.boundingBox())!;
+    const sb = (await page.locator('.selbox').boundingBox())!;
+    const center = { x: sb.x + sb.width / 2, y: sb.y + sb.height / 2 };
+    // Drag the knob from above the center round to the right of it: a quarter turn clockwise.
+    await page.mouse.move(kb.x + kb.width / 2, kb.y + kb.height / 2);
+    await page.mouse.down();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(center.x + 60, center.y - 25, { steps: 4 });
+    await page.mouse.move(center.x + 80, center.y + 2, { steps: 4 });
+    await expect(page.locator('.sel-dims')).toContainText('-90°');
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    // A quarter turn swaps width and height.
+    await expect.poll(async () => parseFloat(await width.inputValue())).toBeCloseTo(h0, 0);
+    await expect.poll(async () => parseFloat(await height.inputValue())).toBeCloseTo(w0, 0);
+    // One undo step puts it back.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => parseFloat(await width.inputValue())).toBeCloseTo(w0, 0);
+  });
+
+  test('size and position boxes set exact width, height and place', async ({ page }) => {
+    await rectDesign(page);
+    await page.keyboard.press('v');
+    await page.locator('.seq-list .row', { hasText: 'Rectangle 1' }).click();
+    const width = page.getByLabel('Width in mm');
+    const height = page.getByLabel('Height in mm');
+    const h0 = parseFloat(await height.inputValue());
+    const w0 = parseFloat(await width.inputValue());
+    // Proportions kept by default.
+    await width.fill(String(w0 * 2));
+    await width.press('Enter');
+    await expect.poll(async () => parseFloat(await height.inputValue())).toBeCloseTo(h0 * 2, 0);
+    // Unlocked: only the height changes.
+    await page.getByRole('button', { name: 'Keep proportions' }).click();
+    await height.fill('30');
+    await height.press('Enter');
+    await expect(height).toHaveValue('30.0');
+    await expect.poll(async () => parseFloat(await width.inputValue())).toBeCloseTo(w0 * 2, 0);
+    // Center it on the hoop.
+    const x = page.getByLabel(/Horizontal position in mm/);
+    const y = page.getByLabel(/Vertical position in mm/);
+    await x.fill('0');
+    await x.press('Enter');
+    await y.fill('0');
+    await y.press('Enter');
+    await expect(x).toHaveValue('0.0');
+    await expect(y).toHaveValue('0.0');
+    // Turn buttons use the step box.
+    await page.getByLabel('Turn step in degrees').fill('90');
+    await page.getByLabel('Turn step in degrees').press('Enter');
+    await page.getByRole('button', { name: 'Turn right 90°' }).click();
+    await expect.poll(async () => parseFloat(await width.inputValue())).toBeCloseTo(30, 0);
+  });
 });

@@ -98,6 +98,9 @@ export function InlineTextEditor({ o, v, color, onDone }: { o: StitchObject; v: 
         letterSpacing: letter,
         fontFamily: live ? `'${live.css}'` : 'var(--sb-font-sans)',
         color,
+        // Turned lettering is edited turned, pivoting on the baseline center like its outlines.
+        transform: spec.rotation ? `rotate(${-spec.rotation}deg)` : undefined,
+        transformOrigin: `${width / 2}px ${asc}px`,
       }}
       onChange={(e) => {
         setValue(e.target.value);

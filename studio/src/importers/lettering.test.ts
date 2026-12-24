@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { generatePlan } from '../engine/plan';
 import { geometryBounds } from '../engine/geom';
 import sample from '../model/harbor-club-badge.tatami.json';
+import { rotateObject, scaleObject } from '../model/transform';
 import type { Project } from '../model/types';
 import { bend, defaultTextSpec, warpPoint, LETTERING_FONTS, layoutText, loadFont, makeTextObject } from './lettering';
 
@@ -14,6 +15,34 @@ const diskFetch = async (url: string) => {
 };
 
 describe('lettering', () => {
+  it('stays editable text when turned, and its outlines match a fresh layout', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const spec = { ...defaultTextSpec(120, -40, 'TURN'), height: 100 };
+    const o = { ...makeTextObject(spec, layoutText(font, spec), 't1'), entry: [0, 0] as [number, number] };
+    const turned = rotateObject(o, 30, 0, 0);
+    expect(turned.text?.rotation).toBe(30);
+    expect(turned.entry).toEqual([0, 0]);
+    // The baseline center turned 30° counter-clockwise about the origin (y down).
+    expect(turned.text!.x).toBe(Math.round(120 * Math.cos(Math.PI / 6) - 40 * Math.sin(Math.PI / 6)));
+    expect(turned.text!.y).toBe(Math.round(-120 * Math.sin(Math.PI / 6) - 40 * Math.cos(Math.PI / 6)));
+    const again = layoutText(font, turned.text!);
+    const a = geometryBounds(turned.geometry)!;
+    const b = geometryBounds(again)!;
+    for (const k of ['minX', 'minY', 'maxX', 'maxY'] as const) expect(Math.abs(a[k] - b[k])).toBeLessThanOrEqual(2);
+    // Turning back to level drops the turn.
+    expect(rotateObject(turned, -30, 0, 0).text?.rotation).toBeUndefined();
+  });
+
+  it('keeps lettering as text when resized evenly, and as outlines when stretched', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const spec = defaultTextSpec(0, 0, 'AB');
+    const o = makeTextObject(spec, layoutText(font, spec), 't1');
+    expect(scaleObject(o, 2, 2, 0, 0).text?.height).toBe(200);
+    const stretched = scaleObject(o, 2, 1, 0, 0);
+    expect(stretched.text).toBeUndefined();
+    expect(stretched.geometry.kind).toBe('compound');
+  });
+
   it('loads every bundled font', async () => {
     for (const f of LETTERING_FONTS) {
       const font = await loadFont(f.id, diskFetch);
