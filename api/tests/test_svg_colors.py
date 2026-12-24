@@ -43,3 +43,15 @@ def test_paint_by_color_marks_chosen_colours():
     out = paint_by_color(svg, {"#F8FAFC": "#ff0000", "#ffffff": "#00ff00"}, "#000000").decode()
     assert 'fill="#ff0000"' in out and "fill:#000000" in out and "stroke:#00ff00" in out
     assert ".w{fill:#ff0000}" in out and 'fill="none"' in out
+
+
+def test_picture_size_finds_wrapped_pictures():
+    from app.services.svg_colors import picture_size
+    img = b'<image xlink:href="data:image/png;base64,AAAA"/>'
+    head = b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
+    assert picture_size(head + b' viewBox="0 0 675 195">' + img + b'</svg>') == (675.0, 195.0)
+    assert picture_size(head + b' width="300px" height="100px">' + img + b'</svg>') == (300.0, 100.0)
+    assert picture_size(head + b'>' + img + b'</svg>') == (1.0, 1.0)
+    assert picture_size(b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/></svg>') is None
+    assert picture_size(b'<svg xmlns="http://www.w3.org/2000/svg"><text>image</text></svg>') is None
+    assert picture_size(b'<image not svg') is None

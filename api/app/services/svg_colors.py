@@ -164,3 +164,37 @@ def paint_by_color(svg_bytes: bytes, colors: dict[str, str], outside: str) -> by
                 if m.group("prop").lower() in ("fill", "stroke") and pick(m.group("val")) else m.group(0),
                 el.text)
     return etree.tostring(root, xml_declaration=True, encoding="utf-8")
+
+
+_SVG_NS = "{http://www.w3.org/2000/svg}"
+
+
+def picture_size(data: bytes) -> tuple[float, float] | None:
+    """For an SVG that holds a picture (an <image>, as Canva and "PNG to SVG"
+    converters write), its drawing size (viewBox, else width/height; 1 x 1 when
+    it has neither). None when it holds no picture or isn't readable SVG.
+    Such a file has nothing for the stitch engine to sew; it is traced as a picture."""
+    if b"<image" not in data:
+        return None
+    try:
+        root = etree.fromstring(data, SAFE_PARSER)
+    except etree.XMLSyntaxError:
+        return None
+    if root is None or root.tag not in (f"{_SVG_NS}svg", "svg"):
+        return None
+    if not any(True for _ in root.iter(f"{_SVG_NS}image", "image")):
+        return None
+    try:
+        vb = [float(v) for v in re.split(r"[\s,]+", (root.get("viewBox") or "").strip()) if v]
+    except ValueError:
+        vb = []
+    if len(vb) == 4 and vb[2] > 0 and vb[3] > 0:
+        return vb[2], vb[3]
+    try:
+        w = float(re.sub(r"[a-z%]+$", "", (root.get("width") or "").strip(), flags=re.I))
+        h = float(re.sub(r"[a-z%]+$", "", (root.get("height") or "").strip(), flags=re.I))
+        if w > 0 and h > 0:
+            return w, h
+    except ValueError:
+        pass
+    return 1.0, 1.0

@@ -13,6 +13,7 @@ import { deleteProject, listProjects, loadProject, type ProjectSummary } from '.
 import { openFromDisk, persistNew, persistOpened, pickArtwork, projectFromFile, type Opened } from './actions';
 import { EngineImportDialog } from './EngineImportDialog';
 import { artworkKind } from '../importers/files';
+import { pictureIfSvgHoldsOne } from '../importers/svgPicture';
 import { BRAND_NAME, PRODUCT_NAME } from '../brand';
 
 const TEMPLATE_ICONS: Record<TemplateInfo['id'], JSX.Element> = {
@@ -161,8 +162,15 @@ export function Home() {
     const f = await pickArtwork();
     if (!f) return;
     const kind = artworkKind(f.name, f.type);
-    if (kind === 'raster' || kind === 'svg') setEngineFile(f);
-    else void open(async () => projectFromFile(f));
+    if (kind === 'raster') setEngineFile(f);
+    else if (kind === 'svg') {
+      // An SVG that only wraps a picture goes to the engine as that picture.
+      try {
+        setEngineFile(await pictureIfSvgHoldsOne(f));
+      } catch (e) {
+        toast(e instanceof Error ? e.message : String(e), 'error');
+      }
+    } else void open(async () => projectFromFile(f));
   };
 
   const filtered = useMemo(

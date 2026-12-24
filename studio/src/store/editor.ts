@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis } from '../model/arrange';
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
+import { shadowOf, type ShadowDirection } from '../model/shadow';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
 import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
@@ -163,6 +164,8 @@ export interface EditorState {
   convertToSatin(ids: string[], width: number): void;
   booleanSelected(op: BoolOp): void;
   offsetOutline(id: string, distance: number): void;
+  /** Drop shadow behind the objects (model/shadow.ts): sewn before them, in `hex`. */
+  addShadow(ids: string[], direction: ShadowDirection, distance: number, hex: string): void;
   replaceObject(obj: StitchObject, key?: string): void;
   /** Replace several objects at once (by id), e.g. the result of a drag. */
   replaceObjects(objs: StitchObject[], key?: string): void;
@@ -631,6 +634,25 @@ export const useEditor = create<EditorState>((set, get) => {
         return { ...p, objects };
       }, { dirty: [outline.id] });
       set({ selection: [outline.id] });
+    },
+
+    addShadow(ids, direction, distance, hex) {
+      const p = get().project;
+      if (!p) return;
+      const objs = p.objects.filter((o) => ids.includes(o.id));
+      if (!objs.length) return;
+      const { threads, id: thread } = ensureThread(p.threads, hex);
+      const shadow = shadowOf(objs, { direction, distance, thread, id: newId('o') });
+      if (!shadow) return;
+      if (objs[0].group && objs.every((o) => o.group === objs[0].group)) shadow.group = objs[0].group;
+      get().update((pp) => {
+        // Sewn first, so it sits behind the shapes it belongs to.
+        const at = Math.min(...objs.map((o) => pp.objects.findIndex((x) => x.id === o.id)).filter((i) => i >= 0));
+        const objects = [...pp.objects];
+        objects.splice(at, 0, shadow);
+        return { ...pp, threads, objects };
+      }, { dirty: [shadow.id] });
+      set({ selection: [shadow.id] });
     },
 
     replaceObject(obj, key) {
