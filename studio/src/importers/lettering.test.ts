@@ -6,7 +6,7 @@ import { geometryBounds } from '../engine/geom';
 import sample from '../model/harbor-club-badge.tatami.json';
 import { rotateObject, scaleObject } from '../model/transform';
 import type { Project } from '../model/types';
-import { bend, defaultTextSpec, warpPoint, LETTERING_FONTS, layoutText, loadFont, makeTextObject } from './lettering';
+import { bend, defaultTextSpec, warpPoint, LETTERING_FONTS, layoutText, lineStep, loadFont, makeTextObject, textObjectName } from './lettering';
 
 const diskFetch = async (url: string) => {
   const file = url.split('/').pop()!;
@@ -15,6 +15,43 @@ const diskFetch = async (url: string) => {
 };
 
 describe('lettering', () => {
+  it('lays out several lines below the first, as far apart as the line spacing', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const one = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'HELLO'), height: 100 }))!;
+    const spec = { ...defaultTextSpec(0, 0, 'HELLO\nHI'), height: 100 };
+    const two = geometryBounds(layoutText(font, spec))!;
+    // The first line stays where it was; the second sits one line step lower.
+    expect(Math.abs(two.minY - one.minY)).toBeLessThanOrEqual(2);
+    expect(Math.abs(two.maxY - lineStep(spec))).toBeLessThanOrEqual(5);
+    const wider = geometryBounds(layoutText(font, { ...spec, lineSpacing: 300 }))!;
+    expect(Math.abs(wider.maxY - 300)).toBeLessThanOrEqual(5);
+    // Both lines centered by default.
+    expect(Math.abs(two.minX + two.maxX)).toBeLessThan(10);
+    expect(textObjectName('HELLO\nHI')).toBe('“HELLO HI”');
+  });
+
+  it('aligns the lines left or right within the block', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const base = { ...defaultTextSpec(0, 0, 'WIDE LINE\nI'), height: 100 };
+    const secondLine = (align: 'left' | 'right') => {
+      const g = layoutText(font, { ...base, align });
+      if (g.kind !== 'compound') throw new Error('compound');
+      // The "I" is the only part below the first line.
+      const low = g.parts.filter((p) => p.points.every(([, y]) => y > 50));
+      return geometryBounds({ kind: 'compound', parts: low })!;
+    };
+    const block = geometryBounds(layoutText(font, base))!;
+    expect(secondLine('left').minX - block.minX).toBeLessThan(20);
+    expect(block.maxX - secondLine('right').maxX).toBeLessThan(20);
+  });
+
+  it('puts text around a circle on one line', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const a = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'AB\nCD'), shape: 'circle' }))!;
+    const b = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'AB CD'), shape: 'circle' }))!;
+    expect(a).toEqual(b);
+  });
+
   it('stays editable text when turned, and its outlines match a fresh layout', async () => {
     const font = await loadFont('geist', diskFetch);
     const spec = { ...defaultTextSpec(120, -40, 'TURN'), height: 100 };

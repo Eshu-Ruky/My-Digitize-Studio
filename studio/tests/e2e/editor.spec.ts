@@ -534,3 +534,21 @@ test('scrubbing to the end does not close the simulator', async ({ page }) => {
   await page.waitForTimeout(1500);
   await expect(bar).toBeVisible();
 });
+
+test('a new thread color comes from 140 ready-made thread colors', async ({ page }) => {
+  await openSample(page);
+  await page.getByRole('button', { name: 'Add thread color' }).click();
+  const dlg = page.getByRole('dialog', { name: /Edit thread/ });
+  const grid = dlg.getByRole('group', { name: /Thread colors \(\d+\)/ });
+  await expect(grid.getByRole('button')).toHaveCount(140);
+  await grid.getByRole('button', { name: 'Prussian Blue' }).click();
+  await expect(grid.getByRole('button', { name: 'Prussian Blue' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.thread-chip', { hasText: 'Prussian Blue' })).toBeVisible();
+  // On the Brother chart the same color carries its Brother thread number.
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await page.locator('#chart').selectOption('brother');
+  await page.getByRole('button', { name: 'Edit Prussian Blue' }).click();
+  const dlg2 = page.getByRole('dialog', { name: /Edit thread Prussian Blue/ });
+  await dlg2.getByRole('button', { name: 'Prussian Blue (Brother 1)' }).click();
+  await expect(dlg2.getByLabel(/Brother #/)).toHaveValue('1');
+});

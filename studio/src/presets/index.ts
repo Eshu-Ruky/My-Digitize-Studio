@@ -142,6 +142,8 @@ export const THREAD_CHARTS: { id: ThreadChart; name: string }[] = [
   { id: 'madeira', name: 'Madeira' },
   { id: 'isacord', name: 'Isacord' },
   { id: 'robison-anton', name: 'Robison-Anton' },
+  { id: 'brother', name: 'Brother' },
+  { id: 'janome', name: 'Janome' },
 ];
 
 export const UNDERLAY_OPTIONS: { id: UnderlayType; name: string }[] = [

@@ -3,6 +3,7 @@ import { IconButton, Select, toast } from '../../components/ui';
 import { colorName, normalizeHex } from '../../model/project';
 import type { Thread, ThreadChart } from '../../model/types';
 import { THREAD_CHARTS } from '../../presets';
+import { swatchesFor } from '../../presets/threadPalettes';
 import { useEditor } from '../../store/editor';
 
 /** Threads in sewing order (first use), then unused ones. */
@@ -140,8 +141,27 @@ function ThreadEditor({
     toast(usedBy ? `Removed ${thread.name}; its objects now use ${others.find((o) => o.id === replaceWith)?.name}.` : `Removed ${thread.name}.`);
     onClose();
   };
+  const swatches = swatchesFor(chart ?? 'madeira');
   return (
     <div className="popover thread-editor" ref={ref} role="dialog" aria-label={`Edit thread ${thread.name}`}>
+      <div className="te-swatches" role="group" aria-label={`Thread colors (${swatches.length})`}>
+        {swatches.map((sw) => {
+          const on = sw.hex === thread.hex.toUpperCase();
+          const label = sw.code ? `${sw.name} (${chartName} ${sw.code})` : sw.name;
+          return (
+            <button
+              key={sw.hex}
+              type="button"
+              className={`te-swatch${on ? ' on' : ''}`}
+              style={{ background: sw.hex }}
+              title={label}
+              aria-label={label}
+              aria-pressed={on}
+              onClick={() => s.updateThread(thread.id, { hex: sw.hex, name: sw.name, chartCode: sw.code })}
+            />
+          );
+        })}
+      </div>
       <label className="te-row">
         <span>Color</span>
         <input type="color" value={thread.hex.toLowerCase()} onChange={(e) => s.updateThread(thread.id, { hex: normalizeHex(e.target.value) })} />

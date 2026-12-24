@@ -104,6 +104,7 @@ export interface AdvancedParams {
 export type TextWarp = 'arch' | 'bulge' | 'pinch' | 'wave' | 'rise' | 'peak';
 
 export interface TextSpec {
+  /** The text; a newline starts a new line. */
   content: string;
   /** Built-in font id (e.g. `geist`) or a Google Font as `gf:<fontsource id>`. */
   font: string;
@@ -124,6 +125,10 @@ export interface TextSpec {
   /** Baseline center. */
   x: number;
   y: number;
+  /** Alignment of the lines when the text has more than one (default center). */
+  align?: 'left' | 'center' | 'right';
+  /** Baseline-to-baseline distance between lines in 0.1 mm (default 1.6 × height). */
+  lineSpacing?: number;
   /** Turn of the whole lettering in degrees, counter-clockwise on screen, about the baseline center. */
   rotation?: number;
 }
@@ -180,7 +185,7 @@ export interface Backdrop {
 
 export type MachineBrand = 'brother' | 'janome' | 'bernina' | 'husqvarna' | 'commercial' | 'other';
 export type FileFormat = 'PES' | 'DST' | 'JEF' | 'EXP' | 'VP3' | 'XXX' | 'HUS';
-export type ThreadChart = 'madeira' | 'isacord' | 'robison-anton';
+export type ThreadChart = 'madeira' | 'isacord' | 'robison-anton' | 'brother' | 'janome';
 
 export interface Project {
   format: 'tatami-project';
