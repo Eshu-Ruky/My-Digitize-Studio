@@ -592,3 +592,33 @@ def test_a_failed_zip_never_fails_the_order(client, store, monkeypatch):
 def test_warm_is_a_no_op_without_cloud_tasks(client):
     r = client.post("/api/warm")
     assert r.status_code == 202 and r.json() == {"queued": False}
+
+
+def test_svg_that_wraps_a_picture_is_traced(client, tmp_path, monkeypatch):
+    """Canva / converter SVGs hold only an <image>: the engine traces the picture
+    instead of opening an SVG with nothing to sew (failed live 2026-12-23)."""
+    import io
+    from PIL import Image
+    from app.services import digitizer
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 100), "magenta").save(buf, format="PNG")
+    png = buf.getvalue()
+    import base64
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+           b'viewBox="0 0 400 100"><image width="400" height="100" xlink:href="data:image/png;base64,'
+           + base64.b64encode(png) + b'"/></svg>')
+    drawn = []
+
+    def fake_draw(self, svg_path, w, h):
+        drawn.append((w, h))
+        out = self.ws.work / "picture.png"
+        out.write_bytes(png)
+        return out
+
+    monkeypatch.setattr(digitizer.Digitizer, "_picture_svg_to_png", fake_draw)
+    r = upload(client, files={"artwork": ("youth.svg", svg, "image/svg+xml")})
+    job = client.get(f"/api/jobs/{r.json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready", job
+    assert drawn == [(400.0, 100.0)]
+    names = [c[:2] for c in cli_calls(tmp_path)]
+    assert ["document", "import-image"] in names and ["document", "open"] not in names
