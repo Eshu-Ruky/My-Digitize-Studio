@@ -5,7 +5,8 @@ import { shadowOf, type ShadowDirection } from '../model/shadow';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
 import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
-import { ensureThread, newId } from '../model/project';
+import { ensureThread, newId, soloHiddenIds } from '../model/project';
+import { copyStyle, pasteStyle, type CopiedStyle } from '../model/style';
 import { objectsBounds, rotateObject, runToSatin, scaleObject, setSatinWidth, translateObject } from '../model/transform';
 import type {
   AdvancedParams,
@@ -103,6 +104,10 @@ export interface EditorState {
   shapeKind: 'rect' | 'ellipse';
   /** Lettering object whose text is being edited in place on the canvas. */
   editingTextId: string | null;
+  /** View only: show just this colour block (counted from 0). Not saved, not undoable. */
+  soloColor: number | null;
+  /** Stitch settings on the "clipboard" (Copy stitch settings), for this session only. */
+  copiedStyle: CopiedStyle | null;
 
   load(project: Project): void;
   update(fn: (p: Project) => Project, opts?: { key?: string; dirty?: string[] }): void;
@@ -127,6 +132,12 @@ export interface EditorState {
   setSim(s: Partial<SimState>): void;
   setPickPoint(p: EditorState['pickPoint']): void;
   setEditingText(id: string | null): void;
+  /** Show one colour block on its own, or everything again (null). */
+  setSoloColor(block: number | null): void;
+  /** Copy the stitch type and settings of one object. */
+  copyStyleFrom(id: string): void;
+  /** Paste copied stitch settings onto objects (one undo step). */
+  pasteStyleTo(ids: string[]): void;
   setGrid(patch: Partial<GridPrefs>): void;
   setShapeKind(k: 'rect' | 'ellipse'): void;
   setSewPoint(id: string, which: 'entry' | 'exit', pt: Pt | null): void;
@@ -221,6 +232,8 @@ export const useEditor = create<EditorState>((set, get) => {
     editingTextId: null,
     grid: loadGridPrefs(),
     shapeKind: 'rect',
+    soloColor: null,
+    copiedStyle: null,
 
     load(project) {
       set({
@@ -243,6 +256,7 @@ export const useEditor = create<EditorState>((set, get) => {
         fitRequest: get().fitRequest + 1,
         editingTextId: null,
         pickPoint: null,
+        soloColor: null,
       });
     },
 
@@ -305,6 +319,11 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     setView: (view) => set({ view }),
+    setSoloColor(block) {
+      const p = get().project;
+      const hidden = p ? soloHiddenIds(p, block) : null;
+      set({ soloColor: hidden ? block : null, ...(hidden ? { selection: get().selection.filter((id) => !hidden.has(id)) } : {}) });
+    },
     setTool: (tool) => set({ tool }),
     setZoom: (zoom, pan) => set({ zoom: Math.min(40, Math.max(0.25, zoom)), ...(pan ? { pan } : {}) }),
     setPan: (pan) => set({ pan }),
@@ -403,6 +422,17 @@ export const useEditor = create<EditorState>((set, get) => {
         if (type === 'satin' && o.geometry.kind === 'polyline') return { ...o, type, params: { width: 30, ...o.params } };
         return { ...o, type };
       });
+    },
+
+    copyStyleFrom(id) {
+      const o = get().project?.objects.find((x) => x.id === id);
+      const style = o ? copyStyle(o) : null;
+      if (style) set({ copiedStyle: style });
+    },
+
+    pasteStyleTo(ids) {
+      const style = get().copiedStyle;
+      if (style) mapSelected(ids, (o) => pasteStyle(o, style));
     },
 
     setParams(ids, params, key) {

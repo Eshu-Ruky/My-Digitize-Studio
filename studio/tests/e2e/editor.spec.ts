@@ -567,3 +567,27 @@ test('the design menu prints a worksheet and a life-size template, and saves a p
     expect((await dl).suggestedFilename()).toBe(file);
   }
 });
+
+test('shows one color at a time, copies stitch settings and shortens jumps', async ({ page }) => {
+  await openSample(page);
+  const seq = page.getByRole('region', { name: 'Sequence' });
+  // One color: the others leave the canvas and can't be clicked.
+  await seq.getByRole('button', { name: 'Only this' }).nth(1).click();
+  await expect(page.locator('.solo-chip')).toContainText('Showing color 2 of 2');
+  await page.locator('.solo-chip').getByRole('button', { name: 'Show all' }).click();
+  await expect(page.locator('.solo-chip')).toHaveCount(0);
+
+  // Copy the badge fill's settings onto the star.
+  await page.locator('.row', { hasText: 'Badge fill' }).click();
+  const props = page.getByRole('region', { name: 'Properties' });
+  await props.getByRole('button', { name: /Copy stitch settings/ }).click();
+  await page.locator('.row', { hasText: 'Star' }).click();
+  const angle = page.getByLabel('Angle in degrees');
+  await angle.fill('120');
+  await angle.press('Enter');
+  await props.getByRole('button', { name: /Paste stitch settings/ }).click();
+  await expect(angle).toHaveValue('45');
+
+  await seq.getByRole('button', { name: 'Shorten jumps' }).click();
+  await expect(page.locator('.toast').last()).toContainText(/jumps/i);
+});

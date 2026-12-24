@@ -64,6 +64,7 @@ const SHORTCUTS: [string, string][] = [
   ['⌘/Ctrl Z · ⇧⌘/Ctrl Z', 'Undo · Redo'],
   ['Delete / Backspace', 'Delete the selected objects'],
   ['⌘/Ctrl D', 'Duplicate the selection'],
+  ['⌥⌘C · ⌥⌘V (Ctrl+Alt)', 'Copy one object\'s stitch settings · paste them onto the selection'],
   ['⌘/Ctrl G', 'Group the selection (⇧ to ungroup)'],
   ['⌘/Ctrl S / O', 'Save / open a .xtatami file (⇧⌘S: save as)'],
   ['Arrow keys', 'Nudge 0.1 mm (Shift: 1 mm)'],

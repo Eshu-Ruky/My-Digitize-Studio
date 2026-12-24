@@ -171,3 +171,15 @@ export function colorBlocks(p: Project): { thread: Thread; objects: StitchObject
   }
   return out;
 }
+
+/**
+ * Ids of the objects left out while only one colour block is shown
+ * (block numbers count from 0, in sewing order). Null when everything shows.
+ */
+export function soloHiddenIds(p: Project, block: number | null): Set<string> | null {
+  if (block === null) return null;
+  const blocks = colorBlocks(p);
+  if (block < 0 || block >= blocks.length) return null;
+  const keep = new Set(blocks[block].objects.map((o) => o.id));
+  return new Set(p.objects.filter((o) => !keep.has(o.id)).map((o) => o.id));
+}

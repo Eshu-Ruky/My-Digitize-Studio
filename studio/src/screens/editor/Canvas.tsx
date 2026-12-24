@@ -1,5 +1,6 @@
 import { ANGLED_PATTERNS } from '../../engine/patterns';
 import { withGroups } from '../../model/arrange';
+import { colorBlocks, soloHiddenIds } from '../../model/project';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { geometryBounds, type P } from '../../engine/geom';
 import { MAX_OBJECT_SIZE } from '../../engine/plan';
@@ -161,6 +162,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   const tool = useEditor((s) => s.tool);
   const selection = useEditor((s) => s.selection);
   const sim = useEditor((s) => s.sim);
+  const soloColor = useEditor((s) => s.soloColor);
   const computing = useEditor((s) => s.computing);
   const warnings = useEditor((s) => s.warnings);
   const fitRequest = useEditor((s) => s.fitRequest);
@@ -219,6 +221,9 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
 
   const editingTextId = useEditor((s) => s.editingTextId);
   const editingIndex = editingTextId ? project.objects.findIndex((o) => o.id === editingTextId) : -1;
+  // "Show one colour": the other colours are left out of the view (the simulator still shows all).
+  const soloHidden = useMemo(() => (sim.active ? null : soloHiddenIds(project, soloColor)), [project, soloColor, sim.active]);
+  const soloKey = soloHidden ? [...soloHidden].join(',') : '';
   // Text being edited in place is drawn by the live editor, not as stitches.
   // Stitch paths are only built for the view on screen: Artwork and Objects never pay for them,
   // and Stitches/Realistic build them when you switch there (stitches themselves come from the worker).
@@ -239,8 +244,12 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     if (!plan || !needStitches) return null;
     const hidden = new Set<number>(dragIdx ?? []);
     if (editingIndex >= 0) hidden.add(editingIndex);
+    if (soloKey) {
+      const ids = new Set(soloKey.split(','));
+      plan.objectStats.forEach((st, i) => ids.has(st.id) && hidden.add(i));
+    }
     return buildPathCache(project, plan, hidden.size ? hidden : undefined, undefined, hideUnderneath);
-  }, [plan, project.threads, editingIndex, needStitches, dragIdx, hideUnderneath]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [plan, project.threads, editingIndex, needStitches, dragIdx, hideUnderneath, soloKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const dragCache = useMemo(
     () => (plan && needStitches && dragIdx ? buildPathCache(project, plan, undefined, dragIdx, hideUnderneath) : null),
     [plan, project.threads, needStitches, dragIdx, hideUnderneath], // eslint-disable-line react-hooks/exhaustive-deps
@@ -514,7 +523,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     switch (tool) {
       case 'select':
       case 'node': {
-        const hit = hitTest(project, wp, tol);
+        const hit = hitTest(project, wp, tol, { skip: soloHidden });
         if (hit) {
           let ids = selection;
           const members = withGroups(project.objects, [hit.id]);
@@ -704,7 +713,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         if (!drag.additive) s.select([]);
       } else {
         const ids = project.objects
-          .filter((o) => o.visible && !o.locked)
+          .filter((o) => o.visible && !o.locked && !soloHidden?.has(o.id))
           .filter((o) => {
             const b = geometryBounds(o.geometry);
             return b && boundsIntersect(b, r);
@@ -720,7 +729,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
 
   const onDoubleClick = (e: React.MouseEvent) => {
     if (tool === 'select' && editable) {
-      const hit = hitTest(project, worldPoint(e), tol);
+      const hit = hitTest(project, worldPoint(e), tol, { skip: soloHidden });
       if (hit?.text) {
         useEditor.getState().setEditingText(hit.id);
         return;
@@ -780,7 +789,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   const objectsLayer: ReactNode[] = [];
   if (showArt) {
     for (const o of project.objects) {
-      if (!o.visible || o.id === editingTextId) continue;
+      if (!o.visible || o.id === editingTextId || soloHidden?.has(o.id)) continue;
       const art = <ObjectArt key={o.id} o={o} color={threadHex(o.thread)} fabricId={project.fabricPreset} scale={v.s} />;
       objectsLayer.push(
         xf?.phase === 'drag' && !xf.backdrop && xf.ids.includes(o.id) ? (
@@ -1139,6 +1148,19 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
           </>
         )}
         {readOnly && !sim.active && <span className="chip boxed">Stitch file · recolor only</span>}
+        {soloHidden && (() => {
+          const blocks = colorBlocks(project);
+          const b = blocks[soloColor ?? 0];
+          return (
+            <span className="chip boxed accent-chip solo-chip">
+              <span className="block-swatch" style={{ background: b.thread.hex }} />
+              Showing color {(soloColor ?? 0) + 1} of {blocks.length} · {b.thread.name}
+              <button className="solo-all" onClick={() => useEditor.getState().setSoloColor(null)}>
+                Show all
+              </button>
+            </span>
+          );
+        })()}
         {picking && <span className="chip boxed accent-chip">Click to set the {picking.which} point · Esc to cancel</span>}
       </div>
 
