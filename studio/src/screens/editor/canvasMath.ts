@@ -80,11 +80,12 @@ export function railPath(g: Extract<Geometry, { kind: 'satin' }>, which: 'A' | '
 }
 
 /** Topmost object under a world point (`tol` in world units). */
-export function hitTest(project: Project, p: P, tol: number, opts: { includeLocked?: boolean } = {}): StitchObject | null {
+export function hitTest(project: Project, p: P, tol: number, opts: { includeLocked?: boolean; skip?: Set<string> | null } = {}): StitchObject | null {
   for (let i = project.objects.length - 1; i >= 0; i--) {
     const o = project.objects[i];
     if (!o.visible) continue;
     if (o.locked && !opts.includeLocked) continue;
+    if (opts.skip?.has(o.id)) continue;
     if (hitsObject(o, p, tol)) return o;
   }
   return null;

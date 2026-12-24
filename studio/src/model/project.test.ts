@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sample from './harbor-club-badge.tatami.json';
-import { colorBlocks, colorName, createProject, ensureThread, parseProjectJson, serializeProject, slugify } from './project';
+import { colorBlocks, colorName, soloHiddenIds, createProject, ensureThread, parseProjectJson, serializeProject, slugify } from './project';
 import type { Project } from './types';
 
 describe('project model', () => {
@@ -45,5 +45,16 @@ describe('project model', () => {
   it('slugifies names', () => {
     expect(slugify('Harbor Club Badge!')).toBe('harbor-club-badge');
     expect(slugify('   ')).toBe('design');
+  });
+});
+
+describe('soloHiddenIds', () => {
+  it('hides every object outside the chosen colour block', () => {
+    const o = (id: string, thread: string) => ({ id, name: id, type: 'run' as const, thread, visible: true, locked: false, geometry: { kind: 'polyline' as const, points: [[0, 0], [10, 0]] as [number, number][] }, params: {}, advanced: {} as never });
+    const p = { threads: [], objects: [o('a', 'red'), o('b', 'red'), o('c', 'blue'), o('d', 'red')] } as never;
+    expect([...soloHiddenIds(p, 0)!]).toEqual(['c', 'd']);
+    expect([...soloHiddenIds(p, 2)!]).toEqual(['a', 'b', 'c']);
+    expect(soloHiddenIds(p, null)).toBeNull();
+    expect(soloHiddenIds(p, 5)).toBeNull();
   });
 });

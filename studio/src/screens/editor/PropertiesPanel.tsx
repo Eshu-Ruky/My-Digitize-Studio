@@ -58,6 +58,41 @@ export function ToolOptions() {
   );
 }
 
+/** Copy one object's stitch settings, paste them onto the selection (⌥⌘C / ⌥⌘V). */
+function StyleButtons({ ids, copyFrom, disabled }: { ids: string[]; copyFrom?: string; disabled?: boolean }) {
+  const copied = useEditor((s) => s.copiedStyle);
+  const s = useEditor.getState();
+  const fromHere = !!copyFrom && copied?.fromId === copyFrom;
+  return (
+    <span className="head-acts">
+      {copyFrom && (
+        <IconButton
+          icon="copy"
+          size="xs"
+          label="Copy stitch settings"
+          hint="Then select other objects and paste"
+          shortcut="⌥⌘C"
+          onClick={() => {
+            s.copyStyleFrom(copyFrom);
+            toast('Stitch settings copied. Select other objects and paste.');
+          }}
+        />
+      )}
+      {copied && !fromHere && (
+        <IconButton
+          icon="paste"
+          size="xs"
+          label="Paste stitch settings"
+          hint={`From ${copied.fromName}`}
+          shortcut="⌥⌘V"
+          disabled={disabled}
+          onClick={() => s.pasteStyleTo(ids)}
+        />
+      )}
+    </span>
+  );
+}
+
 function downloadCutFile(objs: StitchObject[]) {
   const svg = appliqueCutSvg(objs);
   if (svg) downloadBytes(svg, `${slugify(objs[0].name)}-cut.svg`, 'image/svg+xml');
@@ -181,6 +216,7 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
           Properties
         </h2>
         <span className="meta ellipsis">{o.name}</span>
+        {!readOnly && <StyleButtons ids={ids} copyFrom={o.id} disabled={disabled} />}
       </div>
       {disabled && (
         <p className="note locked-note">
@@ -607,6 +643,7 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
           Selection
         </h2>
         <span className="meta">{objects.length} objects</span>
+        {editable && <StyleButtons ids={objects.map((o) => o.id)} />}
       </div>
       <fieldset className="props-body" disabled={!editable}>
         {/* Exact width and height are in Arrange, under Size and position. */}

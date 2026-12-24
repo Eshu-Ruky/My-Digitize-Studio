@@ -6,6 +6,7 @@ import type { StitchObject, StitchType } from '../../model/types';
 import { fmtInt } from '../../model/units';
 import { getFabric } from '../../presets';
 import { useEditor } from '../../store/editor';
+import { shortenJumps } from './sequenceActions';
 
 export const TYPE_ICON: Record<StitchType, { icon: string; label: string }> = {
   run: { icon: 'run-stitch', label: 'Run' },
@@ -23,8 +24,10 @@ export function SequencePanel({ readOnly }: { readOnly: boolean }) {
   const warnings = useEditor((s) => s.warnings);
   const dirtyIds = useEditor((s) => s.dirtyIds);
   const computing = useEditor((s) => s.computing);
+  const soloColor = useEditor((s) => s.soloColor);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [busyOrder, setBusyOrder] = useState(false);
   const s = useEditor.getState();
 
   const stitches = (id: string) => plan?.objectStats.find((x) => x.id === id)?.stitches;
@@ -61,6 +64,18 @@ export function SequencePanel({ readOnly }: { readOnly: boolean }) {
             <button className="btn small" onClick={() => s.autoOrderByColor()}>
               Auto-order by color
             </button>
+            <button
+              className="btn small"
+              disabled={busyOrder}
+              title="Within each color, sews the objects in the order with the shortest jumps between them. Objects that overlap keep their order."
+              onClick={() => {
+                setBusyOrder(true);
+                void shortenJumps().finally(() => setBusyOrder(false));
+              }}
+            >
+              {busyOrder ? <Spinner size={12} label="Finding a shorter order" /> : null}
+              Shorten jumps
+            </button>
           </div>
         )}
         {readOnly && project.objects.some((o) => o.geometry.kind === 'stitches') && (
@@ -77,12 +92,23 @@ export function SequencePanel({ readOnly }: { readOnly: boolean }) {
         <div className="seq-list">
           {blocks.map((b, bi) => {
             const subtotal = b.objects.reduce((n, o) => n + (stitches(o.id) ?? 0), 0);
+            const solo = soloColor === bi;
             return (
-              <div key={`${b.thread.id}-${bi}`} className="color-block">
+              <div key={`${b.thread.id}-${bi}`} className={`color-block${soloColor !== null && soloColor < blocks.length && !solo ? ' solo-out' : ''}`}>
                 <div className="block-head">
                   <span className="block-swatch" style={{ background: b.thread.hex }} />
                   Color {bi + 1} · {b.thread.name}
                   <span className="mono block-total">{fmtInt(subtotal)}</span>
+                  {blocks.length > 1 && (
+                    <button
+                      className={`solo-btn${solo ? ' on' : ''}`}
+                      aria-pressed={solo}
+                      title={solo ? 'Show all colors again' : `Show only color ${bi + 1}`}
+                      onClick={() => s.setSoloColor(solo ? null : bi)}
+                    >
+                      {solo ? 'Show all' : 'Only this'}
+                    </button>
+                  )}
                 </div>
                 <ul role="list" className="rows">
                   {b.objects.map((o) => (

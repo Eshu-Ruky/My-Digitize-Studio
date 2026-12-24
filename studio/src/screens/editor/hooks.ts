@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { backgroundEngine, EngineClient } from '../../engine/client';
 import { saveProject } from '../../storage/db';
 import { useEditor, type ToolId, type ViewMode } from '../../store/editor';
+import { toast } from '../../components/ui';
 
 /** Recompute stitches in the worker whenever the document changes (debounced, latest wins). */
 export function useEngine() {
@@ -133,6 +134,18 @@ export function useEditorKeyboard(opts: { readOnly: boolean; onSave?(saveAs: boo
         if (opts.readOnly) return;
         if (e.shiftKey) s.ungroupSelected();
         else s.groupSelected();
+        return;
+      }
+      // ⌥⌘C / ⌥⌘V: copy one object's stitch settings, paste them onto the selection.
+      if (mod && e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+        e.preventDefault();
+        if (opts.readOnly || !s.selection.length) return;
+        if (e.code === 'KeyC') {
+          if (s.selection.length === 1) {
+            s.copyStyleFrom(s.selection[0]);
+            if (useEditor.getState().copiedStyle) toast('Stitch settings copied. Select other objects and paste.');
+          }
+        } else s.pasteStyleTo(s.selection);
         return;
       }
       if (mod && k === 'd') {

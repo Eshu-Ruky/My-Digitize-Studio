@@ -105,6 +105,7 @@
 .panel { width: var(--sb-panel-w); flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--sb-border-subtle); background: var(--sb-bg-panel); min-height: 0; overflow-y: auto; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px; gap: 8px; }
 .panel-head.inline { padding: 0; align-items: baseline; }
+.panel-head .head-acts { display: inline-flex; gap: 2px; margin-left: auto; align-self: center; }
 .panel-head.tight { margin-bottom: 4px; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
 .seq { border-bottom: 1px solid var(--sb-border-subtle); padding-bottom: 8px; flex: none; }
@@ -112,6 +113,15 @@
 .seq-list { max-height: 42vh; overflow-y: auto; }
 .color-block + .color-block .block-head { padding-top: 10px; }
 .block-head { display: flex; align-items: center; gap: 8px; padding: 6px 14px 4px; font-size: var(--sb-fs-label); color: var(--sb-text-faint); }
+/* "Only this": a quiet text button that shows on hover, stays lit while one colour is shown. */
+.solo-btn { border: 0; background: none; color: var(--sb-text-faint); font: inherit; font-size: var(--sb-fs-sm); padding: 0 2px; cursor: pointer; opacity: 0; }
+.block-head:hover .solo-btn, .solo-btn:focus-visible, .solo-btn.on { opacity: 1; }
+.solo-btn:hover, .solo-btn.on { color: var(--sb-accent); }
+.color-block.solo-out { opacity: .45; }
+@media (hover: none) { .solo-btn { opacity: 1; } }
+.solo-chip { pointer-events: auto; }
+.solo-chip .block-swatch { width: 10px; height: 10px; }
+.solo-all { border: 0; background: none; color: var(--sb-accent); font: inherit; font-weight: 600; cursor: pointer; padding: 0 0 0 4px; }
 .block-swatch { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .block-total { margin-left: auto; }
 .rows { list-style: none; margin: 0; padding: 0 8px; display: flex; flex-direction: column; gap: 2px; }
