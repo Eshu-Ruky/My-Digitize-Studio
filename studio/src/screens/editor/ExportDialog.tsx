@@ -10,7 +10,7 @@ import { fmtInt, fmtLen, sewMinutes } from '../../model/units';
 import { getMachine, hoopLabel, THREAD_CHARTS } from '../../presets';
 import { backgroundEngine } from '../../engine/client';
 import { designImage } from '../../render/stitchRender';
-import { exportToSite } from '../../site';
+import { exportToSite, siteConfig } from '../../site';
 import { useEditor } from '../../store/editor';
 
 // The formats the site's order makes (api/app/routers/studio.py); the zip has all four.
@@ -29,6 +29,14 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const [cut, setCut] = useState(true);
   const [thumb, setThumb] = useState<string | undefined>();
   const [sending, setSending] = useState(false);
+  const [allFree, setAllFree] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void siteConfig().then((c) => alive && setAllFree(c.everythingFree));
+    return () => {
+      alive = false;
+    };
+  }, []);
   useEffect(() => {
     let alive = true;
     void backgroundEngine()
@@ -142,7 +150,10 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
             <span className="mono ext">.{info.ext}</span>
           </div>
           <p className="ex-price-note">
-            <Icon name="check-circle" small /> Your first machine file is free when you sign in. You'll see the price, if any, before you pay.
+            <Icon name="check-circle" small />{' '}
+            {allFree
+              ? 'Every machine file is free while we test the site. Sign in to download.'
+              : "Your first machine file is free when you sign in. You'll see the price, if any, before you pay."}
           </p>
           <label className="check">
             <input type="checkbox" checked={sheet} onChange={(e) => setSheet(e.target.checked)} />

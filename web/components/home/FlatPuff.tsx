@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { money, PRICING } from "@/lib/pricing";
+import { EVERYTHING_FREE, money, PRICING } from "@/lib/pricing";
 
 const SIDES = [
   {
@@ -22,7 +22,7 @@ const SIDES = [
       ["Stitch", "Satin columns 3 to 7 mm wide"],
       ["Artwork", "Bold shapes from clean vector files"],
     ],
-    price: `+${money(PRICING.puff_surcharge_cents)}`,
+    price: EVERYTHING_FREE ? "Included" : `+${money(PRICING.puff_surcharge_cents)}`,
   },
 ];
 

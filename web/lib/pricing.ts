@@ -3,6 +3,17 @@ import type { Mode } from "./config";
 
 export const PRICING = table;
 
+/**
+ * The testing switch in shared/pricing.json: every design is free for anyone signed in,
+ * and the site shows "Free" where a price would be. Turn it off there to charge again.
+ */
+export const EVERYTHING_FREE = Boolean((table as { everything_free?: boolean }).everything_free);
+
+/** A price as the customer sees it: "Free" while everything is free. */
+export function shownPrice(cents: number, currency = table.currency): string {
+  return EVERYTHING_FREE ? "Free" : money(cents, currency);
+}
+
 export type Quote = {
   tierLabel: string;
   baseCents: number;

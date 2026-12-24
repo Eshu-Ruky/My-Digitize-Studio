@@ -8,7 +8,7 @@ import { clearPendingArtwork, peekPendingArtwork } from "@/lib/artwork-handoff";
 import { rememberUpload } from "@/lib/last-upload";
 import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
-import { MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
+import { EVERYTHING_FREE, MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
 import { ensureSessionToken } from "@/lib/session-token";
 import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
 import { ColorCustomizer } from "./ColorCustomizer";
@@ -209,7 +209,7 @@ export function UploadForm() {
             <label className="mt-3 flex items-start gap-2">
               <input type="checkbox" className="mt-1 h-5 w-5" checked={vectorize} onChange={(e) => setVectorize(e.target.checked)} />
               <span>
-                <span className="font-semibold">Add Vectorize Artwork Upgrade ({free ? "included in your free design" : `+${money(PRICING.vectorize_upgrade_cents)}`})</span>
+                <span className="font-semibold">Add Vectorize Artwork Upgrade ({free ? (EVERYTHING_FREE ? "free while we test" : "included in your free design") : `+${money(PRICING.vectorize_upgrade_cents)}`})</span>
                 <span className="block text-sm">Cleaner outlines, fewer stray specks, fewer thread colors.</span>
               </span>
             </label>

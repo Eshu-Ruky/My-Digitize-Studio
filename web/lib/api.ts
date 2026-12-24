@@ -46,7 +46,7 @@ export type Job = {
   watermarked_preview_url: string | null;
 };
 /** The free first design for this visitor (GET /api/me/offer). */
-export type Offer = { free_design: "available" | "confirm_email" | "used" | "off"; email?: string };
+export type Offer = { free_design: "available" | "confirm_email" | "used" | "off"; email?: string; everything_free?: boolean };
 export type Order = {
   id: string;
   status: "pending" | "paid" | "refunded" | "expired";
@@ -57,6 +57,8 @@ export type Order = {
   claimed: boolean;
   /** The free first design: nothing was charged. */
   free?: boolean;
+  /** Free because the "everything free" testing switch was on. */
+  free_testing?: boolean;
   download_token: string | null;
   job: Job | null;
 };
