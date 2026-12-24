@@ -185,7 +185,7 @@ export interface Backdrop {
 
 export type MachineBrand = 'brother' | 'janome' | 'bernina' | 'husqvarna' | 'commercial' | 'other';
 export type FileFormat = 'PES' | 'DST' | 'JEF' | 'EXP' | 'VP3' | 'XXX' | 'HUS';
-export type ThreadChart = 'madeira' | 'isacord' | 'robison-anton';
+export type ThreadChart = 'madeira' | 'isacord' | 'robison-anton' | 'brother' | 'janome';
 
 export interface Project {
   format: 'tatami-project';

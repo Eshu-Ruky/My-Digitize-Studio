@@ -91,7 +91,11 @@
 .swatch-dot.lg { width: 24px; height: 24px; }
 .swatch-dot.removed { opacity: .35; outline: 1px dashed var(--sb-text-faint); outline-offset: 2px; }
 .chart-select { width: 150px; }
-.thread-editor { bottom: 38px; left: 0; width: 280px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.thread-editor { bottom: 38px; left: 0; width: 312px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.te-swatches { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; max-height: 214px; overflow-y: auto; padding: 2px; }
+.te-swatch { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid rgba(255, 255, 255, .14); border-radius: 4px; cursor: pointer; }
+.te-swatch:hover { transform: scale(1.18); position: relative; z-index: 1; }
+.te-swatch.on { outline: 2px solid var(--sb-accent); outline-offset: 1px; }
 .te-row { display: grid; grid-template-columns: 84px 1fr auto; gap: 8px; align-items: center; font-size: var(--sb-fs-sm); color: var(--sb-text-muted); }
 .te-row input[type='color'] { width: 40px; height: 28px; border: 1px solid var(--sb-border-strong); border-radius: var(--sb-r-sm); background: none; padding: 1px; }
 .te-row .input { grid-column: span 2; height: 28px; }
