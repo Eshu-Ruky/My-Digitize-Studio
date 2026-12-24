@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +73,8 @@ DEFAULT_TEXT_COLOR = "#000000"
 # redraw is checked against the customer's picture as a render this many pixels
 # on its long side.
 REDRAW_RENDER_PX = 1024
+# An SVG that only wraps a picture is drawn this many pixels on its long side, then traced.
+PICTURE_SVG_PX = 2000
 # The redraw must match the customer's picture: at least this share overall,
 # and no patch more than this far off (services/redraw_svg.py, `agreement`).
 # Set from six test logos on 2026-12-18: faithful redraws scored 1.00 / 0.04 or
@@ -375,6 +377,12 @@ class Digitizer:
                                 str(exc)) from exc
         svg.write_bytes(data)
 
+        picture = svg_colors.picture_size(data)
+        if picture is not None:
+            # An SVG wrapped round a PNG/JPG has no shapes to sew: trace the picture.
+            self.spec = replace(s, artwork=self._picture_svg_to_png(svg, *picture), artwork_kind="raster")
+            return self._trace_raster(s.width_mm, art_box_h)
+
         self.cli.run("document open", ["document", "open", "--project", self.P, "--svg", str(svg)])
         # Illustrator exports: ids, CSS-class fills, stroke-outline rings as satins (SKILL rule 9)
         self.cli.run("document prep", ["document", "prep", "--project", self.P,
@@ -395,6 +403,22 @@ class Digitizer:
         if proc.returncode != 0 or not out.exists():
             raise DigitizeError("We couldn't read this PDF/EPS file. Please try an SVG export instead.",
                                 proc.stderr[-2000:])
+        return out
+
+    def _picture_svg_to_png(self, svg: Path, width: float, height: float) -> Path:
+        """Draw an SVG that holds a picture as a PNG on white, PICTURE_SVG_PX on its long side."""
+        out = self.ws.work / "picture.png"
+        side = "--export-width" if width >= height else "--export-height"
+        cmd = [self.inkscape_bin, str(svg), "--export-type=png", f"--export-filename={out}",
+               f"{side}={PICTURE_SVG_PX}", "--export-background=#ffffff", "--export-background-opacity=1"]
+        started = time.monotonic()
+        proc = subprocess.run(cmd, cwd=self.ws.work, capture_output=True, text=True,
+                              timeout=self.cli.timeout, check=False)
+        self.cli.log.append({"step": "inkscape picture svg", "args": cmd[1:], "exit": proc.returncode,
+                             "seconds": round(time.monotonic() - started, 2)})
+        if proc.returncode != 0 or not out.exists():
+            raise DigitizeError("This SVG holds a picture we couldn't open. Please upload the picture "
+                                "itself (PNG or JPG) instead.", proc.stderr[-2000:])
         return out
 
     def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
