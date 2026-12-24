@@ -170,8 +170,10 @@ def get_order(order_id: str, session_id: str | None = Query(default=None),
         "line_items": order.get("line_items") or [],
         "buyer_email": order.get("buyer_email") if paid else None,
         "claimed": bool(order.get("user_id")),
-        # the free first design: nothing was charged and no receipt was sent
-        "free": order.get("kind") == "free_first_design",
+        # a free design (the first one, or any while the testing switch is on):
+        # nothing was charged and no receipt was sent
+        "free": order.get("kind") in ("free_first_design", "free_testing"),
+        "free_testing": order.get("kind") == "free_testing",
         # the download secret only once paid
         "download_token": order.get("download_token") if paid else None,
         "job": public_job(job, store) if job else None,

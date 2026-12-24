@@ -9,7 +9,7 @@ import { useOffer } from "@/hooks/useOffer";
 import { api, ApiError, type Job } from "@/lib/api";
 import { refreshSignIn, resendConfirmation } from "@/lib/firebase-account";
 import { rememberUpload, retryForm } from "@/lib/last-upload";
-import { money, quote } from "@/lib/pricing";
+import { EVERYTHING_FREE, money, quote, shownPrice } from "@/lib/pricing";
 import { formatSize } from "@/lib/units";
 
 const POLL_MS = 2000;
@@ -167,7 +167,7 @@ export default function PreviewPage() {
           <div className="card p-5">
             {free ? (
               <div className="flex items-baseline justify-between text-xl font-bold">
-                <p>Your first design</p><p className="text-ok">Free</p>
+                <p>{EVERYTHING_FREE ? "This design" : "Your first design"}</p><p className="text-ok">Free</p>
               </div>
             ) : (
               <dl className="space-y-1">
@@ -202,13 +202,14 @@ export default function PreviewPage() {
                   onClick={() => {
                     if (user) return void claimFree();
                     claimAfterSignIn.current = true;
-                    openAuth("Sign in to download your free design.");
+                    openAuth(EVERYTHING_FREE ? "Sign in to download your design. It's free while we test." : "Sign in to download your free design.");
                   }}
                 >
                   {claiming ? "Getting your files ready…" : confirmEmail ? "I've Confirmed: Download Free" : user ? "Download My Free Design" : "Sign In & Download Free"}
                 </button>
                 <p className="mt-2 text-sm text-muted">
-                  No card needed. Sign in with Google, or with your email and a password. One free design for each customer.
+                  No card needed. Sign in with Google, or with your email and a password.{" "}
+                  {EVERYTHING_FREE ? "Every design is free while we test the site." : "One free design for each customer."}
                 </p>
               </>
             ) : job.is_paid ? (
@@ -260,7 +261,7 @@ function RetryChoices({ job }: { job: Job }) {
     choices.push({
       key: "puff",
       label: `Try 3D Puff at ${inches(w)} × ${inches(h)} in`,
-      detail: `${formatSize(w)} × ${formatSize(h)}${q ? `, ${money(q.totalCents)}` : ""}`,
+      detail: `${formatSize(w)} × ${formatSize(h)}${q ? `, ${shownPrice(q.totalCents)}` : ""}`,
       changes: { target_width_mm: w.toFixed(2), target_height_mm: h.toFixed(2) },
     });
   }
@@ -269,7 +270,7 @@ function RetryChoices({ job }: { job: Job }) {
     choices.push({
       key: "flat",
       label: "Sew It Flat at This Size",
-      detail: `Standard Flat, ${formatSize(job.target_width_mm)} × ${formatSize(job.target_height_mm)}${q ? `, ${money(q.totalCents)}` : ""}`,
+      detail: `Standard Flat, ${formatSize(job.target_width_mm)} × ${formatSize(job.target_height_mm)}${q ? `, ${shownPrice(q.totalCents)}` : ""}`,
       changes: { mode: "standard", vectorize_upgrade: null },
     });
   }

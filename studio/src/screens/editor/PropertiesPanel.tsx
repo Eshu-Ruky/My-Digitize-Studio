@@ -15,6 +15,7 @@ import { FABRICS, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../pre
 import { MotifGrid } from '../../components/MotifGrid';
 import { ThreadPicker } from '../../components/ThreadPicker';
 import { LenRow } from './PanelRows';
+import { ShadowTool } from './ShadowTool';
 import { gridSizes } from './snap';
 import { LetteringSection } from './TextTools';
 import { addMonogram, type MonogramStyle } from './textOps';
@@ -418,6 +419,7 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
             </div>
           </>
         )}
+        {closed && <ShadowTool ids={[o.id]} />}
         <button className="disclosure" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
           <Icon name={advanced ? 'chevron-down' : 'chevron-right'} small />
           <span>
@@ -681,6 +683,7 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
             </div>
           </div>
         )}
+        {closedCount >= 1 && <ShadowTool ids={objects.filter((o) => areasOf(o.geometry).length > 0).map((o) => o.id)} />}
         <div className="bool-row">
           <div className="bool-btns">
             <button className="btn small" onClick={() => s.duplicateSelected()}>

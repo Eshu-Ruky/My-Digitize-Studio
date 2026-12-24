@@ -77,7 +77,7 @@ export default function OrderPage() {
         <>
           <h1 className="text-3xl font-bold">Thank you. Your files are ready.</h1>
           {order.free ? (
-            <p className="mt-2 text-muted">This was your free first design. Nothing was charged.</p>
+            <p className="mt-2 text-muted">{order.free_testing ? "Everything is free while we test the site. Nothing was charged." : "This was your free first design. Nothing was charged."}</p>
           ) : (
             order.buyer_email && <p className="mt-2 text-muted">A receipt is on its way to {order.buyer_email}.</p>
           )}

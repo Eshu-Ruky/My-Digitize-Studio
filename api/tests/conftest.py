@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from pathlib import Path
@@ -18,6 +19,11 @@ def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
     monkeypatch.setenv("BRAND_NAME", "TEST BRAND")
     monkeypatch.setenv("FAKE_CLI_LOG", str(tmp_path / "calls.jsonl"))
+    # Tests run with normal pricing; the "everything free" testing switch has its own tests.
+    table = json.loads((config.REPO_ROOT / "shared" / "pricing.json").read_text())
+    table["everything_free"] = False
+    (tmp_path / "pricing.json").write_text(json.dumps(table))
+    monkeypatch.setenv("PRICING_FILE", str(tmp_path / "pricing.json"))
     config.get_settings.cache_clear()
     yield config.get_settings()
     config.get_settings.cache_clear()

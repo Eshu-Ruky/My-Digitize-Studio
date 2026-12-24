@@ -34,6 +34,7 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 FREE_KIND = "free_first_design"
+TESTING_KIND = "free_testing"
 GMAIL = ("gmail.com", "googlemail.com")
 
 
@@ -41,7 +42,15 @@ class FreeOrderRequest(BaseModel):
     job_id: str
 
 
+def everything_free() -> bool:
+    """The testing switch in shared/pricing.json: every design is free for anyone
+    signed in, with none of the one-per-customer checks below."""
+    return bool(pricing_table().get("everything_free"))
+
+
 def offer_enabled(store: Store) -> bool:
+    if everything_free():
+        return True
     return bool(pricing_table().get("first_design_free")) and bool(getattr(store, "supports_free_design", False))
 
 
@@ -89,6 +98,8 @@ def my_offer(caller: Caller = Depends(get_caller), store: Store = Depends(get_st
     """What the site should show this visitor: "available" (the free design is
     theirs to claim), "confirm_email" (after they confirm their address),
     "used", or "off". A guest is "available" unless this browser has had one."""
+    if everything_free():
+        return {"free_design": "available", "everything_free": True}
     if not offer_enabled(store):
         return {"free_design": "off"}
     if store.free_design_claimed(_keys(caller)):
@@ -112,6 +123,8 @@ def claim_free_order(body: FreeOrderRequest, request: Request, caller: Caller = 
         raise HTTPException(status_code=409, detail="This design is already yours. Find it in My Files.")
     if job["status"] != "preview_ready":
         raise HTTPException(status_code=409, detail="The preview isn't ready yet.")
+    if everything_free():
+        return _free_order(job, caller, store, kind=TESTING_KIND, label="Free while we test")
     if not offer_enabled(store):
         raise HTTPException(status_code=409, detail="The free first design isn't on offer right now.")
     if not caller.email:
@@ -139,22 +152,37 @@ def claim_free_order(body: FreeOrderRequest, request: Request, caller: Caller = 
             "Please try again tomorrow, or buy this design now."))
 
     # The order exists before the claim, so a claim can never be left without one.
-    order = store.insert_order({
-        "job_id": job["id"],
-        "user_id": caller.user_id,
-        "session_token": job.get("session_token"),
-        "amount_total_cents": 0,
-        "currency": job.get("currency") or "usd",
-        "line_items": [{"name": "Your first design, free", "amount_cents": 0}],
-        "vectorize_upgrade": bool(job.get("vectorize_upgrade")),
-        "kind": FREE_KIND,
-    })
+    order = _insert_free_order(job, caller, store, kind=FREE_KIND, label="Your first design, free")
     record = {"user_id": caller.user_id, "job_id": job["id"], "order_id": order["id"],
               "ip_hash": ip_hash, "day": day}
     if not store.claim_free_design(keys, record):
         store.update_order(order["id"], {"status": "expired"})
         raise used
+    return _mark_paid(order, job, caller, store)
+
+
+def _insert_free_order(job: dict, caller: Caller, store: Store, *, kind: str, label: str) -> dict:
+    return store.insert_order({
+        "job_id": job["id"],
+        "user_id": caller.user_id,
+        "session_token": job.get("session_token"),
+        "amount_total_cents": 0,
+        "currency": job.get("currency") or "usd",
+        "line_items": [{"name": label, "amount_cents": 0}],
+        "vectorize_upgrade": bool(job.get("vectorize_upgrade")),
+        "kind": kind,
+    })
+
+
+def _mark_paid(order: dict, job: dict, caller: Caller, store: Store) -> dict:
     store.update_order(order["id"], {"status": "paid", "paid_at": now_iso(), "buyer_email": caller.email})
     store.update_job(job["id"], {"is_paid": True, "user_id": job.get("user_id") or caller.user_id})
-    log.info("free first design claimed: job %s", job["id"])
+    log.info("free design (%s): job %s", order.get("kind"), job["id"])
     return {"order_id": order["id"]}
+
+
+def _free_order(job: dict, caller: Caller, store: Store, *, kind: str, label: str) -> dict:
+    """A free order with no claim recorded, so the customer's own free first
+    design is still theirs once the testing switch is turned off."""
+    order = _insert_free_order(job, caller, store, kind=kind, label=label)
+    return _mark_paid(order, job, caller, store)

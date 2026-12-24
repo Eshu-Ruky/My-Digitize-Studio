@@ -1,6 +1,7 @@
 import { backgroundEngine } from '../engine/client';
 import { importSvg } from '../importers/svg';
 import { ARTWORK_ACCEPT, artworkKind, loadImage, pickFile, projectFromStitchFile, readAsBytes, readAsDataUrl, readAsText, STITCH_FILE_ACCEPT } from '../importers/files';
+import { svgHasPicture, svgPictureToPng } from '../importers/svgPicture';
 import { createProject, newId, parseProjectJson } from '../model/project';
 import type { Backdrop, Project } from '../model/types';
 import { HOOPS } from '../presets';
@@ -68,7 +69,10 @@ export async function projectFromFile(file: File): Promise<{ project: Project; n
       return { project: projectFromStitchFile(file.name, await readAsBytes(file)) };
     case 'svg': {
       const p = base();
-      const res = importSvg(await readAsText(file), { hoop: p.hoop, threads: p.threads });
+      const text = await readAsText(file);
+      // An SVG that only wraps a picture opens in the tracer, like the picture itself.
+      if (svgHasPicture(text)) return { project: p, traceSource: await readAsDataUrl(await svgPictureToPng(file)) };
+      const res = importSvg(text, { hoop: p.hoop, threads: p.threads });
       return { project: { ...p, threads: res.threads, objects: res.objects } };
     }
     case 'raster': {

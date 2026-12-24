@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from '../../components/ui';
 import { artworkKind, pickFile, readAsDataUrl, readAsText, ARTWORK_ACCEPT } from '../../importers/files';
+import { svgHasPicture, svgPictureToPng } from '../../importers/svgPicture';
 import { importSvg } from '../../importers/svg';
 import { loadProject } from '../../storage/db';
 import { saveDesign } from '../../storage/projectFile';
@@ -129,8 +130,12 @@ function EditorShell() {
         const kind = artworkKind(file.name, file.type);
         const st = useEditor.getState();
         const p = st.project!;
-        if (kind === 'svg') {
-          const res = importSvg(await readAsText(file), { hoop: p.hoop, threads: p.threads });
+        const text = kind === 'svg' ? await readAsText(file) : '';
+        if (kind === 'svg' && svgHasPicture(text)) {
+          // An SVG that only wraps a picture: trace the picture.
+          st.openTracer(await readAsDataUrl(await svgPictureToPng(file)));
+        } else if (kind === 'svg') {
+          const res = importSvg(text, { hoop: p.hoop, threads: p.threads });
           st.addObjects(res.objects, res.threads);
           if (st.view === 'artwork') st.setView('objects');
           toast(`Imported ${res.objects.length} ${res.objects.length === 1 ? 'object' : 'objects'} from ${file.name}`);
