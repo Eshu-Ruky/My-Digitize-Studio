@@ -9,6 +9,8 @@ for (const [path, raw] of Object.entries(files)) {
 
 // Extra icons in the same 24×24 / 1.7 stroke style.
 const EXTRA: Record<string, string> = {
+  // Craft knife: blade and handle.
+  knife: '<path d="M20.5 3.5c-3.6 1.2-8.2 5.4-11.4 9.4l2 2c4-3.2 8.2-7.8 9.4-11.4z"/><path d="M9.1 12.9L3.5 18.5l2 2 5.6-5.6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01"/>',
   code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
   save: '<path d="M5 4h11l3 3v12a1 1 0 01-1 1H6a1 1 0 01-1-1z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',

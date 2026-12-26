@@ -83,7 +83,7 @@ export function useAutosave() {
   }, []);
 }
 
-const TOOL_KEYS: Record<string, ToolId> = { v: 'select', a: 'node', p: 'pen', r: 'run', s: 'satin', f: 'fill', u: 'shapes', t: 'lettering', m: 'measure' };
+const TOOL_KEYS: Record<string, ToolId> = { v: 'select', a: 'node', p: 'pen', r: 'run', s: 'satin', f: 'fill', u: 'shapes', t: 'lettering', k: 'knife', m: 'measure' };
 const VIEW_KEYS: Record<string, ViewMode> = { '1': 'artwork', '2': 'objects', '3': 'stitches', '4': 'realistic' };
 
 export function isTypingTarget(t: EventTarget | null): boolean {

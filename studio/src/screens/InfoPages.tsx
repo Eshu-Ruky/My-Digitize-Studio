@@ -59,6 +59,7 @@ const SHORTCUTS: [string, string][] = [
   ['U', 'Shapes — drag a rectangle; hold Shift for a circle'],
   ['T', 'Lettering — click where the text goes, then type'],
   ['Enter / double-click', 'Edit the selected lettering in place'],
+  ['K', 'Knife — drag a line across a shape to cut it in two (Shift: straight or 45°). With objects selected, only those are cut'],
   ['M', 'Measure — drag to measure a distance'],
   ['I', 'Import: SVG artwork directly, or an image to trace (or use as a backdrop)'],
   ['⌘/Ctrl Z · ⇧⌘/Ctrl Z', 'Undo · Redo'],
