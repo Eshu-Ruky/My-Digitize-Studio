@@ -47,6 +47,7 @@ type Drag =
   | { kind: 'node'; id: string; key: string }
   | { kind: 'shape'; start: P; end: P }
   | { kind: 'measure'; start: P; end: P }
+  | { kind: 'knife'; start: P; end: P }
   | { kind: 'backdrop'; start: P; origX: number; origY: number };
 
 interface Props {
@@ -590,6 +591,9 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         setDrag({ kind: 'measure', start: wp, end: wp });
         setMeasure({ start: wp, end: wp });
         return;
+      case 'knife':
+        if (editable) setDrag({ kind: 'knife', start: wp, end: wp });
+        return;
       case 'lettering':
         if (editable) void addText(snapAt(wp, [], e.metaKey || e.ctrlKey));
         return;
@@ -670,6 +674,10 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
           setDrag({ ...drag, end: e.shiftKey ? (constrainSquare(toPt(drag.start), toPt(end)) as P) : end });
         }
         return;
+      case 'knife':
+        // Shift keeps the cut at 0°, 45° or 90°.
+        setDrag({ ...drag, end: e.shiftKey ? (snap45(toPt(drag.start), toPt(wp)) as P) : wp });
+        break;
       case 'measure':
         setDrag({ ...drag, end: wp });
         setMeasure({ start: drag.start, end: wp });
@@ -720,6 +728,15 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
           })
           .map((o) => o.id);
         s.select(withGroups(project.objects, ids), drag.additive);
+      }
+    } else if (drag.kind === 'knife') {
+      if (Math.hypot(drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) * v.s >= 4) {
+        const r = s.knifeCut(toPt(drag.start), toPt(drag.end));
+        if (r.cut > 1) toast(`Cut ${r.cut} objects in two.`);
+        else if (r.reason === 'locked') toast('That object is locked. Unlock it to cut it.', 'error');
+        else if (r.reason === 'stitches') toast('Click "Make editable" first, then cut.', 'error');
+        else if (r.reason === 'not-across') toast('Draw the line all the way across the shape to cut it.', 'error');
+        else if (r.reason === 'missed') toast('Draw the line across a shape to cut it.', 'error');
       }
     } else if (drag.kind === 'shape') {
       commitObject(objectFromShape(shapeKind, toPt(drag.start), toPt(drag.end), ensureActiveThread(), project.objects.length + 1));
@@ -1018,6 +1035,18 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     const b = toScreen(v, drag.end);
     previews.push(
       <rect key="marquee" x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(b[0] - a[0])} height={Math.abs(b[1] - a[1])} fill="rgba(108,151,255,.08)" stroke="var(--sb-handle)" strokeDasharray="3 3" />,
+    );
+  }
+  if (drag?.kind === 'knife') {
+    const a = toScreen(v, drag.start);
+    const b = toScreen(v, drag.end);
+    previews.push(
+      <g key="knife" pointerEvents="none">
+        <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="var(--sb-bg-panel)" strokeWidth={4} strokeLinecap="round" />
+        <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke="var(--sb-error)" strokeWidth={1.5} strokeDasharray="6 4" />
+        <circle cx={a[0]} cy={a[1]} r={3} fill="var(--sb-error)" />
+        <circle cx={b[0]} cy={b[1]} r={3} fill="var(--sb-error)" />
+      </g>,
     );
   }
   if (measure) {

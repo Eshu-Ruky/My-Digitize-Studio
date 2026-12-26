@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis } from '../model/arrange';
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
+import { knifeObject, knifeTouches } from '../model/knife';
 import { shadowOf, type ShadowDirection } from '../model/shadow';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
 import type { Warning } from '../engine/warnings';
@@ -32,7 +33,8 @@ export type ToolId =
   | 'lettering'
   | 'applique'
   | 'auto-digitize'
-  | 'measure';
+  | 'measure'
+  | 'knife';
 
 export interface SimState {
   active: boolean;
@@ -174,6 +176,12 @@ export interface EditorState {
   autoOrderByColor(): void;
   convertToSatin(ids: string[], width: number): void;
   booleanSelected(op: BoolOp): void;
+  /**
+   * Knife: cut along the line from a to b. Cuts the selected objects the line touches, or else
+   * the topmost object it touches. Returns how many objects were cut (0 = nothing changed) and,
+   * when nothing was cut, why.
+   */
+  knifeCut(a: Pt, b: Pt): { cut: number; reason?: 'missed' | 'stitches' | 'locked' | 'not-across' };
   offsetOutline(id: string, distance: number): void;
   /** Drop shadow behind the objects (model/shadow.ts): sewn before them, in `hex`. */
   addShadow(ids: string[], direction: ShadowDirection, distance: number, hex: string): void;
@@ -609,6 +617,35 @@ export const useEditor = create<EditorState>((set, get) => {
 
     convertToSatin(ids, width) {
       mapSelected(ids, (o) => runToSatin(o, width) ?? o);
+    },
+
+    knifeCut(a, b) {
+      const { project, selection } = get();
+      if (!project) return { cut: 0, reason: 'missed' };
+      const A = [a[0], a[1]] as [number, number];
+      const B = [b[0], b[1]] as [number, number];
+      // Objects left out of view by "show one colour" can't be cut either.
+      const hidden = soloHiddenIds(project, get().soloColor);
+      const touched = project.objects.filter((o) => o.visible && !hidden?.has(o.id) && knifeTouches(o, A, B));
+      if (!touched.length) return { cut: 0, reason: 'missed' };
+      const sel = new Set(selection);
+      const picked = touched.filter((o) => sel.has(o.id));
+      // Nothing selected under the line: the knife cuts the object on top (sewn last).
+      const targets = picked.length ? picked : [touched[touched.length - 1]];
+      const pieces = new Map<string, StitchObject[]>();
+      for (const o of targets) {
+        const cut = knifeObject(o, A, B);
+        if (cut) pieces.set(o.id, cut);
+      }
+      if (!pieces.size) {
+        const reason = targets.every((o) => o.locked) ? 'locked' : targets.every((o) => o.geometry.kind === 'stitches') ? 'stitches' : 'not-across';
+        return { cut: 0, reason };
+      }
+      const added = [...pieces.values()].flat();
+      // Each piece takes the cut object's place in the sewing order.
+      get().update((p) => ({ ...p, objects: p.objects.flatMap((o) => pieces.get(o.id) ?? [o]) }), { dirty: added.map((o) => o.id) });
+      set({ selection: added.map((o) => o.id) });
+      return { cut: pieces.size };
     },
 
     booleanSelected(op) {

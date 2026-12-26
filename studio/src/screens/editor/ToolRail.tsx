@@ -30,6 +30,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
   ],
   [
     { id: 'auto-digitize', icon: 'image-add', label: 'Import', hint: 'SVG artwork, or an image to trace', key: 'I' },
+    { id: 'knife', icon: 'knife', label: 'Knife', hint: 'Draw a line across a shape to cut it in two', key: 'K' },
     { id: 'measure', icon: 'measure', label: 'Measure', hint: 'Drag to measure a distance', key: 'M', readOnlyOk: true },
   ],
 ];
