@@ -132,6 +132,37 @@ export function circleCopies(objs: StitchObject[], count: number, radius: number
   return out;
 }
 
+export type MirrorKind = 'side' | 'below' | 'four' | 'kaleidoscope';
+
+/**
+ * Mirror-merge: mirrored copies that meet the originals, like the two halves of a heart.
+ * 'side' mirrors to the right, 'below' downwards, 'four' both ways (3 copies), each across a
+ * line `gap` past the selection's edge. 'kaleidoscope' repeats the selection and its mirror
+ * image `count` times around the hoop centre, for mandalas and snowflakes.
+ */
+export function mirrorCopies(objs: StitchObject[], kind: MirrorKind, gap: number, count = 6): StitchObject[] {
+  const b = objectsBounds(objs);
+  if (!b) return [];
+  const mx = b.maxX + gap / 2;
+  const my = b.maxY + gap / 2;
+  const sideCopy = (i: number) => cloneSet(objs, i).map((o) => flipObject(o, 'horizontal', mx, 0));
+  const belowCopy = (i: number) => cloneSet(objs, i).map((o) => flipObject(o, 'vertical', 0, my));
+  if (kind === 'side') return sideCopy(1);
+  if (kind === 'below') return belowCopy(1);
+  if (kind === 'four') return [...sideCopy(1), ...belowCopy(2), ...cloneSet(objs, 3).map((o) => flipObject(flipObject(o, 'horizontal', mx, 0), 'vertical', 0, my))];
+  const n = Math.max(2, Math.min(24, Math.round(count)));
+  // A selection that is already symmetric about the centre line would only sew over itself.
+  const symmetric = Math.abs(b.minX + b.maxX) < 5;
+  const out: StitchObject[] = [];
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const deg = (-360 * i) / n;
+    if (i > 0) out.push(...cloneSet(objs, ++k).map((o) => rotateObject(o, deg, 0, 0)));
+    if (!symmetric) out.push(...cloneSet(objs, ++k).map((o) => rotateObject(flipObject(o, 'horizontal', 0, 0), deg, 0, 0)));
+  }
+  return out;
+}
+
 /** Copies in a grid of `rows` × `cols` (the originals are the top-left cell). */
 export function gridCopies(objs: StitchObject[], rows: number, cols: number, gapX: number, gapY: number): StitchObject[] {
   const b = objectsBounds(objs);
