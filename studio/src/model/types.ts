@@ -202,6 +202,8 @@ export interface Project {
   backdrop?: Backdrop | null;
   /** Cut fills where later objects sew over them. */
   removeHidden?: boolean;
+  /** Sew a loop of long basting stitches around the design first, to hold the fabric down. */
+  basting?: boolean;
   /** Machine speed used for sew-time estimates (stitches per minute). */
   spm?: number;
   /** 'stitch-file' projects come from an opened DST/PES: recolor only. */

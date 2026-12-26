@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { IconButton, NumberInput, Select } from '../../components/ui';
 import { MAX_OBJECT_SIZE } from '../../engine/plan';
-import type { BackgroundKind } from '../../model/arrange';
+import type { BackgroundKind, MirrorKind } from '../../model/arrange';
 import { objectsBounds } from '../../model/transform';
 import type { StitchObject } from '../../model/types';
 import { fromDisplay, toDisplay, type Units } from '../../model/units';
@@ -98,6 +98,9 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
   const [bgKind, setBgKind] = useState<BackgroundKind>('stipple');
   const [bgMargin, setBgMargin] = useState(30);
   const [more, setMore] = useState(false);
+  const [mirror, setMirror] = useState<MirrorKind>('side');
+  const [mirrorGap, setMirrorGap] = useState(0);
+  const [kaleido, setKaleido] = useState(6);
   const sel = selectedObjects({ project, selection });
   if (!sel.length || readOnly || sel.every((o) => o.type === 'stitches')) return null;
   const s = useEditor.getState();
@@ -142,11 +145,35 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
           <Icon name={more ? 'chevron-down' : 'chevron-right'} small />
           <span>
             <span className="d-title">Copies and backgrounds</span>
-            {!more && <span className="d-sub">Around a circle, in a grid, echo lines, quilted background</span>}
+            {!more && <span className="d-sub">Mirror, around a circle, in a grid, echo lines, quilted background</span>}
           </span>
         </button>
         {more && (
         <>
+        <div className="copy-row">
+          <span className="prop-label">Mirror</span>
+          <Select<MirrorKind>
+            label="Mirror copies"
+            value={mirror}
+            onChange={setMirror}
+            options={[
+              { value: 'side', label: 'Right' },
+              { value: 'below', label: 'Below' },
+              { value: 'four', label: '4 ways' },
+              { value: 'kaleidoscope', label: 'Mandala' },
+            ]}
+          />
+          {mirror === 'kaleidoscope' ? (
+            <NumberInput label="Mandala repeats around the hoop centre" value={kaleido} decimals={0} min={2} max={24} unit="×" onChange={(v) => setKaleido(Math.round(v))} />
+          ) : (
+            <NumberInput label="Gap between the halves" value={toDisplay(mirrorGap, units)} decimals={dec} min={0} max={toDisplay(500, units)} unit={units} onChange={(v) => setMirrorGap(fromDisplay(v, units))} />
+          )}
+          <IconButton
+            icon="flip-h"
+            label={mirror === 'kaleidoscope' ? 'Mandala: repeat it and its mirror image around the hoop centre' : 'Add mirrored copies'}
+            onClick={() => s.mirrorSelected(mirror, mirrorGap, kaleido)}
+          />
+        </div>
         <div className="copy-row">
           <span className="prop-label">Circle</span>
           <NumberInput label="Copies around the circle" value={count} decimals={0} min={2} max={60} unit="×" onChange={(v) => setCount(Math.round(v))} />

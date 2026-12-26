@@ -184,3 +184,14 @@ export function runToSatin(o: StitchObject, width: number): StitchObject | null 
     params: { ...o.params, width },
   };
 }
+
+/** Close an open line into a shape (a straight join from its end back to its start). */
+export function closeShape(o: StitchObject): StitchObject | null {
+  if (o.geometry.kind !== 'polyline') return null;
+  const pts = o.geometry.points.slice();
+  const a = pts[0];
+  const z = pts[pts.length - 1];
+  if (pts.length > 3 && Math.hypot(a[0] - z[0], a[1] - z[1]) < 2) pts.pop();
+  if (pts.length < 3) return null;
+  return { ...o, geometry: { kind: 'polygon', points: pts } };
+}

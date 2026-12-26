@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { alignObjects, circleCopies, distributeObjects, flipObject, gridCopies, withGroups } from './arrange';
-import { objectsBounds } from './transform';
+import { alignObjects, circleCopies, distributeObjects, flipObject, gridCopies, mirrorCopies, withGroups } from './arrange';
+import { closeShape, objectsBounds } from './transform';
 import type { StitchObject } from './types';
 
 function box(id: string, x: number, y: number, w = 100, h = 100, group?: string): StitchObject {
@@ -121,5 +121,34 @@ describe('region to line', () => {
     expect(d(first)).toBeGreaterThan(120);
     expect(d(last)).toBeLessThan(40);
     expect(pts.every((p) => p[0] >= 0 && p[0] <= 300 && p[1] >= 0 && p[1] <= 300)).toBe(true);
+  });
+});
+
+describe('mirror copies', () => {
+  const leaf = (): StitchObject => ({
+    id: 'leaf', name: 'Leaf', type: 'tatami', thread: 't', visible: true, locked: false,
+    geometry: { kind: 'polygon', points: [[100, -300], [200, -300], [150, -100]] }, params: { angleDeg: 30 }, advanced: {} as never,
+  });
+  it('mirrors to the right across the edge', () => {
+    const [c] = mirrorCopies([leaf()], 'side', 0);
+    expect(c.geometry).toEqual({ kind: 'polygon', points: [[300, -300], [200, -300], [250, -100]] });
+    expect(c.params.angleDeg).toBe(150);
+  });
+  it('makes three copies for four-way', () => {
+    expect(mirrorCopies([leaf()], 'four', 20)).toHaveLength(3);
+  });
+  it('repeats the shape and its mirror image around the hoop centre', () => {
+    expect(mirrorCopies([leaf()], 'kaleidoscope', 0, 6)).toHaveLength(11);
+    // A shape already symmetric about the centre line is only turned, not mirrored onto itself.
+    const sym = { ...leaf(), geometry: { kind: 'polygon' as const, points: [[-50, -300], [50, -300], [0, -100]] as [number, number][] } };
+    expect(mirrorCopies([sym], 'kaleidoscope', 0, 6)).toHaveLength(5);
+  });
+});
+
+describe('close shape', () => {
+  it('turns an open line into a shape', () => {
+    const line = { id: 'l', name: 'L', type: 'run' as const, thread: 't', visible: true, locked: false, params: {}, advanced: {} as never, geometry: { kind: 'polyline' as const, points: [[0, 0], [100, 0], [100, 100], [1, 1]] as [number, number][] } };
+    expect(closeShape(line)!.geometry).toEqual({ kind: 'polygon', points: [[0, 0], [100, 0], [100, 100]] });
+    expect(closeShape({ ...line, geometry: { kind: 'polyline', points: [[0, 0], [5, 5]] } })).toBeNull();
   });
 });
