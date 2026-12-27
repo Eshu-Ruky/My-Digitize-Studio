@@ -454,3 +454,31 @@ test('a line curves a fill, and a fill blends into a second color', async ({ pag
   await expect(page.locator('.row', { hasText: 'blend' })).toBeVisible();
   await expect(page.locator('.statusbar')).toContainText('2 colors');
 });
+
+test('lettering runs along a line you draw', async ({ page }) => {
+  await newEmptyDesign(page);
+  const c = await canvasCenter(page);
+  await page.keyboard.press('t');
+  await page.mouse.click(c.x, c.y - 120);
+  await page.waitForFunction(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? ''));
+  await page.keyboard.type('ON A LINE');
+  await page.keyboard.press('Enter');
+  // A wavy line drawn freehand with Run.
+  await page.keyboard.press('r');
+  await page.mouse.move(c.x - 150, c.y);
+  await page.mouse.down();
+  for (let i = 0; i <= 30; i++) await page.mouse.move(c.x - 150 + i * 10, c.y - 40 * Math.sin((i / 30) * Math.PI * 2), { steps: 2 });
+  await page.mouse.up();
+  await page.locator('.row').nth(0).click();
+  await page.locator('.row').nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Put the text on the line' }).click();
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(page.locator('.row')).toContainText('ON A LINE');
+  const lettering = page.getByRole('region', { name: 'Properties' }).getByRole('group', { name: 'Lettering' });
+  await expect(lettering.getByLabel('Baseline')).toHaveValue('line');
+  await lettering.getByRole('button', { name: 'Below' }).click();
+  await expect(lettering.getByRole('button', { name: 'Below' })).toHaveAttribute('aria-pressed', 'true');
+  // Back to straight text.
+  await lettering.getByLabel('Baseline').selectOption('straight');
+  await expect(lettering.getByRole('group', { name: 'Side of the line' })).toHaveCount(0);
+});

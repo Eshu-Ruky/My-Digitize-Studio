@@ -123,6 +123,13 @@ export interface TextSpec {
   thickness?: number;
   /** Arc radius in 0.1 mm; 0 = straight baseline. Negative curves downward. */
   arc: number;
+  /**
+   * Text on a line: the baseline follows these points (relative to x, y, before rotation);
+   * overrides arc and shape. The text is centered on the line and runs on past its ends.
+   */
+  path?: Pt[];
+  /** With a path: the letters hang below the line instead of standing on it. */
+  pathBelow?: boolean;
   /** Text around a whole circle (radius fits the text) or on a spiral (starts at |arc|). */
   shape?: 'circle' | 'spiral';
   /** Envelope distortion of the letters. */

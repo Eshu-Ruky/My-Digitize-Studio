@@ -18,7 +18,7 @@ import { LenRow } from './PanelRows';
 import { ShadowTool } from './ShadowTool';
 import { gridSizes } from './snap';
 import { LetteringSection } from './TextTools';
-import { addMonogram, type MonogramStyle } from './textOps';
+import { addMonogram, putTextOnLine, type MonogramStyle } from './textOps';
 import { selectedObjects, useEditor } from '../../store/editor';
 
 /** Settings of the selected object(s); nothing when nothing is selected. */
@@ -662,9 +662,16 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
   // A fill and a line selected together: the line can steer the fill's rows.
   const guidePair = (() => {
     if (objects.length !== 2) return null;
-    const fill = objects.find((o) => o.type === 'tatami' && areasOf(o.geometry).length > 0 && (o.params.fillPattern ?? 'rows') === 'rows');
+    const fill = objects.find((o) => !o.text && o.type === 'tatami' && areasOf(o.geometry).length > 0 && (o.params.fillPattern ?? 'rows') === 'rows');
     const line = objects.find((o) => o !== fill && o.geometry.kind === 'polyline');
     return fill && line ? { fill, line } : null;
+  })();
+  // Lettering and a line selected together: the text can run along the line.
+  const textPair = (() => {
+    if (objects.length !== 2) return null;
+    const text = objects.find((o) => o.text);
+    const line = objects.find((o) => o !== text && o.geometry.kind === 'polyline');
+    return text && line ? { text, line } : null;
   })();
   return (
     <section className="props" aria-labelledby="proph">
@@ -685,6 +692,11 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
         {guidePair && (
           <button className="btn block" title="The fill's rows bend to follow the line; the line itself is used up" onClick={() => s.guideFillByLine(guidePair.fill.id, guidePair.line.id)}>
             Curve the fill along the line
+          </button>
+        )}
+        {textPair && (
+          <button className="btn block" title="The letters stand on the line; the line itself is used up" onClick={() => void putTextOnLine(textPair.text.id, textPair.line.id)}>
+            Put the text on the line
           </button>
         )}
         {allTypes.length === 1 && allTypes[0] !== 'stitches' && (
