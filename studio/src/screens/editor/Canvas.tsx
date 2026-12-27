@@ -31,7 +31,7 @@ import {
   zoomAt,
   type View,
 } from './canvasMath';
-import { constrainSquare, objectFromPath, objectFromSatinClicks, objectFromShape, snap45, type PathTool } from './drawTools';
+import { constrainSquare, objectFromPath, objectFromSatinClicks, objectFromShape, simplifyPath, snap45, type PathTool } from './drawTools';
 import { isTypingTarget } from './hooks';
 import { InlineTextEditor } from './TextTools';
 import { snapLines, snapMove, snapPoint, type Guides, type SnapLines, type SnapOptions } from './snap';
@@ -47,7 +47,9 @@ type Drag =
   | { kind: 'node'; id: string; key: string }
   | { kind: 'shape'; start: P; end: P }
   | { kind: 'measure'; start: P; end: P }
-  | { kind: 'backdrop'; start: P; origX: number; origY: number };
+  | { kind: 'backdrop'; start: P; origX: number; origY: number }
+  /** Path tools: press and drag to draw freehand; a plain click still adds one point. */
+  | { kind: 'freehand'; start: P; pts: Pt[]; active: boolean };
 
 interface Props {
   readOnly: boolean;
@@ -401,11 +403,11 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   };
 
   const finishPath = useCallback(
-    (closed: boolean) => {
+    (closed: boolean, pts: Pt[] = draft) => {
       const n = (useEditor.getState().project?.objects.length ?? 0) + 1;
-      if (tool === 'satin') commitObject(objectFromSatinClicks(draft, ensureActiveThread(), n));
+      if (tool === 'satin') commitObject(objectFromSatinClicks(pts, ensureActiveThread(), n));
       else if (tool === 'pen' || tool === 'run' || tool === 'fill' || tool === 'applique') {
-        commitObject(objectFromPath(tool as PathTool, draft, closed, ensureActiveThread(), n));
+        commitObject(objectFromPath(tool as PathTool, pts, closed, ensureActiveThread(), n));
       }
       setDraft([]);
     },
@@ -570,6 +572,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
           return;
         }
         setDraft([...draft, p]);
+        if (!draft.length) setDrag({ kind: 'freehand', start: wp, pts: [toPt(wp)], active: false });
         return;
       }
       case 'satin': {
@@ -674,12 +677,33 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
         setDrag({ ...drag, end: wp });
         setMeasure({ start: drag.start, end: wp });
         return;
+      case 'freehand': {
+        const active = drag.active || Math.hypot(wp[0] - drag.start[0], wp[1] - drag.start[1]) * v.s > 6;
+        if (!active) return;
+        const last = drag.pts[drag.pts.length - 1];
+        if (drag.active && Math.hypot(wp[0] - last[0], wp[1] - last[1]) * v.s < 2) return;
+        const pts = [...drag.pts, toPt(wp)];
+        setDrag({ ...drag, pts, active: true });
+        setDraft(pts);
+        return;
+      }
     }
   };
 
   const onPointerUp = () => {
     setGuides({ x: null, y: null });
     if (!drag) return;
+    if (drag.kind === 'freehand') {
+      setDrag(null);
+      if (!drag.active) return;
+      // Smooth out hand wobble (about 1 px on screen), then close it if it ends near its start.
+      const pts = simplifyPath(drag.pts, Math.max(1, 1 / v.s));
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      const closed = tool === 'fill' || tool === 'applique' || (pts.length >= 3 && Math.hypot(last[0] - first[0], last[1] - first[1]) * v.s < 14);
+      finishPath(closed, closed && Math.hypot(last[0] - first[0], last[1] - first[1]) * v.s < 14 ? pts.slice(0, -1) : pts);
+      return;
+    }
     const s = useEditor.getState();
     const x = xfRef.current;
     if (x && (drag.kind === 'move' || drag.kind === 'scale' || drag.kind === 'rotate' || drag.kind === 'backdrop')) {

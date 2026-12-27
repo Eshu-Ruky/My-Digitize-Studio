@@ -232,6 +232,11 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
           options={types}
           onChange={(t) => s.setObjectType(ids, t)}
         />
+        {o.geometry.kind === 'polyline' && o.geometry.points.length >= 3 && (
+          <button className="btn small block" title="Join the end back to the start, so the line becomes a shape you can fill" onClick={() => s.closeShapes(ids)}>
+            Close shape
+          </button>
+        )}
         {o.text && <LetteringSection o={o} units={units} />}
         <ThreadRow ids={ids} value={o.thread} />
         {o.type === 'tatami' && (
@@ -800,6 +805,17 @@ export function DesignSection() {
           </label>
           <div className="grid-row">
             <Switch id="hidden" label="Remove hidden stitches" checked={!!project.removeHidden} onChange={(v) => s.setProjectFields({ removeHidden: v })} />
+          </div>
+          <label htmlFor="basting" className="prop-label">
+            Basting
+          </label>
+          <div className="grid-row">
+            <Switch
+              id="basting"
+              label="Sew a basting box around the design first"
+              checked={!!project.basting}
+              onChange={(v) => s.setProjectFields({ basting: v })}
+            />
           </div>
           <label htmlFor="gridsize" className="prop-label">
             Grid

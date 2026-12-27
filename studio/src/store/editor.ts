@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis } from '../model/arrange';
+import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, mirrorCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis, type MirrorKind } from '../model/arrange';
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
 import { shadowOf, type ShadowDirection } from '../model/shadow';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
@@ -7,7 +7,7 @@ import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
 import { ensureThread, newId, soloHiddenIds } from '../model/project';
 import { copyStyle, pasteStyle, type CopiedStyle } from '../model/style';
-import { objectsBounds, rotateObject, runToSatin, scaleObject, setSatinWidth, translateObject } from '../model/transform';
+import { closeShape, objectsBounds, rotateObject, runToSatin, scaleObject, setSatinWidth, translateObject } from '../model/transform';
 import type {
   AdvancedParams,
   Backdrop,
@@ -164,6 +164,10 @@ export interface EditorState {
   groupSelected(): void;
   ungroupSelected(): void;
   copyAroundCircle(count: number, radius: number): void;
+  /** Mirror-merge copies of the selection (model/arrange.ts mirrorCopies). */
+  mirrorSelected(kind: MirrorKind, gap: number, count?: number): void;
+  /** Close open lines into shapes. */
+  closeShapes(ids: string[]): void;
   copyInGrid(rows: number, cols: number, gapX: number, gapY: number): void;
   addEcho(count: number, spacing: number): void;
   regionToLine(id: string, spacing: number): void;
@@ -507,6 +511,19 @@ export const useEditor = create<EditorState>((set, get) => {
         if (!p.objects.some((o) => sel.has(o.id) && o.group)) return p;
         return { ...p, objects: p.objects.map((o) => (sel.has(o.id) && o.group ? { ...o, group: undefined } : o)) };
       });
+    },
+
+    mirrorSelected(kind, gap, count) {
+      const objs = selectedObjects(get());
+      const copies = mirrorCopies(objs, kind, gap, count);
+      if (copies.length) {
+        get().addObjects(copies);
+        set({ selection: [...objs.map((o) => o.id), ...copies.map((o) => o.id)] });
+      }
+    },
+
+    closeShapes(ids) {
+      mapSelected(ids, (o) => closeShape(o) ?? o);
     },
 
     copyAroundCircle(count, radius) {

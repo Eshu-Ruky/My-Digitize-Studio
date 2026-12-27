@@ -18,12 +18,12 @@ export const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: 'select', icon: 'select', label: 'Select', hint: 'Select, move and resize objects', key: 'V', readOnlyOk: true },
     { id: 'node', icon: 'node-edit', label: 'Node edit', hint: 'Drag the points of a shape', key: 'A' },
-    { id: 'pen', icon: 'pen', label: 'Pen', hint: 'Draw a fill or a line', key: 'P' },
+    { id: 'pen', icon: 'pen', label: 'Pen', hint: 'Click points for a fill or a line, or drag to draw freehand', key: 'P' },
   ],
   [
-    { id: 'run', icon: 'run-stitch', label: 'Run stitch', hint: 'Draw a line of stitches', key: 'R' },
+    { id: 'run', icon: 'run-stitch', label: 'Run stitch', hint: 'Click points, or drag to draw freehand', key: 'R' },
     { id: 'satin', icon: 'satin-column', label: 'Satin column', hint: 'Click left and right rail points', key: 'S' },
-    { id: 'fill', icon: 'fill', label: 'Fill', hint: 'Draw a tatami-filled shape', key: 'F' },
+    { id: 'fill', icon: 'fill', label: 'Fill', hint: 'Click points, or drag to draw a filled shape freehand', key: 'F' },
     { id: 'shapes', icon: 'shapes', label: 'Shapes', hint: 'Rectangles and ellipses', key: 'U' },
     { id: 'lettering', icon: 'lettering', label: 'Lettering', hint: 'Click to add text', key: 'T' },
     { id: 'applique', icon: 'applique', label: 'Appliqué', hint: 'Placement, tack-down and cover satin' },

@@ -361,3 +361,45 @@ test('small lettering can follow its strokes', async ({ page }) => {
   await expect(page.getByRole('switch', { name: 'Follow strokes' })).toHaveAttribute('aria-checked', 'true');
   await expect(status).not.toHaveText(before);
 });
+
+test('drawing freehand, closing a line, mirrored copies and a basting box', async ({ page }) => {
+  await newEmptyDesign(page);
+  // Pen: press and drag draws freehand; ending near the start makes a fill.
+  await page.keyboard.press('p');
+  const c = await canvasCenter(page);
+  await page.mouse.move(c.x - 80, c.y - 60);
+  await page.mouse.down();
+  for (let a = 0; a <= 340; a += 20) {
+    const t = (a * Math.PI) / 180;
+    await page.mouse.move(c.x - 80 + 40 * Math.sin(t), c.y - 20 - 40 * Math.cos(t), { steps: 2 });
+  }
+  await page.mouse.up();
+  await expect(page.locator('.row', { hasText: 'Fill 1' })).toBeVisible();
+
+  // Run: an open freehand line, then Close shape lets it become a fill.
+  await page.keyboard.press('r');
+  await page.mouse.move(c.x + 20, c.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 80, c.y + 20, { steps: 6 });
+  await page.mouse.move(c.x + 80, c.y + 80, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('.row', { hasText: 'Run' }).click();
+  const props = page.getByRole('region', { name: 'Properties' });
+  await props.getByRole('button', { name: 'Close shape' }).click();
+  await props.getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Tatami' }).click();
+  await expect(props.getByRole('button', { name: 'Close shape' })).toHaveCount(0);
+
+  // Mirror the fill to the right.
+  await page.locator('.row', { hasText: 'Fill 1' }).click();
+  await page.getByRole('button', { name: /Copies and backgrounds/ }).click();
+  await page.getByRole('button', { name: 'Add mirrored copies' }).click();
+  await expect(page.locator('.row')).toHaveCount(3);
+
+  // Basting box adds stitches.
+  await page.keyboard.press('Escape');
+  const total = async () => Number((await page.locator('.statusbar .chip').first().innerText()).replace(/[^\d]/g, ''));
+  await expect.poll(total).toBeGreaterThan(0);
+  const before = await total();
+  await page.getByRole('switch', { name: 'Sew a basting box around the design first' }).click();
+  await expect.poll(total).toBeGreaterThan(before);
+});

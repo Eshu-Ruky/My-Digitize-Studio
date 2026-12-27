@@ -89,3 +89,37 @@ export function constrainSquare(a: Pt, b: Pt): Pt {
   const m = Math.max(Math.abs(dx), Math.abs(dy));
   return [a[0] + Math.sign(dx || 1) * m, a[1] + Math.sign(dy || 1) * m];
 }
+
+/**
+ * Freehand strokes: drop points that stray less than `tol` from the straight line between
+ * kept points (Ramer–Douglas–Peucker), so a drag becomes a clean, editable outline.
+ */
+export function simplifyPath(pts: Pt[], tol: number): Pt[] {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [ax, ay] = pts[a];
+    const [bx, by] = pts[b];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const len = Math.hypot(dx, dy);
+    let far = -1;
+    let fd = tol;
+    for (let i = a + 1; i < b; i++) {
+      const [px, py] = pts[i];
+      const d = len ? Math.abs(dy * px - dx * py + bx * ay - by * ax) / len : Math.hypot(px - ax, py - ay);
+      if (d > fd) {
+        fd = d;
+        far = i;
+      }
+    }
+    if (far >= 0) {
+      keep[far] = 1;
+      stack.push([a, far], [far, b]);
+    }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
