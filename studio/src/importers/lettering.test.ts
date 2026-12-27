@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { generatePlan } from '../engine/plan';
-import { geometryBounds } from '../engine/geom';
+import { areasOf, geometryBounds } from '../engine/geom';
+import { areaOfAreas } from '../engine/clip';
 import sample from '../model/harbor-club-badge.tatami.json';
 import { rotateObject, scaleObject } from '../model/transform';
 import type { Project } from '../model/types';
@@ -134,6 +135,27 @@ describe('lettering', () => {
     const g = layoutText(font, defaultTextSpec(0, 0, 'O'));
     expect(g.kind).toBe('compound');
     if (g.kind === 'compound') expect(g.parts[0].holes?.length).toBe(1);
+  });
+
+  it('makes letters thicker or thinner with any font, keeping their holes', async () => {
+    for (const id of ['geist', 'pacifico']) {
+      const font = await loadFont(id, diskFetch);
+      const base = { ...defaultTextSpec(0, 0, 'BOLD'), font: id, height: 120 };
+      const inked = (thickness?: number) => areaOfAreas(areasOf(layoutText(font, { ...base, thickness })));
+      const normal = inked();
+      expect(inked(8)).toBeGreaterThan(normal * 1.1);
+      expect(inked(-4)).toBeLessThan(normal * 0.95);
+      expect(inked(0)).toBe(normal);
+    }
+    // Thicker letters still keep the counter of O open at a sensible thickness.
+    const font = await loadFont('geist', diskFetch);
+    const g = layoutText(font, { ...defaultTextSpec(0, 0, 'O'), height: 120, thickness: 6 });
+    if (g.kind !== 'compound') throw new Error('compound');
+    expect(g.parts[0]?.holes?.length).toBe(1);
+    // The layout grows by half the thickness on each side.
+    const plain = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'I'), height: 120 }))!;
+    const thick = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'I'), height: 120, thickness: 10 }))!;
+    expect(Math.abs(plain.minY - thick.minY - 5)).toBeLessThanOrEqual(1);
   });
 
   it('adds letter spacing', async () => {
