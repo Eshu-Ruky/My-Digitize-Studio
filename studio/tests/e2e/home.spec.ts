@@ -2,17 +2,17 @@ import { expect, test } from '@playwright/test';
 import { chooseFile, LOGO_SVG, makePng, stitchFile, withoutFilePickers } from './helpers';
 
 test.describe('home and pages', () => {
-  test('shows the home page with links to GitHub, help and about', async ({ page }) => {
+  test('shows the home page with links to the main site, help and about', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Your designs' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://github.com/theanam/tatami.ninja');
-    await expect(page.getByRole('link', { name: 'Report a bug' })).toHaveAttribute('href', 'https://github.com/theanam/tatami.ninja/issues');
+    await expect(page.getByRole('link', { name: 'Main site' })).toHaveAttribute('href', '/');
+    await expect(page.getByText(/Built on tatami\.ninja by Anam Ahmed, used with permission/)).toBeVisible();
     await page.getByRole('link', { name: 'Help' }).click();
     await expect(page.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Found a bug/ })).toHaveAttribute('href', /github\.com\/theanam\/tatami\.ninja\/issues/);
-    await expect(page.getByRole('link', { name: /anam\.ahmed\.a@gmail\.com/ })).toHaveAttribute('href', 'mailto:anam.ahmed.a@gmail.com');
+    await expect(page.getByRole('link', { name: /mydigitizestudio\.com/ })).toHaveAttribute('href', 'https://mydigitizestudio.com');
     await page.getByRole('link', { name: 'About' }).click();
-    await expect(page.getByRole('heading', { name: 'About tatami.ninja' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'About the Design Studio' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Built on tatami.ninja' })).toBeVisible();
   });
 
   test('wizard creates a design that lands in the empty editor and is listed on Home', async ({ page }) => {
@@ -30,7 +30,8 @@ test.describe('home and pages', () => {
     await expect(page.getByLabel('Machine', { exact: true })).toHaveValue('janome');
     await expect(page.getByLabel('Fabric', { exact: true })).toHaveValue('denim');
     await page.getByRole('link', { name: /back to your designs/ }).click();
-    await expect(page.getByText('Denim patch')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your designs' })).toBeVisible();
+    await expect(page.locator('.card-title', { hasText: 'Denim patch' })).toBeVisible();
     await page.getByPlaceholder('Search designs').fill('nothing');
     await expect(page.getByText('No designs match')).toBeVisible();
   });
@@ -103,6 +104,10 @@ test.describe('home and pages', () => {
       mimeType: 'image/svg+xml',
       buffer: Buffer.from(LOGO_SVG),
     });
+    // Artwork is offered to our engine first; the shapes can also open as they are.
+    const engine = page.getByRole('dialog', { name: 'Digitize your artwork' });
+    await expect(engine.getByRole('button', { name: 'Digitize with our engine' })).toBeVisible();
+    await engine.getByRole('button', { name: 'Open the shapes as they are' }).click();
     await page.waitForURL(/#\/design\//);
     await expect(page.getByText('Badge', { exact: true })).toBeVisible();
     await expect(page.getByText('Stripe', { exact: true })).toBeVisible();
@@ -112,6 +117,8 @@ test.describe('home and pages', () => {
     await page.goto('/');
     const png = makePng(40, 40, (x, y) => (x > 10 && x < 30 && y > 10 && y < 30 ? [200, 30, 40] : [255, 255, 255]));
     await chooseFile(page, () => page.getByRole('button', { name: 'Import artwork' }).click(), { name: 'photo.png', mimeType: 'image/png', buffer: png });
+    // A picture is offered to our engine first; tracing it here is the other choice.
+    await page.getByRole('dialog', { name: 'Digitize your artwork' }).getByRole('button', { name: 'Trace it myself instead' }).click();
     await page.waitForURL(/#\/design\//);
     await expect(page.getByRole('dialog', { name: 'Trace image' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Trace image' }).getByText(/\d+ objects: /)).toBeVisible();
