@@ -1,8 +1,8 @@
 import { toast } from '../../components/ui';
-import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject, textObjectName } from '../../importers/lettering';
+import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject, pathMiddle, textObjectName } from '../../importers/lettering';
 import { geometryBounds } from '../../engine/geom';
 import { newId } from '../../model/project';
-import type { TextSpec } from '../../model/types';
+import type { Pt, TextSpec } from '../../model/types';
 import { useEditor } from '../../store/editor';
 
 const pending = new Map<string, number>();
@@ -34,6 +34,33 @@ export async function applyTextSpec(id: string, patch: Partial<TextSpec>, key?: 
   } catch {
     if (pending.get(id) === my) toast('Could not load that font. Check your connection and try again.', 'error');
     throw new Error('font');
+  }
+}
+
+/**
+ * Text on a line: the lettering's baseline follows the line (which is used up). A line drawn
+ * right to left is turned around so the letters read left to right, upright.
+ */
+export async function putTextOnLine(textId: string, lineId: string): Promise<void> {
+  const st = useEditor.getState();
+  const cur = st.project?.objects.find((o) => o.id === textId);
+  const line = st.project?.objects.find((o) => o.id === lineId);
+  if (!cur?.text || cur.locked || !line || line.geometry.kind !== 'polyline' || line.geometry.points.length < 2) return;
+  let pts = line.geometry.points.map((q) => [q[0], q[1]] as Pt);
+  if (pts[pts.length - 1][0] < pts[0][0]) pts = pts.reverse();
+  const [mx, my] = pathMiddle(pts).map(Math.round);
+  const next: TextSpec = { ...cur.text, x: mx, y: my, path: pts.map(([px, py]) => [px - mx, py - my] as Pt), arc: 0, shape: undefined, rotation: undefined };
+  try {
+    const font = await loadSpecFont(next);
+    const latest = useEditor.getState().project?.objects.find((o) => o.id === textId);
+    if (!latest?.text) return;
+    useEditor.getState().update(
+      (p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === textId ? { ...latest, text: next, geometry: layoutText(font, next) } : o)) }),
+      { dirty: [textId] },
+    );
+    useEditor.getState().select([textId]);
+  } catch {
+    toast('Could not load that font. Check your connection and try again.', 'error');
   }
 }
 

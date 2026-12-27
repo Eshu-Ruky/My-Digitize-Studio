@@ -872,6 +872,16 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       const d = o.guide.map((p, i) => `${i ? 'L' : 'M'}${toScreen(v, p).join(' ')}`).join('');
       overlays.push(<path key={`guide-${o.id}`} className="guide-line" d={d} fill="none" stroke="var(--sb-accent)" strokeWidth={1.5} strokeDasharray="6 4" pointerEvents="none" />);
     }
+    // Lettering on a line shows that line too.
+    for (const o of sel) {
+      const t = o.text;
+      if (!t?.path || t.path.length < 2) continue;
+      const rad = (-(t.rotation ?? 0) * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const sn = Math.sin(rad);
+      const d = t.path.map(([px, py], i) => `${i ? 'L' : 'M'}${toScreen(v, [px * c - py * sn + t.x, px * sn + py * c + t.y]).join(' ')}`).join('');
+      overlays.push(<path key={`tpath-${o.id}`} className="guide-line" d={d} fill="none" stroke="var(--sb-accent)" strokeWidth={1.5} strokeDasharray="6 4" pointerEvents="none" />);
+    }
   }
   if (!sim.active && sel.length) {
     let b = objectsBounds(sel);

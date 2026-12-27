@@ -99,7 +99,7 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
   });
   const widest = Math.max(...laid.map((l) => l.total));
   const step = lineStep(spec);
-  const shaped = !!(spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
+  const shaped = !!(spec.path || spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
   const rings: P[][] = [];
   laid.forEach((l, li) => {
     // Lines share the block's width: left and right alignment shift the shorter ones.
@@ -209,6 +209,14 @@ function placer(spec: TextSpec, total: number, advance: number, dx = 0, dy = 0):
     const [x, y] = warped(p);
     return [x + dx, y + dy];
   };
+  if (spec.path && spec.path.length >= 2) {
+    const along = pathMap(spec.path);
+    const drop = spec.pathBelow ? h * 1.15 : 0;
+    return (p) => {
+      const [x, y] = env(p);
+      return along(x, y + drop);
+    };
+  }
   if (spec.shape === 'circle') {
     // The circle's length is the text's full advance, so the end meets the start.
     const R = Math.max(h, (advance + spec.spacing) / (2 * Math.PI));
@@ -231,6 +239,76 @@ function placer(spec: TextSpec, total: number, advance: number, dx = 0, dy = 0):
     };
   }
   return (p) => bend(env(p), spec.arc);
+}
+
+/**
+ * Text on a line: maps (x along, y across; y < 0 is above) onto the line, x = 0 at its middle.
+ * The line is resampled and smoothed so hand-drawn wobbles don't kink the letters, and it runs
+ * straight on past its ends. Normals are blended between segments so letters don't tear at bends.
+ */
+export function pathMap(path: readonly (readonly [number, number])[]): (x: number, y: number) => P {
+  const raw: P[] = [[path[0][0], path[0][1]]];
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 15));
+    for (let k = 1; k <= n; k++) raw.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  let pts = raw;
+  for (let pass = 0; pass < 4; pass++) {
+    pts = pts.map((q, i) => (i === 0 || i === pts.length - 1 ? q : ([(pts[i - 1][0] + 2 * q[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * q[1] + pts[i + 1][1]) / 4] as P)));
+  }
+  pts = pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-6);
+  if (pts.length < 2) return (x, y) => [path[0][0] + x, path[0][1] + y];
+  const S: number[] = [0];
+  const T: P[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    S.push(S[i - 1] + d);
+    T.push([(pts[i][0] - pts[i - 1][0]) / d, (pts[i][1] - pts[i - 1][1]) / d]);
+  }
+  // Tangent at each point: the average of the segments on either side.
+  const TP: P[] = pts.map((_, i) => {
+    const a = T[Math.max(0, i - 1)];
+    const b = T[Math.min(T.length - 1, i)];
+    const m: P = [a[0] + b[0], a[1] + b[1]];
+    const d = Math.hypot(m[0], m[1]) || 1;
+    return [m[0] / d, m[1] / d];
+  });
+  const L = S[S.length - 1];
+  const last = pts.length - 1;
+  return (x, y) => {
+    const s = L / 2 + x;
+    let base: P;
+    let t: P;
+    if (s <= 0) {
+      t = T[0];
+      base = [pts[0][0] + t[0] * s, pts[0][1] + t[1] * s];
+    } else if (s >= L) {
+      t = T[T.length - 1];
+      base = [pts[last][0] + t[0] * (s - L), pts[last][1] + t[1] * (s - L)];
+    } else {
+      let lo = 0;
+      let hi = last;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (S[mid] <= s) lo = mid;
+        else hi = mid;
+      }
+      const u = (s - S[lo]) / (S[hi] - S[lo] || 1);
+      base = [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * u, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * u];
+      const m: P = [TP[lo][0] + (TP[hi][0] - TP[lo][0]) * u, TP[lo][1] + (TP[hi][1] - TP[lo][1]) * u];
+      const d = Math.hypot(m[0], m[1]) || 1;
+      t = [m[0] / d, m[1] / d];
+    }
+    // y down on screen: "up" from a left-to-right line is (t.y, -t.x), so y (< 0 above) goes along (-t.y, t.x).
+    return [base[0] - t[1] * y, base[1] + t[0] * y];
+  };
+}
+
+/** Length of a line and the point halfway along it. */
+export function pathMiddle(path: readonly (readonly [number, number])[]): P {
+  return pathMap(path)(0, 0);
 }
 
 /** Map a point of straight text onto an arc of radius |arc| (positive bulges up). */

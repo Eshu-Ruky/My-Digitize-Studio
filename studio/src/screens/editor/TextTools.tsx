@@ -172,9 +172,12 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
   const weights = isGoogleFont(spec.font) ? entry?.weights ?? [spec.weight ?? 400] : [];
   const b = geometryBounds(o.geometry);
   const textWidth = b ? b.maxX - b.minX : 400;
-  const arcMode = spec.shape ?? (spec.arc === 0 ? 'straight' : spec.arc > 0 ? 'up' : 'down');
+  const arcMode = spec.path ? 'line' : spec.shape ?? (spec.arc === 0 ? 'straight' : spec.arc > 0 ? 'up' : 'down');
   const arcR = Math.abs(spec.arc) || Math.max(400, Math.round(textWidth / 10) * 10);
   const setMode = (m: string) => {
+    if (m === 'line') return;
+    // Leaving a line keeps the text where it was, straight.
+    if (spec.path) return void apply({ path: undefined, pathBelow: undefined, shape: m === 'circle' || m === 'spiral' ? m : undefined, arc: m === 'straight' || m === 'circle' ? 0 : (m === 'down' ? -1 : 1) * arcR }, 'arcmode');
     if (m === 'circle') return void apply({ shape: 'circle' }, 'arcmode');
     if (m === 'spiral') return void apply({ shape: 'spiral', arc: arcR }, 'arcmode');
     void apply({ shape: undefined, arc: m === 'straight' ? 0 : (m === 'up' ? 1 : -1) * arcR }, 'arcmode');
@@ -254,9 +257,24 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
             { value: 'down', label: 'Arc down' },
             { value: 'circle', label: 'Circle' },
             { value: 'spiral', label: 'Spiral' },
+            ...(spec.path ? [{ value: 'line', label: 'On a line' }] : []),
           ]}
         />
       </div>
+      {spec.path && (
+        <div className="prop-grid two">
+          <span className="prop-label">Side</span>
+          <SegmentedControl<'above' | 'below'>
+            label="Side of the line"
+            value={spec.pathBelow ? 'below' : 'above'}
+            options={[
+              { value: 'above', label: 'On top' },
+              { value: 'below', label: 'Below' },
+            ]}
+            onChange={(v) => void apply({ pathBelow: v === 'below' || undefined }, 'side')}
+          />
+        </div>
+      )}
       {(arcMode === 'up' || arcMode === 'down' || arcMode === 'spiral') && (
         <div className="prop-grid">
           <LenRow

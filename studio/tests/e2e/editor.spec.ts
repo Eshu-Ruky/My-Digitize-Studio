@@ -52,13 +52,14 @@ test.describe('editor', () => {
     await page.locator('.row-name', { hasText: 'Star' }).dblclick();
     await page.getByLabel('Object name').fill('Gold star');
     await page.getByLabel('Object name').press('Enter');
-    await page.getByRole('button', { name: 'Harbor Club Badge' }).click();
+    // The design's name in the top bar (its tab has a close button with the name in it too).
+    await page.getByRole('button', { name: 'Harbor Club Badge', exact: true }).click();
     await page.getByLabel('Design name').fill('Harbor Badge v2');
     await page.getByLabel('Design name').press('Enter');
     await expect(page.locator('.topbar[data-save-state="saved"]')).toHaveCount(1);
     await page.reload();
     await expect(page.getByText('Gold star')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Harbor Badge v2' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Harbor Badge v2', exact: true })).toBeVisible();
   });
 
   test('recolors threads and assigns threads to the selection', async ({ page }) => {
@@ -116,28 +117,35 @@ test.describe('editor', () => {
     await expect(page.locator('.thread-chip')).toHaveCount(2);
   });
 
-  test('exports PES with a color sheet and DST', async ({ page }) => {
+  test('export sends the design to the site to pay or claim it free, with a color sheet', async ({ page }) => {
+    // Machine files are paid, the first one free: the studio hands the design (as VP3, which keeps
+    // the real thread colors) to the site's API, then goes to the site's preview page.
+    await page.route('**/studio-config', (r) => r.fulfill({ json: { apiUrl: '', everythingFree: false } }));
+    let sent: { format?: string; name?: string; magic?: string } = {};
+    await page.route('**/api/studio/export', async (r) => {
+      const body = r.request().postDataBuffer() ?? Buffer.alloc(0);
+      const text = body.toString('latin1');
+      sent = {
+        format: text.match(/name="output_format"\r\n\r\n(\w+)/)?.[1],
+        name: text.match(/name="name"\r\n\r\n([^\r]+)/)?.[1],
+        magic: text.includes('filename="design.vp3"') ? 'vp3' : undefined,
+      };
+      await r.fulfill({ json: { job_id: 'job-123' } });
+    });
+    await page.route('**/preview/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Preview page</h1>' }));
     await openSample(page);
     await page.getByRole('button', { name: 'Export' }).click();
     const dialog = page.getByRole('dialog', { name: 'Export design' });
     await expect(dialog.getByText('Your machine', { exact: true })).toBeVisible();
     await expect(dialog.getByText(/Ready for your Brother/)).toBeVisible();
-    const downloads: string[] = [];
-    page.on('download', (d) => downloads.push(d.suggestedFilename()));
-    const first = page.waitForEvent('download');
-    await dialog.getByRole('button', { name: 'Download PES' }).click();
-    const pes = await first;
-    const bytes = readFileSync((await pes.path())!);
-    expect(bytes.subarray(0, 8).toString('latin1')).toBe('#PES0001');
-    await expect.poll(() => downloads).toEqual(['harbor-club-badge.pes', 'harbor-club-badge-color-sheet.pdf']);
-
-    await page.getByRole('button', { name: 'Export' }).click();
-    await page.getByRole('button', { name: /^DST/ }).click();
-    await expect(page.getByText(/does not store thread colors/)).toBeVisible();
-    await page.getByLabel('Also download a printable color sheet (PDF)').uncheck();
-    const dst = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Download DST' }).click();
-    expect((await dst).suggestedFilename()).toBe('harbor-club-badge.dst');
+    await dialog.getByRole('group', { name: 'File format' }).getByRole('button', { name: /^DST/ }).click();
+    await expect(dialog.getByText(/does not store thread colors/)).toBeVisible();
+    await dialog.getByRole('group', { name: 'File format' }).getByRole('button', { name: /^PES/ }).click();
+    const sheet = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Continue to download PES' }).click();
+    expect((await sheet).suggestedFilename()).toBe('harbor-club-badge-color-sheet.pdf');
+    await page.waitForURL(/\/preview\/job-123$/);
+    expect(sent).toEqual({ format: 'pes', name: 'harbor-club-badge', magic: 'vp3' });
   });
 
   test('simulates the stitch-out', async ({ page }) => {
@@ -456,21 +464,6 @@ test('free-standing lace: fabric choice and a warning for loose parts', async ({
   await page.getByRole('button', { name: 'Align top' }).click();
   await page.getByRole('button', { name: /\d+ warnings?/ }).click();
   await expect(page.getByRole('dialog').getByText('Lace not connected')).toBeVisible();
-});
-
-test('export can split a large design into hoopings (zip with alignment marks)', async ({ page }) => {
-  await openSample(page);
-  await page.keyboard.press('ControlOrMeta+a');
-  const width = page.getByLabel('Width in mm');
-  await width.fill('150');
-  await width.press('Enter');
-  await page.getByRole('button', { name: 'Export' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Export design' });
-  await dialog.getByLabel('Hooping').selectOption('100x100');
-  await expect(dialog.getByText(/4 hoopings \(2 × 2\), with alignment marks/)).toBeVisible();
-  const dl = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: /^Download PES/ }).click();
-  expect((await dl).suggestedFilename()).toBe('harbor-club-badge-4-hoopings.zip');
 });
 
 test('the design library adds ready-made shapes', async ({ page }) => {
