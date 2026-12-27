@@ -44,6 +44,27 @@ test.describe('canvas behaviour', () => {
     await expect(page.getByText('Start with your artwork')).toHaveCount(0);
   });
 
+  test('the knife cuts a shape in two along the line you drag', async ({ page }) => {
+    const c = await rectDesign(page);
+    await page.getByRole('button', { name: 'Knife' }).click();
+    // A line that stops inside the shape leaves it whole.
+    await page.mouse.move(c.x - 55, c.y - 90);
+    await page.mouse.down();
+    await page.mouse.move(c.x - 55, c.y - 50, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByText('Draw the line all the way across the shape to cut it.')).toBeVisible();
+    await expect(page.locator('.row', { hasText: 'Rectangle 1' })).toHaveCount(1);
+    // Across it: two pieces in its place, one undo step.
+    await page.mouse.move(c.x - 55, c.y - 90);
+    await page.mouse.down();
+    await page.mouse.move(c.x - 55, c.y - 10, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.locator('.row', { hasText: 'Rectangle 1 (1)' })).toBeVisible();
+    await expect(page.locator('.row', { hasText: 'Rectangle 1 (2)' })).toBeVisible();
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('.row', { hasText: 'Rectangle 1' })).toHaveCount(1);
+  });
+
   test('designs always open in the Artwork view', async ({ page }) => {
     await openSample(page);
     await expect(view(page).getByRole('button', { name: 'Artwork' })).toHaveAttribute('aria-pressed', 'true');

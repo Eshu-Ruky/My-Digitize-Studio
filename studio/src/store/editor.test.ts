@@ -143,6 +143,27 @@ describe('editor store', () => {
     expect(b.maxX - b.minX).toBe(150);
   });
 
+  it('knife: cuts the top shape under the line, or only the selected ones, in one undo step', () => {
+    s().load({ ...fixture(), objects: [square('back', 0), square('front', 0, 't2')] });
+    // Nothing selected: only the object on top is cut, and its pieces take its place.
+    expect(s().knifeCut([50, -20], [50, 120])).toEqual({ cut: 1 });
+    expect(ids()).toHaveLength(3);
+    expect(ids()[0]).toBe('back');
+    expect(s().selection).toEqual(ids().slice(1));
+    s().undo();
+    expect(ids()).toEqual(['back', 'front']);
+    // With a selection the line touches, the selection is cut.
+    s().select(['back', 'front']);
+    expect(s().knifeCut([50, -20], [50, 120])).toEqual({ cut: 2 });
+    expect(ids()).toHaveLength(4);
+    // A line that stops inside, or misses, changes nothing.
+    s().undo();
+    s().select([]);
+    expect(s().knifeCut([50, -20], [50, 50])).toEqual({ cut: 0, reason: 'not-across' });
+    expect(s().knifeCut([500, -20], [500, 120])).toEqual({ cut: 0, reason: 'missed' });
+    expect(ids()).toEqual(['back', 'front']);
+  });
+
   it('subtracts shapes', () => {
     s().addObjects([square('a', 0), square('b', 50)]);
     s().select(['a', 'b']);
