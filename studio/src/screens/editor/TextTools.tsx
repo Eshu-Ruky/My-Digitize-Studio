@@ -140,7 +140,7 @@ const WARPS: { value: TextWarp | 'none'; label: string }[] = [
   { value: 'rise', label: 'Rise' },
 ];
 
-/** Lettering settings in the Properties panel: font, weight, size, spacing, arc. */
+/** Lettering settings in the Properties panel: font, weight, size, spacing, thickness, arc. */
 export function LetteringSection({ o, units }: { o: StitchObject; units: Units }) {
   const spec = o.text!;
   const fontBtn = useRef<HTMLButtonElement>(null);
@@ -209,6 +209,16 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
       <div className="prop-grid">
         <LenRow label="Height" name="Letter height" value={spec.height} min={30} max={1200} step={1} units={units} onChange={(v) => void apply({ height: v }, `h-${o.id}`)} />
         <LenRow label="Spacing" name="Letter spacing" value={spec.spacing} min={-50} max={200} step={1} units={units} onChange={(v) => void apply({ spacing: v }, `sp-${o.id}`)} />
+        <LenRow
+          label="Thickness"
+          name="Letter thickness"
+          value={spec.thickness ?? 0}
+          min={-10}
+          max={20}
+          step={1}
+          units={units}
+          onChange={(v) => void apply({ thickness: v === 0 ? undefined : v }, `th-${o.id}`)}
+        />
       </div>
       {textLines(spec).length > 1 && (
         <>

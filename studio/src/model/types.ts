@@ -116,6 +116,11 @@ export interface TextSpec {
   height: number;
   /** Extra letter spacing in 0.1 mm. */
   spacing: number;
+  /**
+   * Extra stroke thickness in 0.1 mm: every letter's outline moves out by half of it on each
+   * side (negative makes the letters thinner). Works with any font. Default 0.
+   */
+  thickness?: number;
   /** Arc radius in 0.1 mm; 0 = straight baseline. Negative curves downward. */
   arc: number;
   /** Text around a whole circle (radius fits the text) or on a spiral (starts at |arc|). */

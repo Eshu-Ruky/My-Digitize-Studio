@@ -156,6 +156,27 @@ test.describe('drawing tools', () => {
     await expect(page.getByRole('dialog').getByText('Lettering too small')).toBeVisible();
   });
 
+  test('lettering thickness makes the letters of any font thicker or thinner', async ({ page }) => {
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const c = await canvasCenter(page);
+    await page.mouse.click(c.x, c.y);
+    await page.keyboard.type('BOLD');
+    await page.keyboard.press('Enter');
+    const lettering = page.getByRole('region', { name: 'Properties' }).getByRole('group', { name: 'Lettering' });
+    const thickness = lettering.getByLabel('Letter thickness in millimetres');
+    await expect(thickness).toHaveValue('0.0');
+    const stitches = async () => parseInt(((await page.locator('.statusbar').textContent()) ?? '').match(/([\d,]+) stitches/)![1].replace(/,/g, ''), 10);
+    await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
+    const before = await stitches();
+    await thickness.fill('1');
+    await thickness.press('Enter');
+    await expect.poll(stitches).toBeGreaterThan(before);
+    await thickness.fill('-0.4');
+    await thickness.press('Enter');
+    await expect.poll(stitches).toBeLessThan(before);
+  });
+
   test('font picker lists every Google Font with previews and applies the choice', async ({ page }) => {
     await mockFontNetwork(page);
     await newEmptyDesign(page);
