@@ -164,13 +164,13 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
             ]}
           />
           {mirror === 'kaleidoscope' ? (
-            <NumberInput label="Mandala repeats around the hoop centre" value={kaleido} decimals={0} min={2} max={24} unit="×" onChange={(v) => setKaleido(Math.round(v))} />
+            <NumberInput label="Mandala repeats around the hoop center" value={kaleido} decimals={0} min={2} max={24} unit="×" onChange={(v) => setKaleido(Math.round(v))} />
           ) : (
             <NumberInput label="Gap between the halves" value={toDisplay(mirrorGap, units)} decimals={dec} min={0} max={toDisplay(500, units)} unit={units} onChange={(v) => setMirrorGap(fromDisplay(v, units))} />
           )}
           <IconButton
             icon="flip-h"
-            label={mirror === 'kaleidoscope' ? 'Mandala: repeat it and its mirror image around the hoop centre' : 'Add mirrored copies'}
+            label={mirror === 'kaleidoscope' ? 'Mandala: repeat it and its mirror image around the hoop center' : 'Add mirrored copies'}
             onClick={() => s.mirrorSelected(mirror, mirrorGap, kaleido)}
           />
         </div>

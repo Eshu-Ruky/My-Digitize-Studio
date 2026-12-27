@@ -137,7 +137,7 @@ function sortKeys(o: object): Record<string, unknown> {
 /** The kept stitches to sew for this part (moved and turned with it), or null to restitch. */
 export function keptStitches(o: StitchObject): number[] | null {
   const k = o.kept;
-  if (!k || o.text || o.type !== k.type || o.geometry.kind === 'stitches') return null;
+  if (!k || o.text || o.guide || o.type !== k.type || o.geometry.kind === 'stitches') return null;
   const was = flatten(k.geometry);
   const now = flatten(o.geometry);
   if (!was || !now || was.shape !== now.shape) return null;

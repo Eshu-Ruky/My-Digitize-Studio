@@ -8,6 +8,7 @@ import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
 import { ensureThread, newId, soloHiddenIds } from '../model/project';
 import { copyStyle, pasteStyle, type CopiedStyle } from '../model/style';
+import { colourBlend } from '../model/blend';
 import { closeShape, objectsBounds, rotateObject, runToSatin, scaleObject, setSatinWidth, translateObject } from '../model/transform';
 import type {
   AdvancedParams,
@@ -170,6 +171,12 @@ export interface EditorState {
   mirrorSelected(kind: MirrorKind, gap: number, count?: number): void;
   /** Close open lines into shapes. */
   closeShapes(ids: string[]): void;
+  /** Curved fill: the fill's rows follow the line, and the line itself is removed. */
+  guideFillByLine(fillId: string, lineId: string): void;
+  /** Straight rows again (drop the guide line). */
+  clearGuide(ids: string[]): void;
+  /** Colour blend: the fill fades out while a copy in another colour fades in on top. */
+  addColourBlend(id: string): void;
   copyInGrid(rows: number, cols: number, gapX: number, gapY: number): void;
   addEcho(count: number, spacing: number): void;
   regionToLine(id: string, spacing: number): void;
@@ -532,6 +539,36 @@ export const useEditor = create<EditorState>((set, get) => {
 
     closeShapes(ids) {
       mapSelected(ids, (o) => closeShape(o) ?? o);
+    },
+
+    guideFillByLine(fillId, lineId) {
+      const p0 = get().project;
+      const line = p0?.objects.find((o) => o.id === lineId);
+      const fill = p0?.objects.find((o) => o.id === fillId);
+      if (!line || !fill || fill.locked || line.geometry.kind !== 'polyline') return;
+      const guide = line.geometry.points.map((q) => [q[0], q[1]] as Pt);
+      get().update((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === fillId ? { ...o, guide } : o)) }), { dirty: [fillId] });
+      set({ selection: [fillId] });
+    },
+
+    addColourBlend(id) {
+      const p0 = get().project;
+      const o = p0?.objects.find((x) => x.id === id);
+      if (!p0 || !o || o.locked || o.type !== 'tatami') return;
+      const blend = colourBlend(o, p0);
+      get().update(
+        (p) => {
+          const objects = p.objects.map((x) => (x.id === id ? blend.base : x));
+          objects.splice(objects.findIndex((x) => x.id === id) + 1, 0, blend.top);
+          return { ...p, threads: blend.threads, objects };
+        },
+        { dirty: [id, blend.top.id] },
+      );
+      set({ selection: [blend.top.id] });
+    },
+
+    clearGuide(ids) {
+      mapSelected(ids, (o) => (o.guide ? { ...o, guide: undefined } : o));
     },
 
     copyAroundCircle(count, radius) {

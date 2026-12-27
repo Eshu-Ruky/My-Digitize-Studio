@@ -19,6 +19,7 @@ export function flipObject(o: StitchObject, axis: FlipAxis, cx: number, cy: numb
     geometry: mapGeometry(o.geometry, f),
     entry: o.entry ? f(o.entry) : o.entry,
     exit: o.exit ? f(o.exit) : o.exit,
+    guide: o.guide ? o.guide.map(f) : o.guide,
     // Mirrored lettering is no longer editable text, just its outlines.
     text: undefined,
   };

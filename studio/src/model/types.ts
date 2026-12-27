@@ -67,6 +67,8 @@ export interface ObjectParams {
   textureSize?: number;
   /** Tatami fade: row spacing grows from rowSpacing to this at the far side, across the rows (0.1 mm; 0 = off). */
   fadeTo?: number;
+  /** Fade the other way round: dense at the far side, open at the near side. */
+  fadeReverse?: boolean;
   /** Tatami row spacing (0.1 mm). */
   rowSpacing?: number;
   /** Stitch length (0.1 mm) for run and tatami. */
@@ -148,6 +150,8 @@ export interface StitchObject {
   exit?: Pt | null;
   /** Present on lettering objects; geometry holds the computed glyph outlines. */
   text?: TextSpec;
+  /** Tatami rows: follow this line instead of one straight angle (curved fill). */
+  guide?: Pt[] | null;
   /** Objects sharing a group id select and move together. */
   group?: string;
   /** Stitches this part came from (an opened stitch file made editable). See engine/kept.ts. */
