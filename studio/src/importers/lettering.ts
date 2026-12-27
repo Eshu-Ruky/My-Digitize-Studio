@@ -1,5 +1,5 @@
 import { parse, type Font } from 'opentype.js';
-import { normalizeAreas } from '../engine/clip';
+import { normalizeAreas, offsetAreas } from '../engine/clip';
 import type { P } from '../engine/geom';
 import { newId } from '../model/project';
 import type { Geometry, Pt, StitchObject, TextSpec } from '../model/types';
@@ -116,7 +116,10 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
       }
     });
   });
-  const areas = normalizeAreas(rings.map((r) => ({ outer: r, holes: [] })), 'nonzero');
+  const outlines = normalizeAreas(rings.map((r) => ({ outer: r, holes: [] })), 'nonzero');
+  // Thickness grows (or thins) every stroke by moving the outline half of it on each side.
+  // Mitred corners keep the letters' sharp edges.
+  const areas = spec.thickness ? offsetAreas(outlines, spec.thickness / 2, false) : outlines;
   // A turned lettering object keeps its text: the outlines turn about the baseline center.
   const rad = (-(spec.rotation ?? 0) * Math.PI) / 180;
   const c = Math.cos(rad);
