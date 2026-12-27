@@ -388,7 +388,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   const sel = useMemo(() => selectedObjects({ project, selection }), [project, selection]);
   const single = sel.length === 1 ? sel[0] : null;
   // The fill-angle knob works on one tatami object or several at once (grouped or not).
-  const angleObjs = sel.length > 0 && sel.every((o) => o.type === 'tatami' && ANGLED_PATTERNS.includes(o.params.fillPattern ?? 'rows')) ? sel : null;
+  const angleObjs = sel.length > 0 && sel.every((o) => o.type === 'tatami' && !o.guide && ANGLED_PATTERNS.includes(o.params.fillPattern ?? 'rows')) ? sel : null;
   const angleBounds = angleObjs ? objectsBounds(angleObjs) : null;
   const angleCenter: P | null = angleBounds ? [(angleBounds.minX + angleBounds.maxX) / 2, (angleBounds.minY + angleBounds.maxY) / 2] : null;
 
@@ -865,6 +865,14 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
 
   // Selection overlays in screen space.
   const overlays: ReactNode[] = [];
+  // Curved fills show the line their rows follow (not while dragging).
+  if (!sim.active && !(xf?.phase === 'drag')) {
+    for (const o of sel) {
+      if (!o.guide || o.guide.length < 2) continue;
+      const d = o.guide.map((p, i) => `${i ? 'L' : 'M'}${toScreen(v, p).join(' ')}`).join('');
+      overlays.push(<path key={`guide-${o.id}`} className="guide-line" d={d} fill="none" stroke="var(--sb-accent)" strokeWidth={1.5} strokeDasharray="6 4" pointerEvents="none" />);
+    }
+  }
   if (!sim.active && sel.length) {
     let b = objectsBounds(sel);
     const dragging = xf?.phase === 'drag' && !xf.backdrop;

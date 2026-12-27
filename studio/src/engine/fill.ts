@@ -23,6 +23,128 @@ export interface FillOptions {
   textureSize?: number;
   /** Fade: row spacing grows from `spacing` to this across the rows (0.1 mm; 0 or less = off). */
   fadeTo?: number;
+  /** Fade the other way: dense at the far side. */
+  fadeReverse?: boolean;
+  /** Curved fill: rows follow this line (parallel copies of it); angleDeg then turns rows relative to it. */
+  guide?: P[] | null;
+}
+
+/**
+ * Coordinates along a guide line: s = distance along it, t = distance to its left (on screen,
+ * y down). Rows of constant t are parallel copies of the line, evenly spaced across it, so
+ * stitches turn with the line like a ribbon. The line is smoothed, and carries straight on past
+ * its ends so the whole shape is covered.
+ */
+export function guideFrame(guide: P[]): { toST(p: P): P; fromST(p: P): P } {
+  // Resample about every 2 mm, then smooth so the rows don't kink at the clicked points.
+  const raw: P[] = [];
+  for (let i = 0; i < guide.length; i++) {
+    if (i === 0) {
+      raw.push(guide[0]);
+      continue;
+    }
+    const a = guide[i - 1];
+    const b = guide[i];
+    const n = Math.max(1, Math.ceil(dist(a, b) / 20));
+    for (let k = 1; k <= n; k++) raw.push(lerp(a, b, k / n));
+  }
+  let pts = raw;
+  for (let pass = 0; pass < 3; pass++) {
+    pts = pts.map((p, i) => (i === 0 || i === pts.length - 1 ? p : ([(pts[i - 1][0] + 2 * p[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * p[1] + pts[i + 1][1]) / 4] as P)));
+  }
+  const unit = (a: P, b: P): P => {
+    const d = dist(a, b) || 1;
+    return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+  };
+  const EXT = 6000;
+  const t0 = unit(pts[0], pts[Math.min(1, pts.length - 1)]);
+  const t1 = unit(pts[Math.max(0, pts.length - 2)], pts[pts.length - 1]);
+  const line: P[] = [[pts[0][0] - t0[0] * EXT, pts[0][1] - t0[1] * EXT], ...pts, [pts[pts.length - 1][0] + t1[0] * EXT, pts[pts.length - 1][1] + t1[1] * EXT]];
+  // Cumulative length, and normals at each point (averaged across the two segments).
+  const S: number[] = [0];
+  const segN: P[] = [];
+  for (let i = 1; i < line.length; i++) {
+    S.push(S[i - 1] + dist(line[i - 1], line[i]));
+    const u = unit(line[i - 1], line[i]);
+    segN.push([u[1], -u[0]]); // left of travel on screen (y down)
+  }
+  const N: P[] = line.map((_, i) => {
+    const a = segN[Math.max(0, i - 1)];
+    const b = segN[Math.min(segN.length - 1, i)];
+    const m: P = [a[0] + b[0], a[1] + b[1]];
+    const d = Math.hypot(m[0], m[1]) || 1;
+    return [m[0] / d, m[1] / d];
+  });
+  const normalAt = (i: number, u: number): P => {
+    const m: P = [N[i][0] + (N[i + 1][0] - N[i][0]) * u, N[i][1] + (N[i + 1][1] - N[i][1]) * u];
+    const d = Math.hypot(m[0], m[1]) || 1;
+    return [m[0] / d, m[1] / d];
+  };
+  return {
+    toST(p: P): P {
+      let best = 0;
+      let bu = 0;
+      let bd = Infinity;
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i];
+        const b = line[i + 1];
+        const vx = b[0] - a[0];
+        const vy = b[1] - a[1];
+        const len2 = vx * vx + vy * vy || 1;
+        const u = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / len2));
+        const d = Math.hypot(a[0] + vx * u - p[0], a[1] + vy * u - p[1]);
+        if (d < bd) {
+          bd = d;
+          best = i;
+          bu = u;
+        }
+      }
+      const a = line[best];
+      const b = line[best + 1];
+      const q: P = [a[0] + (b[0] - a[0]) * bu, a[1] + (b[1] - a[1]) * bu];
+      const n = normalAt(best, bu);
+      return [S[best] + (S[best + 1] - S[best]) * bu, (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1]];
+    },
+    fromST([s, t]: P): P {
+      let lo = 0;
+      let hi = S.length - 1;
+      if (s <= 0) hi = 1;
+      else if (s >= S[hi]) lo = hi - 1;
+      else {
+        while (hi - lo > 1) {
+          const m = (lo + hi) >> 1;
+          if (S[m] <= s) lo = m;
+          else hi = m;
+        }
+      }
+      const u = (s - S[lo]) / (S[hi] - S[lo] || 1);
+      const a = line[lo];
+      const b = line[hi];
+      const n = normalAt(lo, Math.max(0, Math.min(1, u)));
+      return [a[0] + (b[0] - a[0]) * u + n[0] * t, a[1] + (b[1] - a[1]) * u + n[1] * t];
+    },
+  };
+}
+
+/** Row direction of a guide line: from its first point to its last. */
+export function guideAngle(guide: P[]): number {
+  const a = guide[0];
+  const b = guide[guide.length - 1];
+  // Screen y points down; angles turn counter-clockwise on screen.
+  return (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI;
+}
+
+/** Add points along each edge so a warped outline keeps its shape (0.1 mm). */
+function densify(ring: P[], step: number): P[] {
+  const out: P[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i];
+    const q = ring[(i + 1) % ring.length];
+    out.push(p);
+    const n = Math.floor(dist(p, q) / step);
+    for (let k = 1; k < n; k++) out.push(lerp(p, q, k / n));
+  }
+  return out;
 }
 
 interface Seg {
@@ -34,7 +156,7 @@ interface Seg {
 }
 
 /** Scanline row segments of the (rotated) areas. With fadeTo, rows spread out from `spacing` to `fadeTo` across the area. */
-export function rowSegments(areas: Area[], spacing: number, pullComp = 0, minRow = 1, fadeTo = 0): Seg[][] {
+export function rowSegments(areas: Area[], spacing: number, pullComp = 0, minRow = 1, fadeTo = 0, fadeReverse = false): Seg[][] {
   let ymin = Infinity;
   let ymax = -Infinity;
   const edges: [P, P][] = [];
@@ -55,7 +177,13 @@ export function rowSegments(areas: Area[], spacing: number, pullComp = 0, minRow
   if (fadeTo > spacing) {
     // Spacing grows linearly with the distance across the area.
     const span = ymax - ymin;
-    for (let y = ymin + spacing / 2; y < ymax; y += spacing + ((fadeTo - spacing) * (y - ymin)) / span) ys.push(y);
+    if (fadeReverse) {
+      // Dense at the far side, spreading out towards the near side.
+      for (let y = ymax - spacing / 2; y > ymin; y -= spacing + ((fadeTo - spacing) * (ymax - y)) / span) ys.push(y);
+      ys.reverse();
+    } else {
+      for (let y = ymin + spacing / 2; y < ymax; y += spacing + ((fadeTo - spacing) * (y - ymin)) / span) ys.push(y);
+    }
   } else {
     const k0 = Math.ceil(ymin / spacing - 0.5);
     const k1 = Math.floor(ymax / spacing - 0.5);
@@ -87,20 +215,30 @@ export function rowSegments(areas: Area[], spacing: number, pullComp = 0, minRow
  */
 export function fillAreas(areas: Area[], opts: FillOptions): P[][] {
   if (areas.length === 0) return [];
+  const guide = opts.guide && opts.guide.length >= 2 && dist(opts.guide[0], opts.guide[opts.guide.length - 1]) > 10 ? opts.guide : null;
   const theta = (opts.angleDeg * Math.PI) / 180;
   const mode = opts.mode ?? 'tatami';
   const L = Math.max(5, opts.stitchLen);
-  // Rotate so that rows are horizontal.
+  // Rotate so that rows are horizontal. With a guide line, work in distance-along and
+  // distance-across the line instead: straight rows there are parallel copies of the line here.
+  const frame = guide ? guideFrame(guide) : null;
+  // (angleDeg still turns the rows within that frame: 90 crosses the line, for underlay.)
+  const toFill = (p: P): P => rotate(frame ? frame.toST(p) : p, theta);
+  const fromFill = (p: P): P => {
+    const q = rotate(p, -theta);
+    return frame ? frame.fromST(q) : q;
+  };
+  const ring = (r: P[]) => (frame ? densify(r, 10) : r).map(toFill);
   const rot: Area[] = areas.map((a) => ({
-    outer: a.outer.map((p) => rotate(p, theta)),
-    holes: a.holes.map((h) => h.map((p) => rotate(p, theta))),
+    outer: ring(a.outer),
+    holes: a.holes.map(ring),
   }));
   // Rows shorter than ~1 mm (sharp tips, glyph serifs) would only add tiny stitches.
-  const rows = rowSegments(rot, opts.spacing, opts.pullComp ?? 0, 10, mode === 'tatami' ? opts.fadeTo ?? 0 : 0);
+  const rows = rowSegments(rot, opts.spacing, opts.pullComp ?? 0, 10, mode === 'tatami' ? opts.fadeTo ?? 0 : 0, !!opts.fadeReverse);
   const all: Seg[] = rows.flat();
   if (all.length === 0) return [];
 
-  let cur: P = opts.startNear ? rotate(opts.startNear, theta) : [all[0].x0, all[0].y];
+  let cur: P = opts.startNear ? toFill(opts.startNear) : [all[0].x0, all[0].y];
   const groups: P[][] = [];
   let group: P[] = [];
   let remaining = all.length;
@@ -178,7 +316,7 @@ export function fillAreas(areas: Area[], opts: FillOptions): P[][] {
     }
   }
   if (group.length) groups.push(group);
-  return groups.map((g) => g.map((p) => rotate(p, -theta)));
+  return groups.map((grp) => grp.map(fromFill));
 }
 
 /**

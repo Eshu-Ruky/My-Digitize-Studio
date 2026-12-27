@@ -53,6 +53,7 @@ export function translateObject(o: StitchObject, dx: number, dy: number): Stitch
     geometry: mapGeometry(o.geometry, f),
     entry: o.entry ? f(o.entry) : o.entry,
     exit: o.exit ? f(o.exit) : o.exit,
+    guide: o.guide ? o.guide.map(f) : o.guide,
     text: o.text ? { ...o.text, x: r(o.text.x + dx), y: r(o.text.y + dy) } : undefined,
   };
 }
@@ -67,6 +68,7 @@ export function scaleObject(o: StitchObject, sx: number, sy: number, cx: number,
     geometry: mapGeometry(g, f, (sx + sy) / 2),
     entry: o.entry ? f(o.entry) : o.entry,
     exit: o.exit ? f(o.exit) : o.exit,
+    guide: o.guide ? o.guide.map(f) : o.guide,
     // Lettering stretched unevenly can't be described as text any more: keep its outlines.
     text:
       o.text && Math.abs(sx - sy) <= 1e-6
@@ -94,6 +96,7 @@ export function rotateObject(o: StitchObject, deg: number, cx: number, cy: numbe
     geometry: mapGeometry(o.geometry, f),
     entry: o.entry ? f(o.entry) : o.entry,
     exit: o.exit ? f(o.exit) : o.exit,
+    guide: o.guide ? o.guide.map(f) : o.guide,
     text,
   };
 }

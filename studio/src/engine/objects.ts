@@ -31,6 +31,7 @@ export interface ResolvedParams {
   texture: FillTexture;
   textureSize: number;
   fadeTo: number;
+  fadeReverse: boolean;
   motif: string;
   motifSize: number;
   seed: number;
@@ -76,6 +77,7 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     texture: p.texture ?? 'none',
     textureSize: p.textureSize ?? 120,
     fadeTo: p.fadeTo ?? 0,
+    fadeReverse: p.fadeReverse ?? false,
     rowSpacing: p.rowSpacing ?? f.rowSpacing,
     stitchLength: p.stitchLength ?? (obj.type === 'run' ? 25 : obj.type === 'contour' ? 25 : 35),
     repeats: p.repeats ?? 1,
@@ -120,7 +122,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
     case 'contour': {
       const areas = areasOf(g);
       if (!areas.length) return generateObject({ ...obj, type: 'run' }, fabricId, startNear);
-      const under = fillUnderlay(areas, r, entry);
+      const under = fillUnderlay(areas, r, entry, obj.type === 'tatami' && r.fillPattern === 'rows' ? obj.guide : null);
       const last = lastPoint(under) ?? entry;
       const top =
         obj.type === 'tatami' && r.fillPattern !== 'rows'
@@ -140,11 +142,13 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
               texture: r.texture,
               textureSize: r.textureSize,
               fadeTo: r.fadeTo,
-              angleDeg: r.angleDeg,
+              fadeReverse: r.fadeReverse,
+              angleDeg: obj.guide ? 0 : r.angleDeg,
               spacing: r.rowSpacing,
               stitchLen: r.stitchLength,
               pullComp: r.pullComp,
               startNear: last,
+              guide: obj.guide,
             })
           : contourFill(areas, r.contourSpacing, r.stitchLength, last);
       return [...under, ...top.map((pts) => ({ pts }))];
@@ -281,7 +285,7 @@ function columnAvgWidth(c: Column): number {
   return c.a.length ? s / c.a.length : 0;
 }
 
-function fillUnderlay(areas: Area[], r: ResolvedParams, entry: P | null): Piece[] {
+function fillUnderlay(areas: Area[], r: ResolvedParams, entry: P | null, guide?: P[] | null): Piece[] {
   const out: Piece[] = [];
   const t = r.underlay;
   if (t === 'none') return out;
@@ -300,7 +304,9 @@ function fillUnderlay(areas: Area[], r: ResolvedParams, entry: P | null): Piece[
     // Negative inset grows the area (knock-down covers slightly past the outline).
     const inner = offsetAreas(areas, -inset);
     const groups = fillAreas(inner, {
-      angleDeg: r.angleDeg + 90,
+      // Underlay rows cross the top rows (for a curved fill, they cross its line).
+      angleDeg: (guide ? 0 : r.angleDeg) + 90,
+      guide,
       spacing,
       stitchLen: 30,
       mode,

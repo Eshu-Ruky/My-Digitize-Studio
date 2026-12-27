@@ -253,7 +253,15 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
         <div className="prop-grid">
           {o.type === 'tatami' && (
             <>
-              {ANGLED_PATTERNS.includes(r.fillPattern) && (
+              {r.fillPattern === 'rows' && o.guide ? (
+                <>
+                  <span className="prop-label">Angle</span>
+                  <span className="meta">Rows follow a line</span>
+                  <button className="btn small" onClick={() => s.clearGuide(ids)}>
+                    Straighten
+                  </button>
+                </>
+              ) : ANGLED_PATTERNS.includes(r.fillPattern) && (
                 <ParamRow
                   label="Angle"
                   value={r.angleDeg}
@@ -419,12 +427,22 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
                 Fade
               </label>
               <Switch id="fade" label="Fade" checked={r.fadeTo > 0} onChange={(v) => s.setParams(ids, { fadeTo: v ? Math.max(30, r.rowSpacing * 6) : 0 })} />
+              {r.fadeTo > 0 && (
+                <button className="toggle-chip" aria-pressed={r.fadeReverse} title="Fade the other way" onClick={() => s.setParams(ids, { fadeReverse: !r.fadeReverse })}>
+                  Reverse
+                </button>
+              )}
             </div>
             {r.fadeTo > 0 && (
               <div className="prop-grid">
                 <LenRow label="Fades to" name="Fade spacing" value={r.fadeTo} min={Math.max(6, r.rowSpacing + 2)} max={80} step={1} units={units} onChange={(v) => s.setParams(ids, { fadeTo: v }, 'fadeTo')} />
                 <p className="prop-hint">The rows spread out across the shape. Turn the angle to point the fade.</p>
               </div>
+            )}
+            {r.fillPattern === 'rows' && (
+              <button className="btn small block" title="This fill fades out while a copy in a second color fades in on top" onClick={() => s.addColourBlend(o.id)}>
+                Blend into another color
+              </button>
             )}
           </>
         )}
@@ -641,6 +659,13 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
   const allTypes = Array.from(new Set(objects.map((o) => o.type)));
   const angles = new Set(objects.map((o) => resolveParams(o, project.fabricPreset).angleDeg));
   const sharedAngle = angles.size === 1 ? [...angles][0] : null;
+  // A fill and a line selected together: the line can steer the fill's rows.
+  const guidePair = (() => {
+    if (objects.length !== 2) return null;
+    const fill = objects.find((o) => o.type === 'tatami' && areasOf(o.geometry).length > 0 && (o.params.fillPattern ?? 'rows') === 'rows');
+    const line = objects.find((o) => o !== fill && o.geometry.kind === 'polyline');
+    return fill && line ? { fill, line } : null;
+  })();
   return (
     <section className="props" aria-labelledby="proph">
       <div className="panel-head inline">
@@ -655,6 +680,11 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
         {(tooWide || tooTall) && (
           <button className="btn pri block tall-btn" onClick={() => s.scaleToFitHoop()}>
             Scale to fit hoop ({fmtLen(tooWide ? project.hoop.width : project.hoop.height, units)} {units})
+          </button>
+        )}
+        {guidePair && (
+          <button className="btn block" title="The fill's rows bend to follow the line; the line itself is used up" onClick={() => s.guideFillByLine(guidePair.fill.id, guidePair.line.id)}>
+            Curve the fill along the line
           </button>
         )}
         {allTypes.length === 1 && allTypes[0] !== 'stitches' && (

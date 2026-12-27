@@ -424,3 +424,33 @@ test('drawing freehand, closing a line, mirrored copies and a basting box', asyn
   await page.getByRole('switch', { name: 'Sew a basting box around the design first' }).click();
   await expect.poll(total).toBeGreaterThan(before);
 });
+
+test('a line curves a fill, and a fill blends into a second color', async ({ page }) => {
+  await newEmptyDesign(page);
+  const c = await canvasCenter(page);
+  // A rectangle fill.
+  await page.keyboard.press('u');
+  await page.mouse.move(c.x - 100, c.y - 60);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 100, c.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await page.locator('.row').first().click();
+  await page.getByRole('region', { name: 'Properties' }).getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Tatami' }).click();
+  // A curved line across it.
+  await page.keyboard.press('r');
+  await page.mouse.move(c.x - 110, c.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(c.x, c.y - 40, { steps: 6 });
+  await page.mouse.move(c.x + 110, c.y + 20, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('.row').nth(0).click();
+  await page.locator('.row').nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Curve the fill along the line' }).click();
+  await expect(page.locator('.row')).toHaveCount(1);
+  const props = page.getByRole('region', { name: 'Properties' });
+  await expect(props.getByText('Rows follow a line')).toBeVisible();
+  await props.getByRole('button', { name: 'Blend into another color' }).click();
+  await expect(page.locator('.row')).toHaveCount(2);
+  await expect(page.locator('.row', { hasText: 'blend' })).toBeVisible();
+  await expect(page.locator('.statusbar')).toContainText('2 colors');
+});

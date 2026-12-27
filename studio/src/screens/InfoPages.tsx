@@ -55,6 +55,7 @@ const SHORTCUTS: [string, string][] = [
   ['P', 'Pen — click points; click the first point or press Enter to close a fill, double-click to finish a line'],
   ['R', 'Run stitch line'],
   ['Drag with Pen, Run or Fill', 'Draw freehand; end near the start to close the shape'],
+  ['Select a fill and a line together', 'Curve the fill along the line: its rows bend to follow it'],
   ['S', 'Satin column — click left and right rail points, Enter to finish'],
   ['F', 'Fill shape — click points, Enter to close'],
   ['U', 'Shapes — drag a rectangle; hold Shift for a circle'],
