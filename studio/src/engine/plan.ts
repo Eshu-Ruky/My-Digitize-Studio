@@ -4,6 +4,7 @@ import { travelContext, travelPath, type TravelContext } from './travel';
 import { removeHiddenStitches } from './hidden';
 import { generateObject, resolveParams, type Piece } from './objects';
 import { keptStitches } from './kept';
+import { bastingBox } from './basting';
 
 /** Moves up to this length are sewn as a stitch instead of a jump (0.1 mm). */
 export const TRAVEL_STITCH_MAX = 20;
@@ -104,6 +105,7 @@ export function generatePlan(project: Project): StitchPlan {
   let pendingTrim = false;
 
   const sewn = project.removeHidden ? removeHiddenStitches(project.objects) : project.objects;
+  const basting = bastingBox(project);
   sewn.forEach((obj, index) => {
     const startCmd = b.cmds.length;
     if (obj.visible && (truncated || tooLarge(obj, project.fabricPreset))) {
@@ -135,6 +137,12 @@ export function generatePlan(project: Project): StitchPlan {
     if (currentThread === null) {
       colorBlocks.push(obj.thread);
       currentThread = obj.thread;
+      // Basting box first, in the first colour; the jump to the first object trims.
+      if (basting) {
+        b.moveTo(CMD.JUMP, basting[0], -1);
+        for (const q of tieOff(tieIn(basting)).slice(1)) b.moveTo(CMD.STITCH, q, -1);
+        pendingTrim = true;
+      }
     } else if (obj.thread !== currentThread) {
       b.marker(CMD.TRIM, -1);
       b.marker(CMD.COLOR_CHANGE, -1);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generatePlan } from '../../engine/plan';
 import sample from '../../model/harbor-club-badge.tatami.json';
 import type { Project } from '../../model/types';
-import { constrainSquare, objectFromPath, objectFromSatinClicks, objectFromShape, snap45 } from './drawTools';
+import { constrainSquare, objectFromPath, objectFromSatinClicks, objectFromShape, simplifyPath, snap45 } from './drawTools';
 
 const project = sample as unknown as Project;
 const sews = (o: ReturnType<typeof objectFromPath>) => generatePlan({ ...project, objects: [o!] }).stitchCount;
@@ -51,5 +51,15 @@ describe('drawing tools', () => {
   it('constrains angles and squares', () => {
     expect(snap45([0, 0], [100, 10])).toEqual([100, 0]);
     expect(constrainSquare([0, 0], [50, -20])).toEqual([50, -50]);
+  });
+});
+
+describe('freehand', () => {
+  it('drops hand wobble but keeps corners', () => {
+    const pts: [number, number][] = [];
+    for (let x = 0; x <= 100; x += 2) pts.push([x, x % 4 ? 0.4 : 0]);
+    for (let y = 2; y <= 100; y += 2) pts.push([100, y]);
+    const out = simplifyPath(pts, 1);
+    expect(out).toEqual([[0, 0], [100, 0], [100, 100]]);
   });
 });
