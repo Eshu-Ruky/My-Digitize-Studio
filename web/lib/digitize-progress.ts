@@ -5,16 +5,17 @@ import type { Job } from "./api";
  * other six are the stages the worker reports (STAGES in api/app/services/digitizer.py).
  * `expect` is a usual length in seconds: it only sets the pace of the bar inside a step and
  * each step's share of it. Which step is running, and how long the finished ones took,
- * always come from the worker.
+ * always come from the worker. The lengths are from one job timed on the live site
+ * (the wolf sample at 4 in, 2026-12-28, 3:35 in all); time more jobs before trusting them far.
  */
 export const STEPS = [
-  { key: "start", label: "Starting the stitch engine", note: "A worker picks your design up", expect: 8 },
-  { key: "read", label: "Reading your artwork", note: "Shapes and colors are taken from your file and sized", expect: 9 },
-  { key: "stitches", label: "Choosing stitch types", note: "Satin for narrow shapes, fill for wide ones", expect: 10 },
-  { key: "order", label: "Planning the sewing order and trims", note: "Fewer jumps means fewer threads to cut", expect: 10 },
-  { key: "check", label: "Checking for loose threads between parts", note: "The stitch file is read back and checked", expect: 16 },
-  { key: "preview", label: "Sewing the preview", note: "The picture you are about to see", expect: 14 },
-  { key: "files", label: "Writing your machine file", note: "Almost there", expect: 4 },
+  { key: "start", label: "Starting the stitch engine", note: "A worker picks your design up", expect: 10 },
+  { key: "read", label: "Reading your artwork", note: "Shapes and colors are taken from your file and sized", expect: 5 },
+  { key: "stitches", label: "Choosing stitch types", note: "Satin for narrow shapes, fill for wide ones", expect: 28 },
+  { key: "order", label: "Planning the sewing order and trims", note: "Fewer jumps means fewer threads to cut", expect: 8 },
+  { key: "check", label: "Checking for loose threads between parts", note: "The stitch file is read back and checked", expect: 84 },
+  { key: "preview", label: "Sewing the preview", note: "The picture you are about to see", expect: 80 },
+  { key: "files", label: "Writing your machine file", note: "Almost there", expect: 2 },
 ] as const;
 
 export type StepView = { key: string; label: string; note: string; state: "done" | "now" | "todo"; seconds: number | null };
@@ -63,9 +64,11 @@ export function progressView(job: Job | null, now: number): ProgressView {
     return { key: s.key, label: s.label, note: s.note, seconds: took.get(s.key) ?? null, state: isDone ? "done" : s.key === current ? "now" : "todo" };
   });
 
-  // Inside the running step the bar creeps toward its end without reaching it.
+  // Inside the running step the bar moves evenly to nine tenths of the step over its usual
+  // length, then creeps on without reaching the end until the worker says the step is done.
   const step = at >= 0 ? STEPS[at] : null;
-  const inside = step ? step.expect * (1 - Math.exp(-running / step.expect)) : 0;
+  const x = step ? running / step.expect : 0;
+  const inside = step ? step.expect * (x <= 1 ? 0.9 * x : 0.9 + 0.09 * (1 - Math.exp(1 - x))) : 0;
   const percent = finished ? 100 : Math.min(99, Math.round(((done + inside) / TOTAL) * 100));
 
   // Time left: what is usual for the rest, stretched by how this job's finished steps compared.
