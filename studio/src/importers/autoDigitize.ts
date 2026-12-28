@@ -206,6 +206,11 @@ export function backgroundLabel(q: Quantized): number | null {
   return best === null || best < 0 ? null : best;
 }
 
+/** The artwork itself has transparency (not just parts removed in clean-up). */
+function artTransparent(img: RasterImage, o: AutoDigitizeOptions): boolean {
+  return !o.cleanedUp && hasTransparency(img);
+}
+
 /** True when a meaningful part of the image (or its border) is transparent. */
 export function hasTransparency(img: RasterImage): boolean {
   const { width: w, height: h, data } = img;
@@ -268,6 +273,11 @@ export interface AutoDigitizeOptions {
   fillUnder?: boolean;
   /** Final size: longest side in 0.1 mm. */
   size: number;
+  /**
+   * The picture's transparent parts come from clean-up (erased or left out), not from the
+   * artwork: the background colour is still found and left out as usual.
+   */
+  cleanedUp?: boolean;
   /** Regions narrower than this (0.1 mm) become satin. */
   satinBelow?: number;
   /** Regions (and holes) smaller than this (mm²) are dropped. */
@@ -378,7 +388,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     palette = q.palette;
     // With transparency, the transparent area IS the background: white (or any color) inside
     // the artwork is a real color to stitch, never auto-removed.
-    bg = o.removeBackground && !hasTransparency(img) ? backgroundLabel(q) : null;
+    bg = o.removeBackground && !artTransparent(img, o) ? backgroundLabel(q) : null;
     for (let i = 0; i < w * h; i++) {
       const l = q.labels[i];
       if (l < 0 || l === bg) {
@@ -476,7 +486,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     background: bg,
     dropped,
     threshold: thresholdUsed,
-    transparent: hasTransparency(img),
+    transparent: artTransparent(img, o),
     preview: { width: w, height: h, data: preview },
     outlines,
   };
@@ -490,7 +500,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
 function crossStitchImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
   const { width: w, height: h } = img;
   const q = quantize(img, Math.max(2, Math.min(12, o.colors)));
-  const transparent = hasTransparency(img);
+  const transparent = artTransparent(img, o);
   const bg = o.removeBackground && !transparent ? backgroundLabel(q) : null;
   const cell = Math.max(10, o.cellSize ?? 25);
   const scale = o.size / Math.max(w, h);
@@ -566,7 +576,7 @@ function crossStitchImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitiz
 }
 
 function photoImage(src: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
-  const transparent = hasTransparency(src);
+  const transparent = artTransparent(src, o);
   const img = adjustTone(src, o.brightness ?? 0, o.contrast ?? 0);
   if (o.photoStyle === 'line' || o.photoStyle === 'flash') {
     const hex = normalizeHex(o.lineColor ?? '#1A1A1A');

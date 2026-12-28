@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Dialog, ParamRow, SegmentedControl, Spinner, Switch, toast } from '../../components/ui';
-import type { AutoDigitizeResult, RasterImage } from '../../importers/autoDigitize';
+import { hasTransparency, type AutoDigitizeResult, type RasterImage, type RGB } from '../../importers/autoDigitize';
+import { cropRaster, dropColor, eraseStrokeInPlace, mergeColor, pointToPixel } from '../../importers/cleanup';
 import type { FlashShape } from '../../importers/photoLine';
 import { imageToRaster, pickFile, readAsDataUrl } from '../../importers/files';
 import { TraceClient } from '../../importers/traceClient';
@@ -19,6 +20,13 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
   const [source, setSource] = useState<string | null>(traceSource ?? project.backdrop?.dataUrl ?? null);
   const [keepBackdrop, setKeepBackdrop] = useState(false);
   const [raster, setRaster] = useState<RasterImage | null>(null);
+  /** Clean-up steps: earlier pictures, for undo. */
+  const [history, setHistory] = useState<RasterImage[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [editTool, setEditTool] = useState<'crop' | 'erase'>('crop');
+  const [brush, setBrush] = useState(12);
+  const [cropBox, setCropBox] = useState<[number, number, number, number] | null>(null);
+  const stroke = useRef<{ img: RasterImage; pts: [number, number][] } | null>(null);
   const [mode, setMode] = useState<Mode>('colors');
   const [colors, setColors] = useState(4);
   const [removeBg, setRemoveBg] = useState(true);
@@ -51,7 +59,11 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
     let alive = true;
     setBusy(true);
     imageToRaster(source, 1600)
-      .then((r) => alive && setRaster(r))
+      .then((r) => {
+        if (!alive) return;
+        setRaster(r);
+        setHistory([]);
+      })
       .catch(() => {
         toast('Could not read that image.', 'error');
         setBusy(false);
@@ -60,6 +72,9 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
       alive = false;
     };
   }, [source]);
+
+  // Clean-up made parts transparent: the background colour is still left out as for any picture.
+  const cleanedUp = useMemo(() => history.length > 0 && !hasTransparency(history[0]), [history]);
 
   // Re-trace (debounced, in the worker) whenever an option changes.
   useEffect(() => {
@@ -76,6 +91,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         lineColor,
         size: sizeMm * 10,
         cellSize: Math.round(cellMm * 10),
+        cleanedUp,
         photoStyle,
         flashShape,
         flashFrame,
@@ -99,24 +115,95 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         });
     }, 180);
     return () => window.clearTimeout(t);
-  }, [raster, mode, colors, removeBg, fillUnder, threshold, invert, lineColor, sizeMm, speck, cellMm, photoStyle, flashShape, flashFrame, frameColor, brightness, contrast, rowMm, project.threads, client]);
+  }, [raster, mode, colors, removeBg, fillUnder, threshold, invert, lineColor, sizeMm, speck, cellMm, cleanedUp, photoStyle, flashShape, flashFrame, frameColor, brightness, contrast, rowMm, project.threads, client]);
 
   // Draw the trace preview (or the original) at full trace resolution.
   useEffect(() => {
     const c = canvasRef.current;
     if (!c || !raster) return;
-    const img = show === 'original' || !result ? raster : result.preview;
+    const img = editing || show === 'original' || !result ? raster : result.preview;
     c.width = img.width;
     c.height = img.height;
     const ctx = c.getContext('2d');
     if (!ctx) return;
     ctx.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
-  }, [raster, result, show]);
+  }, [raster, result, show, editing]);
 
   const outlinePath = useMemo(
     () => (result?.outlines ?? []).map((r) => `M${r.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L')}Z`).join(''),
     [result],
   );
+
+  const pushEdit = (next: RasterImage) => {
+    if (!raster || next === raster) return;
+    setHistory((h) => [...h, raster]);
+    setRaster(next);
+  };
+  const undoEdit = () => {
+    const prev = history[history.length - 1];
+    if (!prev) return;
+    setHistory((h) => h.slice(0, -1));
+    setRaster(prev);
+  };
+  const resetEdits = () => {
+    if (!history.length) return;
+    setRaster(history[0]);
+    setHistory([]);
+  };
+  /** Merge one found colour into another, or leave it out; the tracer then looks for one colour fewer. */
+  const recolor = (from: number, to: number | null) => {
+    if (!raster || !result) return;
+    pushEdit(to === null ? dropColor(raster, result.palette, from) : mergeColor(raster, result.palette, from, to));
+    setColors((c) => Math.max(2, c - 1));
+  };
+  const toPixel = (e: React.PointerEvent): [number, number] | null => {
+    const c = canvasRef.current;
+    if (!c || !raster) return null;
+    return pointToPixel(e.clientX, e.clientY, c.getBoundingClientRect(), raster);
+  };
+  const redraw = (img: RasterImage) => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) ctx.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+  };
+  const onEditDown = (e: React.PointerEvent) => {
+    const p = toPixel(e);
+    if (!p || !raster) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (editTool === 'crop') setCropBox([p[0], p[1], p[0], p[1]]);
+    else {
+      const img = { width: raster.width, height: raster.height, data: new Uint8ClampedArray(raster.data) };
+      stroke.current = { img, pts: [p] };
+      eraseStrokeInPlace(img, [p], brushPx());
+      redraw(img);
+    }
+  };
+  const onEditMove = (e: React.PointerEvent) => {
+    const p = toPixel(e);
+    if (!p) return;
+    if (editTool === 'crop') setCropBox((b) => (b ? [b[0], b[1], p[0], p[1]] : b));
+    else if (stroke.current) {
+      const st = stroke.current;
+      eraseStrokeInPlace(st.img, [st.pts[st.pts.length - 1], p], brushPx());
+      st.pts.push(p);
+      redraw(st.img);
+    }
+  };
+  const onEditUp = () => {
+    if (editTool === 'crop' && cropBox && raster) {
+      pushEdit(cropRaster(raster, ...cropBox));
+      setCropBox(null);
+    } else if (stroke.current) {
+      pushEdit(stroke.current.img);
+      stroke.current = null;
+    }
+  };
+  /** Brush radius in picture pixels: the slider is in screen pixels. */
+  const brushPx = () => {
+    const c = canvasRef.current;
+    if (!c || !raster) return brush;
+    const r = c.getBoundingClientRect();
+    return brush / Math.min(r.width / raster.width, r.height / raster.height);
+  };
 
   const choose = async () => {
     const f = await pickFile('.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp');
@@ -184,17 +271,72 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
             <div className="ad-preview">
               <div className="ad-stage">
                 <canvas ref={canvasRef} aria-label={show === 'original' ? 'Original image' : 'Trace preview'} role="img" />
-                {outlines && show === 'trace' && raster && (
+                {outlines && show === 'trace' && !editing && raster && (
                   <svg className="ad-outlines" viewBox={`0 0 ${raster.width} ${raster.height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                     <path d={outlinePath} fill="none" stroke="var(--sb-handle)" strokeWidth={1.2} vectorEffect="non-scaling-stroke" />
                   </svg>
                 )}
-                {busy && (
+                {editing && raster && (
+                  <div
+                    className={`ad-edit-layer ${editTool}`}
+                    role="application"
+                    aria-label={editTool === 'crop' ? 'Drag to crop the picture' : 'Drag to erase'}
+                    onPointerDown={onEditDown}
+                    onPointerMove={onEditMove}
+                    onPointerUp={onEditUp}
+                  >
+                    {cropBox && (
+                      <svg viewBox={`0 0 ${raster.width} ${raster.height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+                        <rect
+                          x={Math.min(cropBox[0], cropBox[2])}
+                          y={Math.min(cropBox[1], cropBox[3])}
+                          width={Math.abs(cropBox[2] - cropBox[0])}
+                          height={Math.abs(cropBox[3] - cropBox[1])}
+                          fill="rgba(255,255,255,.08)"
+                          stroke="var(--sb-handle)"
+                          strokeWidth={1.5}
+                          strokeDasharray="6 4"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </svg>
+                    )}
+                  </div>
+                )}
+                {busy && !editing && (
                   <div className="ad-busy" role="status">
                     <Spinner size={14} /> Tracing…
                   </div>
                 )}
               </div>
+              {editing ? (
+                <div className="ad-preview-bar ad-tools">
+                  <SegmentedControl<'crop' | 'erase'>
+                    label="Clean-up tool"
+                    value={editTool}
+                    onChange={setEditTool}
+                    options={[
+                      { value: 'crop', label: 'Crop' },
+                      { value: 'erase', label: 'Eraser' },
+                    ]}
+                  />
+                  {editTool === 'erase' && (
+                    <label className="check">
+                      Size
+                      <input type="range" aria-label="Eraser size" min={4} max={40} value={brush} onChange={(e) => setBrush(Number(e.target.value))} />
+                    </label>
+                  )}
+                  <div className="spacer" />
+                  <button className="btn small" disabled={!history.length} onClick={undoEdit}>
+                    Undo
+                  </button>
+                  <button className="btn small" disabled={!history.length} onClick={resetEdits}>
+                    Start over
+                  </button>
+                  <button className="btn small pri" onClick={() => setEditing(false)}>
+                    Done
+                  </button>
+                </div>
+              ) : (
               <div className="ad-preview-bar">
                 <SegmentedControl<'trace' | 'original'>
                   label="Preview"
@@ -210,10 +352,14 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
                   Outlines
                 </label>
                 <div className="spacer" />
+                <button className="btn small" onClick={() => setEditing(true)}>
+                  Clean up picture
+                </button>
                 <button className="btn small" onClick={choose}>
                   Another image…
                 </button>
               </div>
+              )}
             </div>
             <div className="ad-controls">
               <SegmentedControl<Mode>
@@ -304,11 +450,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
                     </label>
                   ) : (
                     result && (
-                      <div className="ad-palette" aria-label="Colors found">
-                        {result.palette.map((c, i) => (
-                          <span key={i} className={`swatch-dot lg${i === result.background ? ' removed' : ''}`} style={{ background: rgbToHex(...c) }} title={rgbToHex(...c)} />
-                        ))}
-                      </div>
+                      <PaletteChips palette={result.palette} background={result.background} onRecolor={recolor} />
                     )
                   )}
                 </>
@@ -319,16 +461,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
                     <ParamRow label="Colors" value={colors} min={2} max={12} step={1} unit="" decimals={0} numLabel="Number of colors" onChange={(v) => setColors(Math.round(v))} />
                   </div>
                   {result && (
-                    <div className="ad-palette" aria-label="Colors found">
-                      {result.palette.map((c, i) => (
-                        <span
-                          key={i}
-                          className={`swatch-dot lg${i === result.background ? ' removed' : ''}`}
-                          style={{ background: rgbToHex(...c) }}
-                          title={i === result.background ? `${rgbToHex(...c)} · background (not stitched)` : rgbToHex(...c)}
-                        />
-                      ))}
-                    </div>
+                    <PaletteChips palette={result.palette} background={result.background} onRecolor={recolor} />
                   )}
                   {result?.transparent ? (
                     <p className="note">Transparent areas are not stitched.</p>
@@ -413,5 +546,65 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         )}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The colours the tracer found. Click one to merge it into another colour or to leave it out
+ * (it is then not sewn).
+ */
+function PaletteChips({ palette, background, onRecolor }: { palette: RGB[]; background: number | null; onRecolor(from: number, to: number | null): void }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const hex = (i: number) => rgbToHex(...palette[i]);
+  return (
+    <div className="ad-colors">
+      <div className="ad-palette" role="group" aria-label="Colors found">
+        {palette.map((c, i) => (
+          <button
+            key={i}
+            type="button"
+            className={`swatch-dot lg${i === background ? ' removed' : ''}${i === picked ? ' picked' : ''}`}
+            style={{ background: rgbToHex(...c) }}
+            title={i === background ? `${hex(i)} · background (not stitched)` : hex(i)}
+            aria-label={`Color ${i + 1}: ${hex(i)}${i === background ? ', background' : ''}`}
+            aria-pressed={i === picked}
+            onClick={() => setPicked(i === picked ? null : i)}
+          />
+        ))}
+      </div>
+      {picked === null ? (
+        palette.length > 2 && <p className="note">Click a color to merge it into another or leave it out.</p>
+      ) : (
+        <div className="ad-merge" role="group" aria-label="Merge color">
+          <span>Merge into</span>
+          {palette.map((c, i) =>
+            i === picked ? null : (
+              <button
+                key={i}
+                type="button"
+                className="swatch-dot"
+                style={{ background: rgbToHex(...c) }}
+                aria-label={`Merge into ${hex(i)}`}
+                title={hex(i)}
+                onClick={() => {
+                  onRecolor(picked, i);
+                  setPicked(null);
+                }}
+              />
+            ),
+          )}
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => {
+              onRecolor(picked, null);
+              setPicked(null);
+            }}
+          >
+            Leave it out
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
