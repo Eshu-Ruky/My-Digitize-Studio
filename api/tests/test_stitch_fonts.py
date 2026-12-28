@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from app.services import stitch_fonts
-from app.services.redraw_svg import LetteringLine
+from app.services.redraw import LetteringLine
 
 PX = 96 / 25.4
 OFL = "This Font Software is licensed under the SIL Open Font License, Version 1.1."

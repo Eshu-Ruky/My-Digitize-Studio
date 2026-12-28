@@ -45,8 +45,8 @@ RUN mkdir -p "$HOME/.config/inkscape/extensions" \
 ENV VIRTUAL_ENV=/home/app/venv PATH=/home/app/venv/bin:$PATH
 RUN python -m venv "$VIRTUAL_ENV"
 
-# The CLI with the extras the pipeline uses: trace (document import-image) and
-# satin (tools text-to-satin / shapes-to-satin).
+# The CLI with the extras the pipeline uses: trace (document import-image),
+# satin (tools text-to-satin / shapes-to-satin) and artwork (artwork redraw).
 # api/cli-version.txt pins the CLI commit. The "Update stitch engine" workflow
 # moves the pin once a new CLI version passes the sample jobs, and that commit
 # redeploys the site. Copying the file here means a new pin rebuilds from this
@@ -57,7 +57,7 @@ COPY --chown=app api/cli-version.txt /tmp/cli-version.txt
 RUN ref="${CLI_REF:-$(tr -d '[:space:]' < /tmp/cli-version.txt)}" \
  && echo "Installing cli-anything-inkstitch at $ref" \
  && pip install --no-cache-dir \
-    "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@${ref}"
+    "cli-anything-inkstitch[trace,satin,artwork] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@${ref}"
 
 # Exact param schemas (engine clamps, dropdown values) mined from the matching
 # engine source; without it the CLI falls back to a bootstrap schema and says

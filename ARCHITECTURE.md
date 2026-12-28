@@ -249,14 +249,18 @@ noise, and lettering it has read rather than traced.
 
 ```
 artwork.jpg ──▶ vectorizer /vectorize ──▶ redraw-raw.svg
-                                            │ services/redraw_svg.py: crop to the picture, gradients to one
+                                            │ `artwork redraw` (CLI): crop to the picture, gradients to one
                                             │ colour, shadows and faint overlays dropped, <text> rebuilt as
                                             ▼ outlines in the closest built-in font
-                                         redraw.svg ──▶ Inkscape ──▶ redraw.png (1024 px)
-                                            │ agreement(artwork, redraw.png): ≥ 90 % overall and
+                                         redraw.svg, and a render of it (1024 px)
+                                            │ the render against the artwork: ≥ 90 % overall and
                                             ▼ no patch more than 25 % off, else the redraw is dropped
                                 `document open` on the redraw's own shapes, as for an uploaded SVG
 ```
+
+The clean-up and the check are the CLI's (`artwork redraw`, `tools thicken`;
+their rules and tests are in its repository), so Model Studio uses the same
+ones. `services/redraw.py` runs them and reads the answer.
 
 The redraw's shapes are sewn directly. At first (PR 19) a render of it was
 traced again, so that the tracer flattened the model's stacked shapes; that
@@ -265,7 +269,7 @@ outlines, letters under a millimetre wide came out ragged or were lost, and
 pale lettering became holes in the fill under it. What the model's
 screen-style drawing needs before it can sew is done explicitly instead:
 
-* `redraw_svg.py` writes a second copy for the engine: one plain path per
+* `artwork redraw` writes a copy for the engine: one plain path per
   shape in the picture's own coordinates, without the page the model paints
   first. Shapes in the page colour (the pale band between a badge's two
   rings) are cut out of what lies under them, since they stand for bare
@@ -310,7 +314,7 @@ step off; it costs about 5 seconds a line.
 
 The model is generative, so it sometimes changes the artwork: on two of the
 six test logos (2026-12-18) it moved or recoloured a part. A customer's logo
-must not change, so `agreement` compares the redraw with the upload patch by
+must not change, so `artwork redraw` compares the redraw with the upload patch by
 patch and the pipeline falls back to the plain upgrade trace when they
 differ. The same fallback covers a sleeping or failing service, a drawing
 the model didn't finish, and lettering that can't be rebuilt. Nothing in
@@ -325,7 +329,7 @@ bolder, and shading was simplified to one thread colour per area.
 
 The service is not part of the automatic deploy. `deploy/google/vectorizer.sh
 on|off|status` builds it, starts it and points the worker at it, or removes
-it. See `vectorizer/README.md` for cost and limits.
+it; `share` lets Model Studio's API use it too. See `vectorizer/README.md` for cost and limits.
 
 ## Free tools: the stitch file converter
 

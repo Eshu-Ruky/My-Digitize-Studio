@@ -59,6 +59,22 @@ if group == "export" and cmd == "file" and state.get("design_stitches"):
     import pyembroidery
     pyembroidery.write(pyembroidery.read(state["design_stitches"]), opt("--out"))
     out({"out": opt("--out"), "format": opt("--format")})
+if group == "artwork" and cmd == "redraw":
+    # The real one cleans the model's SVG and compares it with the picture. Here a blue
+    # drawing is "another picture"; any other keeps its shapes, without the white page.
+    raw = Path(opt("--redraw")).read_text()
+    if "#0000ff" in raw:
+        out({"accepted": False, "reason": "the redraw doesn't match the picture", "match": 0.41,
+             "worst_patch_miss": 1.0, "svg": None})
+    import re
+    n = iter(range(2, 100))
+    shapes = "".join(re.sub("<path", lambda m: f'<path id="redraw-{next(n)}"', shape)
+                     for shape in re.findall(r"<path[^>]*/>", raw) if "#ffffff" not in shape)
+    Path(opt("--out")).write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">{shapes}</svg>')
+    Path(opt("--details")).write_text(json.dumps({"lines": []}))
+    out({"accepted": True, "reason": None, "match": 1.0, "worst_patch_miss": 0.0, "svg": opt("--out"),
+         "colors": 2, "shaded": False, "lettering": []})
 if group == "document" and cmd == "open":
     assert Path(opt("--svg")).exists()
     out({"svg": opt("--svg")})

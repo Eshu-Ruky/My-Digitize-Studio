@@ -27,7 +27,7 @@ sudo apt-get install -y inkscape ghostscript libwayland-server0
 mkdir -p ~/.config/inkscape/extensions
 curl -sSL https://github.com/inkstitch/inkstitch/releases/download/v3.3.0/inkstitch-3.3.0-linux-x86_64.tar.xz \
   | tar -xJ -C ~/.config/inkscape/extensions
-pip install "cli-anything-inkstitch[trace,satin] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@main"
+pip install "cli-anything-inkstitch[trace,satin,artwork] @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@main"
 cli-anything-inkstitch doctor
 ```
 

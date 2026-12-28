@@ -372,7 +372,6 @@ def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example",
     from PIL import Image, ImageDraw
     from app import config
     from app.services import ai_vectorizer
-    from app.services.digitizer import Digitizer
 
     monkeypatch.setenv("VECTORIZER_URL", url)
     config.get_settings.cache_clear()
@@ -384,16 +383,7 @@ def raster_with_redraw(client, monkeypatch, *, url="https://vectorizer.example",
             raise error
         return {"svg": REDRAW.format(color=color), "tokens": 120, "seconds": 3.0}
 
-    def fake_render(self, svg, width, height):   # stands in for Inkscape: draws what REDRAW says
-        out = svg.with_suffix(".png")
-        im = Image.new("RGB", (1024, 512), "white")
-        ImageDraw.Draw(im).rectangle([100, 84, 500, 424], fill=color)
-        ImageDraw.Draw(im).rectangle([100, 444, 500, 464], fill=color)
-        im.save(out)
-        return out
-
     monkeypatch.setattr(ai_vectorizer, "redraw", fake_redraw)
-    monkeypatch.setattr(Digitizer, "_render_png", fake_render)
     picture = Image.new("RGB", (600, 300), "white")
     ImageDraw.Draw(picture).rectangle([59, 49, 293, 248], fill="#ff0000")
     ImageDraw.Draw(picture).rectangle([59, 260, 293, 271], fill="#ff0000")

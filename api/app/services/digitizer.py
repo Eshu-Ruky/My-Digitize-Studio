@@ -30,7 +30,7 @@ from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store, now_iso
-from . import ai_vectorizer, redraw_svg, stitch_decisions, stitch_fonts, svg_colors
+from . import ai_vectorizer, redraw, stitch_decisions, stitch_fonts, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
                            true_stop_colors)
@@ -77,18 +77,8 @@ PUFF_MIN_MM = 3.0
 PUFF_TARGET_MM = 4.0
 HOOP_MARGIN_MM = 10.0  # pull compensation and the frame's edge
 DEFAULT_TEXT_COLOR = "#000000"
-# AI redraw (Vectorize Artwork Upgrade with the Unlimited-SVG service on). The
-# redraw is checked against the customer's picture as a render this many pixels
-# on its long side.
-REDRAW_RENDER_PX = 1024
 # An SVG that only wraps a picture is drawn this many pixels on its long side, then traced.
 PICTURE_SVG_PX = 2000
-# The redraw must match the customer's picture: at least this share overall,
-# and no patch more than this far off (services/redraw_svg.py, `agreement`).
-# Set from six test logos on 2026-12-18: faithful redraws scored 1.00 / 0.04 or
-# better, the two where the model moved or recoloured a part 0.96 / 0.53 and up.
-REDRAW_MIN_MATCH = 0.90
-REDRAW_MAX_PATCH_MISS = 0.25
 # The redraw is sewn from its own shapes (never traced again). A wide fill
 # hidden under a later shape is cut away where at least this much of it is
 # covered, so big colour areas don't sew twice; less than this sews on top.
@@ -340,7 +330,7 @@ class Digitizer:
         # only the AI redraw needs settings (the service address and the fonts folder)
         self.settings = settings
         self.redraw_used = False
-        self.redraw: redraw_svg.CleanRedraw | None = None   # set once its shapes are open
+        self.redraw: redraw.Redraw | None = None   # set once its shapes are open
         self.P = str(ws.project)
         self.warnings: list[str] = []
         self.strays: list | None = None     # what the final check found (None: it didn't run)
@@ -438,9 +428,9 @@ class Digitizer:
     def _trace_raster(self, box_w: float, box_h: float) -> tuple[float, float]:
         s = self.spec
         if s.vectorize_upgrade:
-            redraw = self._ai_redraw(s.artwork)
-            if redraw is not None:
-                return self._open_redraw(redraw, box_w, box_h)
+            drawing = self._ai_redraw(s.artwork)
+            if drawing is not None:
+                return self._open_redraw(drawing, box_w, box_h)
         with Image.open(s.artwork) as im:
             px_w, px_h = im.size
         # import-image takes one of width/height; pick the side that limits the fit
@@ -463,30 +453,29 @@ class Digitizer:
         self.cli.run("document import-image", args)
         return size
 
-    def _open_redraw(self, redraw: redraw_svg.CleanRedraw, box_w: float, box_h: float) -> tuple[float, float]:
+    def _open_redraw(self, drawing: redraw.Redraw, box_w: float, box_h: float) -> tuple[float, float]:
         """Open the AI redraw's own shapes, the way an uploaded SVG is opened.
 
         Tracing a render of it again (what this did at first) gave the engine
         stair-stepped outlines, and letters under a millimetre wide came out
         ragged or were lost. Its shapes are already clean curves.
         """
-        (self.ws.work / "design.svg").write_bytes(redraw.sewing_svg)
+        shutil.copyfile(drawing.svg, self.ws.work / "design.svg")
         self.cli.run("document open", ["document", "open", "--project", self.P,
                                        "--svg", str(self.ws.work / "design.svg")])
         self.cli.run("document prep", ["document", "prep", "--project", self.P,
                                        "--illustrator-rings", "satin"])
         resized = self.cli.run("document resize", ["document", "resize", "--project", self.P,
                                                    "--fit", f"{box_w:g}x{box_h:g}"])
-        self.redraw = redraw
-        edited = self._set_lettering_fonts(redraw, resized.get("scale"))
-        edited = self._thicken_lettering(redraw) or edited
-        if edited:
+        self.redraw = drawing
+        if self._set_lettering_fonts(drawing, resized.get("scale")):
             # The file was changed outside the CLI; opening it again tells the CLI the change is ours.
             self.cli.run("document open", ["document", "open", "--project", self.P,
                                            "--svg", str(self.ws.work / "design.svg")])
+        self._thicken_lettering(drawing)
         return _size_after(resized, (box_w, box_h))
 
-    def _set_lettering_fonts(self, redraw: redraw_svg.CleanRedraw, px_per_unit: Any) -> bool:
+    def _set_lettering_fonts(self, drawing: redraw.Redraw, px_per_unit: Any) -> bool:
         """Sew each level line of rebuilt lettering in the shipped embroidery font closest to it.
 
         Those fonts were digitized by hand, so their letters sew cleaner than
@@ -495,13 +484,13 @@ class Digitizer:
         (services/stitch_fonts.py). `px_per_unit` is `document resize`'s scale.
         """
         settings = self.settings
-        if (settings is None or not settings.stitch_fonts_dir or not redraw.lines
+        if (settings is None or not settings.stitch_fonts_dir or not drawing.lines
                 or not isinstance(px_per_unit, (int, float)) or px_per_unit <= 0):
             return False
         svg, project = self.ws.work / "design.svg", self.P
         scratch = self.ws.work / "font-trials"
         colours: list[tuple[str, str]] = []
-        for line, report in zip(redraw.lines, redraw.lettering):
+        for line, report in zip(drawing.lines, drawing.lettering):
             started = time.monotonic()
             try:
                 choice, tried = stitch_fonts.choose(
@@ -535,39 +524,34 @@ class Digitizer:
             stitch_fonts.colour_group(svg, group, colour)
         return bool(colours)
 
-    def _thicken_lettering(self, redraw: redraw_svg.CleanRedraw) -> bool:
+    def _thicken_lettering(self, drawing: redraw.Redraw) -> None:
         """Bring rebuilt lettering up to the thinnest stroke a satin column can sew.
 
         Each letter is planned on its own, and the engine sews a stroke under
         0.8 mm as one line of running stitch: on a badge the three S's of
         "RIVERSIDE ROASTERS" (0.68 mm) came out as thin lines between satin
-        letters. A digitizer would thicken the word, so a line whose typical
-        letter is under LETTER_MIN_MM is grown evenly, every letter by the same
-        amount, at most LETTER_MAX_GROW_MM a side. True when the file was changed.
+        letters. A digitizer would thicken the word, so the CLI grows every
+        letter of a line that is too thin by the same amount.
         """
-        svg = self.ws.work / "design.svg"
-        try:
-            widths = filled_shape_widths(svg)
-        except Exception as exc:  # unreadable geometry: sew the letters as drawn
-            log.warning("lettering widths failed for %s: %s", self.spec.job_id, exc)
-            return False
-        changed = False
-        for line in redraw.lines:
-            means = sorted(widths[i]["mean"] for i in line.ids if i in widths)
-            # The middle letter speaks for the line: a full stop measures half its width.
-            stroke = means[len(means) // 2] if means else LETTER_MIN_MM
-            if stroke >= LETTER_MIN_MM:
+        grown = False
+        for line in drawing.lines:
+            if not line.ids:
                 continue
-            grow = min(LETTER_MAX_GROW_MM, (LETTER_MIN_MM - stroke) / 2)
-            done = redraw_svg.thicken(svg, line.ids, grow * PX_PER_MM)
-            self.cli.log.append({"step": "thicken lettering", "text": line.text, "stroke_mm": stroke,
-                                 "grow_mm": round(grow, 3), "letters": len(done)})
-            changed = changed or bool(done)
-        if changed and not any("slightly bolder" in w for w in self.warnings):
+            try:
+                got = self.cli.run("tools thicken", [
+                    "tools", "thicken", "--project", self.P, "--ids", ",".join(line.ids),
+                    "--min-mm", f"{LETTER_MIN_MM:g}", "--max-grow-mm", f"{LETTER_MAX_GROW_MM:g}"])
+            except DigitizeError as exc:  # sew the letters as drawn
+                log.warning("thickening the lettering failed for %s: %s", self.spec.job_id, exc)
+                continue
+            if got.get("changed"):
+                grown = True
+                self.cli.log.append({"step": "thicken lettering", "text": line.text, "stroke_mm": got.get("stroke_mm"),
+                                     "grow_mm": got.get("grow_mm"), "letters": len(got["changed"])})
+        if grown:
             self.warnings.append(
                 "Some lettering in this design is very thin at this size. It was made slightly bolder "
                 "so it sews as solid stitches; a larger size keeps it closer to your artwork.")
-        return changed
 
     def _layer_redraw(self) -> None:
         """Make the redraw's stacked colour areas sew once each.
@@ -593,7 +577,7 @@ class Digitizer:
             args += ["--id", element_id]
         self.cli.run("tools auto-knockout", args)
 
-    def _ai_redraw(self, artwork: Path) -> redraw_svg.CleanRedraw | None:
+    def _ai_redraw(self, artwork: Path) -> redraw.Redraw | None:
         """The picture redrawn by the Unlimited-SVG model, cleaned and checked.
 
         None when the service is off, asleep too long or cut off, or when the
@@ -609,20 +593,9 @@ class Digitizer:
         try:
             reply = ai_vectorizer.redraw(artwork, settings)
             entry.update(tokens=reply.get("tokens"), model_seconds=reply.get("seconds"))
-            with Image.open(artwork) as im:
-                source = im.copy()
-            (self.ws.work / "redraw-raw.svg").write_text(reply["svg"], encoding="utf-8")
-            cleaned = redraw_svg.clean_redraw(reply["svg"], source, settings.fonts_dir)
-            svg = self.ws.work / "redraw.svg"
-            svg.write_bytes(cleaned.svg)
-            png = self._render_png(svg, cleaned.width, cleaned.height)
-            with Image.open(png) as rendered:
-                match, patch_miss = redraw_svg.agreement(source, rendered)
-            entry.update(match=round(match, 3), worst_patch_miss=round(patch_miss, 3),
-                         lettering=cleaned.lettering, colors=cleaned.colors)
-            if match < REDRAW_MIN_MATCH or patch_miss > REDRAW_MAX_PATCH_MISS:
-                raise redraw_svg.RedrawRejected("the redraw doesn't match the picture")
-        except (ai_vectorizer.VectorizerUnavailable, redraw_svg.RedrawRejected) as exc:
+            drawing = redraw.clean(reply["svg"], artwork, cli=self.cli, work=self.ws.work,
+                                   fonts_dir=settings.fonts_dir, entry=entry)
+        except (ai_vectorizer.VectorizerUnavailable, redraw.RedrawRefused) as exc:
             entry["note"] = str(exc)[:500]
             return None
         except Exception as exc:  # a bug here must cost the redraw, never the order
@@ -634,26 +607,14 @@ class Digitizer:
             self.cli.log.append(entry)
 
         entry["used"] = self.redraw_used = True
-        if cleaned.lettering:
+        if drawing.lettering:
             self.warnings.append(
                 "The lettering in this picture was set again in a similar font so it sews cleanly. "
                 "Please check it against your artwork before you order.")
-        if cleaned.shaded:
+        if drawing.shaded:
             self.warnings.append(
                 "Shading was simplified: each shaded area sews in one thread colour.")
-        return cleaned
-
-    def _render_png(self, svg: Path, width: float, height: float) -> Path:
-        """The cleaned redraw as a PNG on white, REDRAW_RENDER_PX on its long side."""
-        out = svg.with_suffix(".png")
-        side = "--export-width" if width >= height else "--export-height"
-        cmd = [self.inkscape_bin, str(svg), "--export-type=png", f"--export-filename={out}",
-               f"{side}={REDRAW_RENDER_PX}", "--export-background=#ffffff", "--export-background-opacity=1"]
-        proc = subprocess.run(cmd, cwd=self.ws.work, capture_output=True, text=True,
-                              timeout=self.cli.timeout, check=False)
-        if proc.returncode != 0 or not out.exists():
-            raise redraw_svg.RedrawRejected(f"couldn't render the redraw: {proc.stderr[-500:]}")
-        return out
+        return drawing
 
     def set_context(self) -> None:
         s = self.spec

@@ -16,6 +16,7 @@ __pycache__/
 node_modules/
 .next/
 out/
+redraw-test.*
 *.tsbuildinfo
 next-env.d.ts
 
