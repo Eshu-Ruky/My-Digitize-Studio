@@ -53,6 +53,16 @@ export interface ObjectParams {
   coverStyle?: 'satin' | 'zigzag' | 'e' | 'v' | 'none';
   /** Appliqué: tack-down stitch. */
   tackdown?: 'run' | 'zigzag';
+  /**
+   * Appliqué machine stops: 'both' (default) stops to place the fabric and again to trim it;
+   * 'precut' stops once to place a piece cut beforehand; 'trim' sews no placement line (the
+   * fabric is laid over the hoop first) and stops once to trim; 'none' never stops.
+   */
+  applStops?: 'both' | 'precut' | 'trim' | 'none';
+  /** Appliqué fabric colour, shown under the stitches in the preview. */
+  fabricColor?: string;
+  /** Appliqué: leave the edge uncovered where shapes sewn later lie over it (partial appliqué). */
+  partialCover?: boolean;
   /** Stipple layout seed (change for a different meander). */
   seed?: number;
   /** Motif id for motif fills and motif runs. */
@@ -106,6 +116,8 @@ export interface AdvancedParams {
   tieOff?: boolean;
   trimBefore?: boolean;
   trimAfter?: boolean;
+  /** Stop the machine before this object, without a colour change (to add fabric, foam, a patch…). */
+  stopBefore?: boolean;
 }
 
 export type TextWarp = 'arch' | 'bulge' | 'pinch' | 'wave' | 'rise' | 'peak';

@@ -473,5 +473,11 @@
 .advice-list dt { color: var(--sb-text-muted); }
 .advice-list dd { margin: 0; color: var(--sb-text); }
 
+/* Appliqué: fabric colour and cut files */
+.appl-fabric { display: flex; align-items: center; gap: 8px; }
+.appl-fabric input[type='color'] { width: 36px; height: 26px; padding: 0; border: 1px solid var(--sb-border-subtle); border-radius: 6px; background: none; cursor: pointer; }
+.cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.cut-row .prop-label { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
+
 /* White guide lines sit on a light board and on any thread colour, so they carry a dark edge. */
 .angle-handle { filter: drop-shadow(0 0 1px rgba(17, 19, 21, .85)); }

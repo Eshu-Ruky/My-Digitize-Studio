@@ -3,7 +3,7 @@ import { usesKeptStitches } from '../../engine/kept';
 import { Icon } from '../../components/Icon';
 import { IconButton, NumberInput, ParamRow, SegmentedControl, Select, Switch, toast } from '../../components/ui';
 import { resolveParams } from '../../engine/objects';
-import { appliqueCutSvg } from '../../export/cutFile';
+import { appliqueCutDxf, appliqueCutPlt, appliqueCutSvg, appliquePatternPdf } from '../../export/cutFile';
 import { downloadBytes } from '../../export/export';
 import { slugify } from '../../model/project';
 import { ANGLED_PATTERNS, OPEN_PATTERNS } from '../../engine/patterns';
@@ -11,7 +11,7 @@ import { areasOf, pathsOf } from '../../engine/geom';
 import { objectsBounds, satinWidth } from '../../model/transform';
 import type { FillPattern, FillTexture, RunStyle, StitchObject, StitchType, UnderlayType } from '../../model/types';
 import { fmtLen, fromDisplay, toDisplay } from '../../model/units';
-import { FABRIC_ADVICE, FABRICS, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../presets';
+import { FABRIC_ADVICE, FABRICS, getFabric, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../presets';
 import { MotifGrid } from '../../components/MotifGrid';
 import { ThreadPicker } from '../../components/ThreadPicker';
 import { LenRow } from './PanelRows';
@@ -83,6 +83,17 @@ function FabricAdviceCard({ fabric }: { fabric: string }) {
           <dd>{a.tip}</dd>
         </dl>
       )}
+      {open && (
+        <button
+          className="btn small block"
+          title="A light open mesh sewn first under the whole design, so loops and pile lie flat"
+          onClick={() => {
+            if (!useEditor.getState().addLaydown(getFabric(fabric).color)) toast('Add something to the design first.', 'info');
+          }}
+        >
+          Add laydown under the design
+        </button>
+      )}
     </div>
   );
 }
@@ -147,9 +158,14 @@ function StyleButtons({ ids, copyFrom, disabled }: { ids: string[]; copyFrom?: s
   );
 }
 
-function downloadCutFile(objs: StitchObject[]) {
-  const svg = appliqueCutSvg(objs);
-  if (svg) downloadBytes(svg, `${slugify(objs[0].name)}-cut.svg`, 'image/svg+xml');
+function downloadCutFile(objs: StitchObject[], kind: 'svg' | 'dxf' | 'plt' | 'pdf') {
+  const base = `${slugify(objs[0].name)}-cut`;
+  if (kind === 'pdf') {
+    void appliquePatternPdf(objs, objs[0].name).then((pdf) => pdf && downloadBytes(pdf, `${slugify(objs[0].name)}-pieces-mirrored.pdf`, 'application/pdf'));
+    return;
+  }
+  const text = kind === 'svg' ? appliqueCutSvg(objs) : kind === 'dxf' ? appliqueCutDxf(objs) : appliqueCutPlt(objs);
+  if (text) downloadBytes(text, `${base}.${kind}`, kind === 'svg' ? 'image/svg+xml' : kind === 'dxf' ? 'application/dxf' : 'application/vnd.hp-hpgl');
 }
 
 const FILL_PATTERNS: { value: FillPattern; label: string }[] = [
@@ -449,12 +465,55 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
               ]}
               onChange={(v) => s.setParams(ids, { coverStyle: v })}
             />
+            <label htmlFor="appstops" className="prop-label">
+              Stops
+            </label>
+            <Select<NonNullable<StitchObject['params']['applStops']>>
+              id="appstops"
+              value={o.params.applStops ?? 'both'}
+              options={[
+                { value: 'both', label: 'Place, then trim (2 stops)' },
+                { value: 'precut', label: 'Pre-cut piece (1 stop)' },
+                { value: 'trim', label: 'Fabric laid first, trim (1 stop)' },
+                { value: 'none', label: 'No stops' },
+              ]}
+              onChange={(v) => s.setParams(ids, { applStops: v === 'both' ? undefined : v })}
+            />
+            <label htmlFor="appfabric" className="prop-label">
+              Fabric color
+            </label>
+            <span className="appl-fabric">
+              <input id="appfabric" type="color" aria-label="Appliqué fabric color" value={o.params.fabricColor ?? '#e8dcc8'} onChange={(e) => s.setParams(ids, { fabricColor: e.target.value.toUpperCase() }, 'fabricColor')} />
+              {o.params.fabricColor && (
+                <button className="link-btn small-link" onClick={() => s.setParams(ids, { fabricColor: undefined })}>
+                  Clear
+                </button>
+              )}
+            </span>
           </div>
         )}
         {o.type === 'applique' && (
-          <button className="btn small" onClick={() => downloadCutFile([o])}>
-            <Icon name="download" small /> Cut file (SVG)
-          </button>
+          <div className="prop-line">
+            <label className="prop-label" htmlFor="partial" title="Where shapes sewn later lie over the edge, it is left uncovered">
+              Leave edges under later shapes
+            </label>
+            <Switch id="partial" label="Leave edges under later shapes uncovered" checked={!!o.params.partialCover} onChange={(v) => s.setParams(ids, { partialCover: v || undefined })} />
+          </div>
+        )}
+        {o.type === 'applique' && (
+          <div className="cut-row" role="group" aria-label="Cut file">
+            <span className="prop-label">
+              <Icon name="download" small /> Cut file
+            </span>
+            {(['svg', 'dxf', 'plt'] as const).map((k) => (
+              <button key={k} className="btn small" onClick={() => downloadCutFile([o], k)}>
+                {k.toUpperCase()}
+              </button>
+            ))}
+            <button className="btn small" title="The pieces at actual size, mirrored for tracing onto fusible web" onClick={() => downloadCutFile([o], 'pdf')}>
+              Mirrored PDF
+            </button>
+          </div>
         )}
         {o.type === 'tatami' && r.fillPattern === 'rows' && (
           <>
@@ -633,6 +692,7 @@ function AdvancedSection({ o }: { o: StitchObject }) {
             ['tieOff', 'Tie-off'],
             ['trimBefore', 'Trim before'],
             ['trimAfter', 'Trim after'],
+            ['stopBefore', 'Stop before'],
           ] as const
         ).map(([k, label]) => (
           <button key={k} className="toggle-chip" aria-pressed={!!r[k]} onClick={() => s.setAdvanced(ids, { [k]: !r[k] })}>

@@ -53,6 +53,7 @@ export interface ResolvedParams {
   tieOff: boolean;
   trimBefore: boolean;
   trimAfter: boolean;
+  stopBefore: boolean;
 }
 
 /** Fill in defaults from the fabric preset (per-object overrides win). */
@@ -99,11 +100,17 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     tieOff: a.tieOff ?? true,
     trimBefore: a.trimBefore ?? false,
     trimAfter: a.trimAfter ?? false,
+    stopBefore: !!a.stopBefore,
   };
 }
 
 /** Generate the stitch pieces of one object. Deterministic, no DOM. */
-export function generateObject(obj: StitchObject, fabricId: string, startNear: P | null): Piece[] {
+export interface GenerateContext {
+  /** Areas sewn later on top of this object (for partial appliqué). */
+  coveredBy?: Area[];
+}
+
+export function generateObject(obj: StitchObject, fabricId: string, startNear: P | null, gctx: GenerateContext = {}): Piece[] {
   const r = resolveParams(obj, fabricId);
   const g = obj.geometry;
   if (g.kind === 'stitches') return [];
@@ -210,28 +217,37 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       if (!areas.length) return [];
       const out: Piece[] = [];
       const rings = areas.flatMap((a) => [a.outer, ...a.holes]);
-      // 1. Placement line, then stop to place the fabric.
-      for (const ring of rings) out.push({ pts: runStitches(ring, true, 25, entry) });
-      out.push({ stop: true });
-      // 2. Tack-down just inside the outline, then stop to trim the fabric.
+      const stops = obj.params.applStops ?? 'both';
+      // 1. Placement line, then stop to place the fabric (unless it was laid before sewing).
+      if (stops !== 'trim' && stops !== 'none') {
+        for (const ring of rings) out.push({ pts: runStitches(ring, true, 25, entry) });
+        out.push({ stop: true });
+      }
+      // 2. Tack-down just inside the outline, then stop to trim the fabric (not for a pre-cut piece).
       const tack = obj.params.tackdown ?? 'run';
       for (const a of offsetAreas(areas, tack === 'zigzag' ? -10 : -5)) {
         for (const ring of [a.outer, ...a.holes]) {
-          out.push({ pts: tack === 'zigzag' ? zigzagRing(ring, 15, 20, lastPoint(out)) : runStitches(ring, true, 30, lastPoint(out)) });
+          out.push({ pts: tack === 'zigzag' ? zigzagRing(ring, 15, 20, lastPoint(out) ?? entry) : runStitches(ring, true, 30, lastPoint(out) ?? entry) });
         }
       }
-      out.push({ stop: true });
+      if (stops === 'both' || stops === 'trim') out.push({ stop: true });
       // 3. Cover the raw edge.
       const cover = obj.params.coverStyle ?? 'satin';
+      const over = obj.params.partialCover ? (gctx.coveredBy ?? []) : [];
       for (const ring of rings) {
         if (cover === 'none') break;
-        if (cover === 'satin' || cover === 'zigzag') {
-          const col = columnFromPath(ring, true, r.width);
-          const cr = cover === 'zigzag' ? { ...r, density: Math.max(12, r.density * 3), underlay: 'none' as const } : { ...r, underlay: 'center-run' as const };
-          out.push(...satinColumnPieces(col, cr, lastPoint(out)));
-        } else {
-          // E / V: the base line follows the edge with prongs reaching in over the fabric.
-          out.push({ pts: prongStitches(inwardRing(ring, areas), true, 25, r.width, cover, lastPoint(out)) });
+        // Partial appliqué: only the stretches of edge that nothing sewn later lies over.
+        const spans = over.length ? openSpans(ring, over) : [{ pts: ring, closed: true }];
+        for (const span of spans) {
+          if (cover === 'satin' || cover === 'zigzag') {
+            const col = columnFromPath(span.pts, span.closed, r.width);
+            const cr = cover === 'zigzag' ? { ...r, density: Math.max(12, r.density * 3), underlay: 'none' as const } : { ...r, underlay: 'center-run' as const };
+            out.push(...satinColumnPieces(col, cr, lastPoint(out)));
+          } else {
+            // E / V: the base line follows the edge with prongs reaching in over the fabric.
+            const base = span.closed ? inwardRing(span.pts, areas) : span.pts;
+            out.push({ pts: prongStitches(base, span.closed, 25, r.width, cover, lastPoint(out)) });
+          }
         }
       }
       return out;
@@ -465,4 +481,38 @@ export function lastPoint(pieces: Piece[]): P | null {
     if ('pts' in p && p.pts.length) return p.pts[p.pts.length - 1];
   }
   return null;
+}
+
+/**
+ * The stretches of a closed ring that lie outside `over` (shapes sewn later on top). A ring
+ * entirely outside comes back whole and closed; one entirely covered comes back empty.
+ */
+export function openSpans(ring: P[], over: Area[]): { pts: P[]; closed: boolean }[] {
+  // Points every ~0.5 mm, so a span ends close to where the covering shape begins.
+  const dense: P[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+    for (let k = 0; k < n; k++) dense.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  const inside = dense.map((p) => over.some((ar) => pointInArea(p, ar)));
+  if (!inside.some(Boolean)) return [{ pts: ring, closed: true }];
+  if (inside.every(Boolean)) return [];
+  // Start just after a covered point so no span wraps around the ring's start.
+  const start = inside.findIndex((v, i) => v && !inside[(i + 1) % inside.length]);
+  const spans: { pts: P[]; closed: boolean }[] = [];
+  let cur: P[] = [];
+  for (let k = 1; k <= dense.length; k++) {
+    const i = (start + k) % dense.length;
+    if (!inside[i]) cur.push(dense[i]);
+    else if (cur.length) {
+      // Run a little under the covering shape so no raw edge shows at the joins.
+      cur.push(dense[i]);
+      if (cur.length >= 3) spans.push({ pts: cur, closed: false });
+      cur = [];
+    }
+  }
+  if (cur.length >= 3) spans.push({ pts: cur, closed: false });
+  return spans;
 }
