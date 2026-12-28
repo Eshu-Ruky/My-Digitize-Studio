@@ -4,7 +4,7 @@ import { IconButton, NumberInput, Select } from '../../components/ui';
 import { MAX_OBJECT_SIZE } from '../../engine/plan';
 import type { BackgroundKind, MirrorKind } from '../../model/arrange';
 import { objectsBounds } from '../../model/transform';
-import type { StitchObject } from '../../model/types';
+import type { StitchObject, TextWarp } from '../../model/types';
 import { fromDisplay, toDisplay, type Units } from '../../model/units';
 import { selectedObjects, useEditor } from '../../store/editor';
 
@@ -214,7 +214,62 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
         </div>
         </>
         )}
+        {sel.some((o) => !o.text && o.type !== 'stitches') && <ShapeBend />}
       </fieldset>
     </section>
+  );
+}
+
+const ENVELOPES: { value: TextWarp; label: string }[] = [
+  { value: 'arch', label: 'Arch' },
+  { value: 'valley', label: 'Valley' },
+  { value: 'bulge', label: 'Bulge' },
+  { value: 'pinch', label: 'Pinch' },
+  { value: 'wave', label: 'Wave' },
+  { value: 'flag', label: 'Flag' },
+  { value: 'rise', label: 'Rise' },
+  { value: 'fall', label: 'Fall' },
+  { value: 'peak', label: 'Peak' },
+  { value: 'bridge', label: 'Bridge' },
+  { value: 'cone', label: 'Cone' },
+];
+
+/** Slant and envelope for shapes (lettering has its own Slant and Warp), folded away. */
+function ShapeBend() {
+  const [open, setOpen] = useState(false);
+  const [slant, setSlant] = useState(15);
+  const [warp, setWarp] = useState<TextWarp>('arch');
+  const [amount, setAmount] = useState(40);
+  const s = useEditor.getState();
+  return (
+    <>
+      <button type="button" className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} small />
+        <span>
+          <span className="d-title">Slant and envelope</span>
+          {!open && <span className="d-sub">Lean shapes sideways, or bend them in an arch, wave, bulge…</span>}
+        </span>
+      </button>
+      {open && (
+        <>
+          <div className="copy-row">
+            <span className="prop-label">Slant</span>
+            <NumberInput label="Slant in degrees (positive leans right)" value={slant} decimals={0} min={-60} max={60} unit="°" onChange={(v) => setSlant(Math.round(v))} />
+            <span />
+            <button type="button" className="btn small" onClick={() => s.slantSelected(slant)}>
+              Lean
+            </button>
+          </div>
+          <div className="copy-row">
+            <span className="prop-label">Bend</span>
+            <Select<TextWarp> label="Envelope shape" value={warp} onChange={setWarp} options={ENVELOPES} />
+            <NumberInput label="Envelope amount in percent" value={amount} decimals={0} min={-100} max={100} unit="%" onChange={(v) => setAmount(Math.round(v))} />
+            <button type="button" className="btn small" onClick={() => s.envelopeSelected(warp, amount)}>
+              Bend
+            </button>
+          </div>
+        </>
+      )}
+    </>
   );
 }

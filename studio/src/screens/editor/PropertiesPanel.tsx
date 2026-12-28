@@ -21,6 +21,9 @@ import { LetteringSection } from './TextTools';
 import { addMonogram, putTextOnLine, type MonogramStyle } from './textOps';
 import { MONOGRAM_BORDERS, MONOGRAM_ORNAMENTS, type MonogramBorder, type MonogramOrnament } from '../../model/monogram';
 import { selectedObjects, useEditor } from '../../store/editor';
+import { hasHoles } from '../../model/envelope';
+import { TRAVEL_STITCH_MAX, TRIM_ABOVE } from '../../engine/plan';
+import { loadStyles, saveStyle, type SavedStyle } from '../../model/savedStyles';
 
 /** Settings of the selected object(s); nothing when nothing is selected. */
 export function PropertiesPanel({ readOnly }: { readOnly: boolean }) {
@@ -700,8 +703,38 @@ function AdvancedSection({ o }: { o: StitchObject }) {
           </button>
         ))}
       </div>
+      <div className="prop-grid">
+        <LenRow
+          label="Shortest stitch"
+          name="Shortest stitch (shorter ones merge into the next)"
+          value={o.advanced.minStitch ?? 0}
+          min={0}
+          max={20}
+          step={1}
+          units={units}
+          onChange={(v) => s.setAdvanced(ids, { minStitch: v > 0 ? v : undefined }, 'minStitch')}
+        />
+      </div>
+      {o.type === 'run' && (
+        <div className="prop-grid two">
+          <label htmlFor="pathrep" className="prop-label">
+            Sew the line
+          </label>
+          <Select<'none' | 'backtrack' | 'repeat'>
+            id="pathrep"
+            value={o.params.pathRepeat ?? 'none'}
+            onChange={(v) => s.setParams(ids, { pathRepeat: v === 'none' ? undefined : v })}
+            options={[
+              { value: 'none', label: 'Once' },
+              { value: 'backtrack', label: 'There and back' },
+              { value: 'repeat', label: 'There, back and there' },
+            ]}
+          />
+        </div>
+      )}
       <SewPointRow o={o} which="entry" label="Entry point" />
       <SewPointRow o={o} which="exit" label="Exit point" />
+      <SavedStylesRow o={o} />
       <div className="adv-actions">
         {o.type === 'run' && o.geometry.kind !== 'stitches' && (
           <div className="prop-line">
@@ -724,12 +757,78 @@ function AdvancedSection({ o }: { o: StitchObject }) {
             Add outline (run, 0.5 mm outside)
           </button>
         )}
+        {hasHoles(o.geometry) && (
+          <button className="btn small" onClick={() => s.fillHolesIn(ids)}>
+            Fill in the holes
+          </button>
+        )}
         {closed && !o.text && (
           <button className="btn small" onClick={() => s.regionToLine(o.id, 30)}>
             Region to line (spiral)
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Saved styles: apply one, or save this object's settings under a name (kept in this browser). */
+function SavedStylesRow({ o }: { o: StitchObject }) {
+  const [styles, setStyles] = useState<SavedStyle[]>(loadStyles);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const s = useEditor.getState();
+  const save = () => {
+    if (!name.trim()) return;
+    setStyles(saveStyle({ name, type: o.type, params: o.params, advanced: o.advanced }));
+    toast(`Saved the style “${name.trim()}”.`);
+    setNaming(false);
+    setName('');
+  };
+  return (
+    <div className="saved-styles">
+      <div className="prop-grid two">
+        <label htmlFor="savedstyle" className="prop-label">
+          Saved style
+        </label>
+        <div className="select-with-btn">
+          <Select
+            id="savedstyle"
+            value=""
+            onChange={(v) => {
+              const st = styles.find((x) => x.name === v);
+              if (st) {
+                s.applySavedStyle([o.id], st);
+                toast(`Applied the style “${st.name}”.`);
+              }
+            }}
+            options={[{ value: '', label: styles.length ? 'Apply a saved style…' : 'No saved styles yet' }, ...styles.map((x) => ({ value: x.name, label: x.name }))]}
+          />
+          <IconButton icon="save" size="xs" label="Save these settings as a style" onClick={() => setNaming(!naming)} />
+        </div>
+      </div>
+      {naming && (
+        <div className="style-name">
+          <input
+            className="input"
+            aria-label="Style name"
+            placeholder="Name, e.g. Cap satin"
+            maxLength={40}
+            value={name}
+            autoFocus
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') save();
+              if (e.key === 'Escape') setNaming(false);
+            }}
+          />
+          <button className="btn small" onClick={save} disabled={!name.trim()}>
+            Save style
+          </button>
+          {styles.some((x) => x.name.toLowerCase() === name.trim().toLowerCase()) && <span className="meta">Replaces the saved one</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -1019,6 +1118,22 @@ export function DesignSection() {
               onChange={(v) => s.setProjectFields({ basting: v })}
             />
           </div>
+          <label htmlFor="trimabove" className="prop-label">
+            Trims
+          </label>
+          <NumberInput
+            id="trimabove"
+            label="Cut the thread on jumps longer than"
+            value={toDisplay(project.trimAbove ?? TRIM_ABOVE, project.units)}
+            decimals={project.units === 'mm' ? 1 : 2}
+            min={toDisplay(TRAVEL_STITCH_MAX, project.units)}
+            max={toDisplay(200, project.units)}
+            unit={project.units}
+            onChange={(v) => {
+              const t = fromDisplay(v, project.units);
+              s.setProjectFields({ trimAbove: t === TRIM_ABOVE ? undefined : t });
+            }}
+          />
           <label htmlFor="gridsize" className="prop-label">
             Grid
           </label>

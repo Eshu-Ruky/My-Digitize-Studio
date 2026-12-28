@@ -71,13 +71,15 @@ export function lineStep(spec: Pick<TextSpec, 'height' | 'lineSpacing'>): number
 }
 
 /** The lines of a lettering object. Text around a circle or on a spiral is one line. */
-export function textLines(spec: Pick<TextSpec, 'content' | 'shape'>): string[] {
+export function textLines(spec: Pick<TextSpec, 'content' | 'shape' | 'vertical'>): string[] {
   const lines = spec.content.replace(/\s+$/g, '').split(/\r?\n/).map((l) => l.replace(/\s+$/g, ''));
+  // Vertical lettering: every letter on a line of its own (a space leaves a gap).
+  if (spec.vertical) return [...lines.join(' ')].map((c) => c.trim());
   return spec.shape ? [lines.join(' ')] : lines;
 }
 
 /** The letters of the text in layout order (every line, spaces included), as per-letter changes count them. */
-export function textLetters(spec: Pick<TextSpec, 'content' | 'shape'>): string[] {
+export function textLetters(spec: Pick<TextSpec, 'content' | 'shape' | 'vertical'>): string[] {
   return textLines(spec).flatMap((l) => [...l]);
 }
 
@@ -103,8 +105,10 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
     return { glyphs, xs, advance: x, total: glyphs.length ? x - spec.spacing : 0 };
   });
   const widest = Math.max(...laid.map((l) => l.total));
-  const step = lineStep(spec);
+  const step = spec.vertical && spec.lineSpacing === undefined ? Math.round(spec.height * 1.3) : lineStep(spec);
   const shaped = !!(spec.path || spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
+  // Slant leans each letter about its baseline (y is negative above it).
+  const lean = Math.tan((Math.max(-45, Math.min(45, spec.slant ?? 0)) * Math.PI) / 180);
   const rings: P[][] = [];
   let letterNo = 0;
   laid.forEach((l, li) => {
@@ -121,6 +125,7 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
         if (sp.points.length < 3) continue;
         // Straight glyph edges must bend with the baseline, so split them before shaping.
         let pts = shaped || (adj?.rotate ?? 0) !== 0 ? densify(sp.points, 5) : sp.points;
+        if (lean) pts = pts.map(([x, y]) => [x - y * lean, y]);
         if (own) pts = pts.map(own);
         rings.push(simplifyRing(pts.map(place), 0.3));
       }
@@ -215,6 +220,19 @@ export function warpPoint([x, y]: P, u: number, h: number, warp: TextSpec['warp'
       return [x, y + 0.5 * k * h * Math.sin(2 * Math.PI * u)];
     case 'rise':
       return [x, y - k * h * u];
+    case 'fall': // grows taller towards the left
+      return [x, y * (1 + k * (1 - u))];
+    case 'valley': // top dips in the middle, baseline stays
+      return [x, y * (1 - 0.6 * k * sinU)];
+    case 'bridge': {
+      // top stays straight, the baseline curves up in the middle
+      const top = -h;
+      return [x, top + (y - top) * (1 - 0.6 * k * sinU)];
+    }
+    case 'flag': // two waves along the text
+      return [x, y + 0.4 * k * h * Math.sin(4 * Math.PI * u)];
+    case 'cone': // narrow top, wide base, like text on a cone
+      return [x * (1 - 0.4 * k * (-y / Math.max(1, h))), y];
     default:
       return [x, y];
   }

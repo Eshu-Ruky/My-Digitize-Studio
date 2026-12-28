@@ -144,6 +144,10 @@ export function HelpPage() {
           <dd>Design section → Fabric → <b>What to use with this fabric</b> → <b>Add laydown under the design</b>: a light open mesh sewn first so towel loops and fleece pile lie flat. It works under opened stitch files too.</dd>
           <dt>Machine stop</dt>
           <dd>Advanced → <b>Stop before</b> pauses the machine before an object without changing colour, for example to add foam or a patch.</dd>
+          <dt>More stitch controls</dt>
+          <dd>Advanced → <b>Shortest stitch</b> merges tiny stitches; <b>Sew the line</b> (runs) goes there and back, or there, back and there, for bolder lines; <b>Saved style</b> keeps a set of settings under a name and applies it in one click; <b>Fill in the holes</b> closes a shape's holes. Design → <b>Trims</b> sets how long a jump must be before the thread is cut.</dd>
+          <dt>Slant and envelope</dt>
+          <dd>Arrange → <b>Slant and envelope</b> leans shapes sideways or bends them in an arch, valley, bulge, pinch, wave, flag, rise, fall, peak, bridge or cone. Lettering has the same shapes under Warp, and <b>More lettering</b> adds Slant, letters top to bottom, and the order the letters are sewn in.</dd>
         </dl>
         <p>
           <b>Arrange</b> (right panel) flips, aligns, distributes and groups objects, copies them around a circle or in a grid, adds echo lines, and fills the

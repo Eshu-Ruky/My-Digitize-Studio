@@ -86,6 +86,30 @@ test.describe('drawing tools', () => {
     await expect(page.locator('.row', { hasText: 'copy' })).toHaveCount(0);
   });
 
+  test('more lettering: slant, letters top to bottom and sewing order', async ({ page }) => {
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const c = await canvasCenter(page);
+    await page.mouse.click(c.x, c.y);
+    const inline = page.getByLabel('Edit text');
+    await expect(inline).toBeFocused();
+    await page.keyboard.type('ABC');
+    await page.keyboard.press('Enter');
+    await expect(inline).toHaveCount(0);
+    const w = page.getByLabel(/^Width in mm/);
+    const num = async (l: typeof w) => parseFloat(await l.inputValue());
+    const w0 = await num(w);
+    await page.getByRole('button', { name: /^More lettering/ }).click();
+    await page.getByLabel('Slant in degrees').fill('20');
+    await page.getByLabel('Slant in degrees').press('Enter');
+    await expect.poll(() => num(w)).toBeGreaterThan(w0 + 1);
+    await page.getByRole('switch', { name: 'Letters top to bottom' }).click();
+    await expect.poll(() => num(w)).toBeLessThan(w0 * 0.7);
+    // Lettering is satin: its letters can be sewn from the middle out (caps).
+    await page.locator('#partorder').selectOption('center');
+    await expect(page.locator('#partorder')).toHaveValue('center');
+  });
+
   test('lettering takes several lines with Shift+Enter, then aligns and spaces them', async ({ page }) => {
     await newEmptyDesign(page);
     await page.keyboard.press('t');

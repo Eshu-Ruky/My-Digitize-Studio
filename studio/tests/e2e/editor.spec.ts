@@ -491,6 +491,36 @@ test('laydown under the design and a machine stop without a colour change', asyn
   await expect(stop).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('advanced: slant and bend a shape, save a style and apply it, shortest stitch, trim distance', async ({ page }) => {
+  await openSample(page);
+  await page.locator('.seq-list .row', { hasText: 'Star' }).click();
+  // The star's arms lean right, so its middle moves right (its bottom stays put).
+  const xpos = async () => Number((await page.getByLabel(/^Horizontal position in mm/).inputValue()).replace(',', '.'));
+  const before = await xpos();
+  await page.getByRole('button', { name: /Slant and envelope/ }).click();
+  await page.getByRole('button', { name: 'Lean', exact: true }).click();
+  await expect.poll(xpos).toBeGreaterThan(before + 1);
+  await page.getByRole('button', { name: 'Bend', exact: true }).click();
+  await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
+  // Save the star's settings as a style, then give them to the badge fill.
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await page.getByLabel('Shortest stitch (shorter ones merge into the next)').fill('1');
+  await page.getByLabel('Shortest stitch (shorter ones merge into the next)').press('Enter');
+  await page.getByRole('button', { name: 'Save these settings as a style' }).click();
+  await page.getByLabel('Style name').fill('Star fill');
+  await page.getByRole('button', { name: 'Save style' }).click();
+  await expect(page.getByText('Saved the style “Star fill”.')).toBeVisible();
+  await page.locator('.seq-list .row', { hasText: 'Badge fill' }).click();
+  await page.locator('#savedstyle').selectOption('Star fill');
+  await expect(page.getByText('Applied the style “Star fill”.')).toBeVisible();
+  await expect(page.getByLabel('Shortest stitch (shorter ones merge into the next)')).toHaveValue(/^1(\.0)?$/);
+  // Trim distance lives in the Design settings.
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Cut the thread on jumps longer than').fill('10');
+  await page.getByLabel('Cut the thread on jumps longer than').press('Enter');
+  await expect(page.getByLabel('Cut the thread on jumps longer than')).toHaveValue(/^10(\.0)?$/);
+});
+
 test('the tracer can turn an image into cross stitch', async ({ page }) => {
   await openSample(page);
   const png = makePng(80, 80, (x, y) => (x > 15 && x < 65 && y > 15 && y < 65 ? [200, 30, 40] : [255, 255, 255]));

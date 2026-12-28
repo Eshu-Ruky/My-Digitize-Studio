@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { ParamRow, SegmentedControl, Select, Spinner } from '../../components/ui';
+import { ParamRow, SegmentedControl, Select, Spinner, Switch } from '../../components/ui';
 import { geometryBounds } from '../../engine/geom';
 import { ensureCssFont, fontDisplayName, isGoogleFont, loadCatalog, nearestWeight, type FontEntry } from '../../importers/fontCatalog';
 import { fontMetrics, lineStep, loadSpecFont, textLetters, textLines } from '../../importers/lettering';
@@ -138,6 +138,11 @@ const WARPS: { value: TextWarp | 'none'; label: string }[] = [
   { value: 'pinch', label: 'Pinch' },
   { value: 'wave', label: 'Wave' },
   { value: 'rise', label: 'Rise' },
+  { value: 'fall', label: 'Fall' },
+  { value: 'valley', label: 'Valley' },
+  { value: 'bridge', label: 'Bridge' },
+  { value: 'flag', label: 'Flag' },
+  { value: 'cone', label: 'Cone' },
 ];
 
 /** Lettering settings in the Properties panel: font, weight, size, spacing, thickness, arc. */
@@ -315,6 +320,7 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
           />
         </div>
       )}
+      <LetteringMore o={o} apply={apply} />
       <LetterTool spec={spec} units={units} id={o.id} apply={apply} />
       {picker && (
         <FontPicker
@@ -328,6 +334,70 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
         />
       )}
     </div>
+  );
+}
+
+type PartOrder = NonNullable<StitchObject['params']['partOrder']>;
+
+/** Less common lettering settings, folded away: slant, vertical letters, sewing order. */
+function LetteringMore({ o, apply }: { o: StitchObject; apply(patch: Partial<TextSpec>, key?: string): Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const spec = o.text!;
+  const s = useEditor.getState();
+  const shaped = !!(spec.path || spec.shape || spec.arc);
+  return (
+    <>
+      <button type="button" className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} small />
+        <span>
+          <span className="d-title">More lettering</span>
+          {!open && <span className="d-sub">Slant, letters stacked top to bottom, sewing order</span>}
+        </span>
+      </button>
+      {open && (
+        <div className="lettering-more">
+          <div className="prop-grid">
+            <ParamRow
+              label="Slant"
+              value={spec.slant ?? 0}
+              min={-30}
+              max={30}
+              step={1}
+              unit="°"
+              decimals={0}
+              numLabel="Slant in degrees"
+              onChange={(v) => void apply({ slant: Math.round(v) || undefined }, `slant-${o.id}`)}
+            />
+          </div>
+          {!shaped && (
+            <div className="prop-line">
+              <label className="prop-label" htmlFor="vertical">
+                Letters top to bottom
+              </label>
+              <Switch id="vertical" label="Letters top to bottom" checked={!!spec.vertical} onChange={(v) => void apply({ vertical: v || undefined }, 'vertical')} />
+            </div>
+          )}
+          {o.type === 'satin' && (
+            <div className="prop-grid two">
+              <label htmlFor="partorder" className="prop-label">
+                Sew letters
+              </label>
+              <Select<PartOrder>
+                id="partorder"
+                value={o.params.partOrder ?? 'nearest'}
+                onChange={(v) => s.setParams([o.id], { partOrder: v === 'nearest' ? undefined : v })}
+                options={[
+                  { value: 'nearest', label: 'Shortest path' },
+                  { value: 'ltr', label: 'Left to right' },
+                  { value: 'rtl', label: 'Right to left' },
+                  { value: 'center', label: 'From the middle out' },
+                ]}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
