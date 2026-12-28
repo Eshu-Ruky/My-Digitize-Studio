@@ -1,16 +1,16 @@
 import { clipLines, offsetAreas } from './clip';
 import { stippleLines } from './stipple';
 import { dist, lerp, pointInArea, rotate, type Area, type P } from './geom';
-import { getMotif, motifRows } from './motifs';
+import { motifFor, motifRows } from './motifs';
 import { runStitches } from './run';
 
 import type { FillPattern } from '../model/types';
 
 export type { FillPattern };
 /** Open patterns are lattices; the others cover the shape densely. */
-export const OPEN_PATTERNS: FillPattern[] = ['net', 'zigzag-net', 'cross', 'lines', 'motif', 'stipple', 'echo', 'x-stitch'];
+export const OPEN_PATTERNS: FillPattern[] = ['net', 'zigzag-net', 'cross', 'lines', 'motif', 'stipple', 'echo', 'x-stitch', 'tartan'];
 /** Patterns that have a direction (the angle control applies). */
-export const ANGLED_PATTERNS: FillPattern[] = ['rows', 'net', 'zigzag-net', 'cross', 'lines', 'motif'];
+export const ANGLED_PATTERNS: FillPattern[] = ['rows', 'net', 'zigzag-net', 'cross', 'lines', 'motif', 'tartan'];
 
 export interface PatternOptions {
   pattern: Exclude<FillPattern, 'rows'>;
@@ -22,6 +22,7 @@ export interface PatternOptions {
   motif?: string;
   /** Motif cell width (0.1 mm). */
   motifSize?: number;
+  ownMotif?: { pts: [number, number][]; aspect: number };
   seed?: number;
 }
 
@@ -63,8 +64,21 @@ function parallel(cx: number, cy: number, r: number, spacing: number, angleDeg: 
   return out;
 }
 
+/**
+ * Tartan sett: in every 12 line places, lines in places 0-3 (wide stripe) and 7-8 (narrow
+ * stripe), both ways. A copy in another colour with the next seed fills other places, so
+ * two or three copies weave a plaid.
+ */
+const SETT = [0, 1, 2, 3, 7, 8];
+export function tartanLines(cx: number, cy: number, r: number, spacing: number, angleDeg: number, seed: number): P[][] {
+  const shift = ((seed - 1) * 4) % 12;
+  const all = parallel(cx, cy, r, spacing, angleDeg);
+  const n = Math.ceil(r / spacing);
+  return all.filter((_, i) => SETT.includes((((i - n + shift) % 12) + 12) % 12));
+}
+
 /** The pattern's lines over the shape's bounding circle (unclipped). */
-export function patternLines(areas: Area[], o: Pick<PatternOptions, 'pattern' | 'spacing' | 'angleDeg' | 'motif' | 'motifSize' | 'seed'>): P[][] {
+export function patternLines(areas: Area[], o: Pick<PatternOptions, 'pattern' | 'spacing' | 'angleDeg' | 'motif' | 'motifSize' | 'seed' | 'ownMotif'>): P[][] {
   const b = bboxOf(areas);
   const s = o.pattern === 'motif' ? Math.max(0, o.spacing) : Math.max(2, o.spacing);
   switch (o.pattern) {
@@ -115,6 +129,8 @@ export function patternLines(areas: Area[], o: Pick<PatternOptions, 'pattern' | 
       return [...parallel(b.cx, b.cy, b.r, s, o.angleDeg + 45), ...parallel(b.cx, b.cy, b.r, s, o.angleDeg - 45)];
     case 'lines':
       return parallel(b.cx, b.cy, b.r, s, o.angleDeg);
+    case 'tartan':
+      return [...tartanLines(b.cx, b.cy, b.r, s, o.angleDeg, o.seed ?? 1), ...tartanLines(b.cx, b.cy, b.r, s, o.angleDeg + 90, o.seed ?? 1)];
     case 'stipple':
       return stippleLines(areas, s, o.seed ?? 1);
     case 'echo':
@@ -123,7 +139,7 @@ export function patternLines(areas: Area[], o: Pick<PatternOptions, 'pattern' | 
       return crossCells(areas, s).map(([x, y]) => [[x, y], [x + s, y + s], [x, y + s], [x + s, y]] as P[]);
     case 'motif':
       // Here `spacing` is the gap between motif rows (may be 0).
-      return motifRows(getMotif(o.motif), b.cx, b.cy, b.r, Math.max(20, o.motifSize ?? 60), o.spacing, o.angleDeg);
+      return motifRows(motifFor(o.motif, o.ownMotif), b.cx, b.cy, b.r, Math.max(20, o.motifSize ?? 60), o.spacing, o.angleDeg);
   }
 }
 

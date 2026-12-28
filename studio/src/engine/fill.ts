@@ -17,6 +17,8 @@ export interface FillOptions {
   startNear?: P | null;
   /** Random (but repeatable) stitch offsets per row instead of the regular brick pattern. */
   randomShift?: boolean;
+  /** Lines carved into the fill: every row gets a needle point where it crosses them. */
+  carve?: P[][];
   /** Needle points line up into a pattern instead of the brick (ideas from heatstitch's textures). */
   texture?: FillTexture;
   /** Texture size, 0.1 mm. */
@@ -233,6 +235,19 @@ export function fillAreas(areas: Area[], opts: FillOptions): P[][] {
     outer: ring(a.outer),
     holes: a.holes.map(ring),
   }));
+  // Carved lines in row space: each row is forced to put a needle point where it crosses them.
+  const carve = (opts.carve ?? []).filter((l) => l.length >= 2).map((l) => densify(l, 10).map(toFill));
+  const carveXs = (y: number, lo: number, hi: number): number[] => {
+    const xs: number[] = [];
+    for (const l of carve)
+      for (let i = 1; i < l.length; i++) {
+        const [a, b] = [l[i - 1], l[i]];
+        if ((a[1] - y) * (b[1] - y) > 0 || a[1] === b[1]) continue;
+        const x = a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
+        if (x > lo && x < hi) xs.push(x);
+      }
+    return xs;
+  };
   // Rows shorter than ~1 mm (sharp tips, glyph serifs) would only add tiny stitches.
   const rows = rowSegments(rot, opts.spacing, opts.pullComp ?? 0, 10, mode === 'tatami' ? opts.fadeTo ?? 0 : 0, !!opts.fadeReverse);
   const all: Seg[] = rows.flat();
@@ -312,7 +327,10 @@ export function fillAreas(areas: Area[], opts: FillOptions): P[][] {
       }
     } else {
       const tex = opts.texture && opts.texture !== 'none' ? { kind: opts.texture, size: Math.max(20, opts.textureSize ?? 120) } : undefined;
-      for (const c of chain) group.push(...rowStitches(c.from, c.to, c.seg.y, c.seg.row, L, opts.randomShift, tex));
+      for (const c of chain) {
+        const forced = carve.length ? carveXs(c.seg.y, Math.min(c.from, c.to), Math.max(c.from, c.to)) : [];
+        group.push(...rowStitches(c.from, c.to, c.seg.y, c.seg.row, L, opts.randomShift, tex, forced));
+      }
     }
   }
   if (group.length) groups.push(group);
@@ -361,6 +379,7 @@ export function rowStitches(
   L: number,
   random = false,
   texture?: { kind: Exclude<FillTexture, 'none'>; size: number },
+  forced: number[] = [],
 ): P[] {
   const out: P[] = [[from, y]];
   const lo = Math.min(from, to);
@@ -394,6 +413,12 @@ export function rowStitches(
     const off = random ? rowNoise(row) * L : (((row % 2) + 2) % 2) * (L / 2);
     let k = Math.ceil((lo + minGap - off) / L);
     for (let x = k * L + off; x < hi - minGap; k++, x = k * L + off) xs.push(x);
+  }
+  if (forced.length) {
+    // Carving: needle points on the carved lines; regular ones too close to them move out of the way.
+    const keep = xs.filter((x) => forced.every((f) => Math.abs(x - f) >= minGap));
+    const fs = forced.filter((f) => f > lo + minGap * 0.5 && f < hi - minGap * 0.5);
+    xs.splice(0, xs.length, ...[...keep, ...fs].sort((a, b) => a - b));
   }
   if (from > to) xs.reverse();
   for (const x of xs) out.push([x, y]);

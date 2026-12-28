@@ -42,6 +42,12 @@ function split(a: P, b: P, max: number): P[] {
   return Array.from({ length: n }, (_, i) => lerp(a, b, (i + 1) / n));
 }
 
+/** A straight run from `from` to `to` that stays inside, up to `max` long (branching), or null. */
+export function travelStraight(ctx: TravelContext | null, from: P, to: P, max: number): P[] | null {
+  if (!ctx || dist(from, to) > max || !straightInside(ctx, from, to)) return null;
+  return split(from, to, STEP);
+}
+
 /** Points to stitch from `from` to `to` inside the shape (ending at `to`), or null to jump. */
 export function travelPath(ctx: TravelContext | null, from: P, to: P): P[] | null {
   if (!ctx) return null;

@@ -13,6 +13,7 @@ import { sectionProject, splitDesign } from '../../model/split';
 import { backgroundEngine } from '../../engine/client';
 import { designImage } from '../../render/stitchRender';
 import { exportToSite, siteConfig } from '../../site';
+import { nameProjects, parseNames } from '../../export/batch';
 import { useEditor } from '../../store/editor';
 
 // The formats the site's order makes (api/app/routers/studio.py); the zip has all of them.
@@ -64,6 +65,13 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
   const split = useMemo(() => (outOfHoop && hoopFor ? splitDesign(project, hoopFor) : null), [outOfHoop, project, hoopFor]);
   const splitting = !!(split && hoopFor && split.sections.length > 1);
   const hoopChoices = [project.hoop, ...FLAT_HOOPS.filter((x) => x.id !== project.hoop.id && x.width >= project.hoop.width * 0.6)];
+  // Team names: the same design once per name, from one lettering object.
+  const letterings = project.objects.filter((o) => o.visible && o.text);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [teamText, setTeamText] = useState(letterings[0]?.id ?? '');
+  const [teamList, setTeamList] = useState('');
+  const teamNames = teamOpen && !splitting ? parseNames(teamList) : [];
+  const team = teamNames.length >= 2 && letterings.some((o) => o.id === teamText);
   const machine = getMachine(project.machine.brand);
   const chart = THREAD_CHARTS.find((c) => c.id === project.threadChart)?.name ?? 'Madeira';
   const blocks = colorBlockStats(project, plan);
@@ -82,7 +90,14 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
         const sp = { ...sectionProject(project, split!, sec, hoopFor!), hoopTurned: hoopFor === project.hoop ? project.hoopTurned : undefined };
         return { project: sp, plan: generatePlan(sp) };
       }) : [];
+      const named = team ? await nameProjects(project, teamText, teamNames.slice(0, 100)) : [];
       const next = await exportToSite(encodeFormat('VP3', project, plan), picture, base, format, {
+        team: named.length
+          ? named.map((x) => {
+              const pl = generatePlan(x.project);
+              return { name: x.name, vp3: encodeFormat('VP3', x.project, pl), hus: format === 'HUS' ? encodeFormat('HUS', x.project, pl) : undefined };
+            })
+          : undefined,
         hus: format === 'HUS' ? encodeFormat('HUS', project, plan) : undefined,
         hoopings: sections.length ? sections.map((x) => encodeFormat('VP3', x.project, x.plan)) : undefined,
         hoopingsHus: sections.length && format === 'HUS' ? sections.map((x) => encodeFormat('HUS', x.project, x.plan)) : undefined,
@@ -114,7 +129,7 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
           </button>
           <button className="btn page pri" onClick={download} disabled={!plan.stitchCount || sending}>
             <Icon name="export" small />
-            {sending ? 'Saving your design…' : splitting ? `Continue to download ${split!.sections.length} ${format} hoopings` : `Continue to download ${format}`}
+            {sending ? 'Saving your design…' : team ? `Continue to download ${teamNames.length} ${format} names` : splitting ? `Continue to download ${split!.sections.length} ${format} hoopings` : `Continue to download ${format}`}
           </button>
         </>
       }
@@ -165,6 +180,49 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
                     : `${split.sections.length} hoopings (${split.cols} × ${split.rows}), each starting with small crosses to line it up with the last one. You get a zip with one file per hooping.`}
                   {split.oversize.length > 0 && ` ${split.oversize.length} object${split.oversize.length === 1 ? ' is' : 's are'} too big for one hooping, so check them.`}
                 </p>
+              )}
+            </div>
+          )}
+          {letterings.length > 0 && !splitting && (
+            <div className="ex-team">
+              <button
+                type="button"
+                className="disclosure"
+                aria-expanded={teamOpen}
+                onClick={() => setTeamOpen((v) => !v)}
+              >
+                <Icon name={teamOpen ? 'chevron-down' : 'chevron-right'} small />
+                <span>
+                  <span className="d-title">Team names</span>
+                  {!teamOpen && <span className="d-sub">One file per name, for shirts and bags</span>}
+                </span>
+              </button>
+              {teamOpen && (
+                <>
+                  {letterings.length > 1 && (
+                    <Select
+                      id="teamtext"
+                      aria-label="Lettering to change"
+                      value={teamText}
+                      onChange={setTeamText}
+                      options={letterings.map((o) => ({ value: o.id, label: `Change “${o.text!.content.split('\n')[0]}”` }))}
+                    />
+                  )}
+                  <textarea
+                    className="team-names"
+                    aria-label="Names, one per line"
+                    placeholder={'Names, one per line\nAlex\nSam\nJordan'}
+                    rows={5}
+                    value={teamList}
+                    onChange={(e) => setTeamList(e.target.value)}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  />
+                  <p className="meta" role="status">
+                    {teamNames.length >= 2
+                      ? `${Math.min(teamNames.length, 100)} names: you get a zip with one ${format} file per name.`
+                      : 'Add two or more names. Each file is the whole design with that name in place of the lettering.'}
+                  </p>
+                </>
               )}
             </div>
           )}

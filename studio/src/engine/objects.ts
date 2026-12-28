@@ -35,6 +35,7 @@ export interface ResolvedParams {
   puff: boolean;
   motif: string;
   motifSize: number;
+  ownMotif?: { pts: [number, number][]; aspect: number };
   seed: number;
   rowSpacing: number;
   stitchLength: number;
@@ -59,6 +60,8 @@ export interface ResolvedParams {
   partOrder: 'nearest' | 'ltr' | 'rtl' | 'center';
   satinStyle: 'plain' | 'zigzag' | 's' | 'swirl' | 'fur';
   autoSpacing: boolean;
+  /** Satin spacing at the far end (0.1 mm); 0 = same as density. */
+  densityEnd: number;
   underlay2: UnderlayType;
 }
 
@@ -82,6 +85,7 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     patternSpacing: p.patternSpacing ?? (p.fillPattern === 'motif' ? 10 : p.fillPattern === 'stipple' ? 40 : p.fillPattern === 'x-stitch' ? 25 : 30),
     motif: p.motif ?? 'wave',
     motifSize: p.motifSize ?? 60,
+    ownMotif: p.ownMotif,
     seed: p.seed ?? 1,
     randomShift: p.randomShift ?? false,
     texture: p.texture ?? 'none',
@@ -112,6 +116,7 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     partOrder: p.partOrder ?? 'nearest',
     satinStyle: p.satinStyle ?? 'plain',
     autoSpacing: !!p.autoSpacing,
+    densityEnd: puff ? 0 : p.densityEnd ?? 0,
     underlay2: puff ? 'none' : a.underlay2 ?? 'none',
   };
 }
@@ -133,7 +138,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       const out: Piece[] = [];
       let cur = entry;
       for (const path of pathsOf(g)) {
-        let st = styledRun(path.points, path.closed, { style: r.runStyle, stitchLength: r.stitchLength, width: r.styleWidth, knotSpacing: r.knotSpacing, motif: r.motif, motifSize: r.motifSize }, cur);
+        let st = styledRun(path.points, path.closed, { style: r.runStyle, stitchLength: r.stitchLength, width: r.styleWidth, knotSpacing: r.knotSpacing, motif: r.motif, motifSize: r.motifSize, ownMotif: r.ownMotif }, cur);
         if (st.length > 1 && r.pathRepeat !== 'none') st = repeatPath(st, r.pathRepeat === 'repeat' ? 3 : 2);
         if (st.length) {
           out.push({ pts: st });
@@ -158,6 +163,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
               startNear: last,
               motif: r.motif,
               motifSize: r.motifSize,
+              ownMotif: r.ownMotif,
               seed: r.seed,
             })
           : obj.type === 'tatami'
@@ -173,6 +179,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
               pullComp: r.pullComp,
               startNear: last,
               guide: obj.guide,
+              carve: obj.carve ?? undefined,
             })
           : contourFill(areas, r.contourSpacing, r.stitchLength, last);
       return [...under, ...top.map((pts) => ({ pts }))];
@@ -181,6 +188,16 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       if (g.kind === 'satin') return satinColumnPieces(columnFromRails(g.railA, g.railB), r, entry);
       if (g.kind === 'polyline') {
         const path = pathsOf(g)[0];
+        if (obj.params.satinCorners === 'lap') {
+          // Lapped corners: a column per straight run, each reaching over the corner it meets.
+          const out: Piece[] = [];
+          let cur = entry;
+          for (const leg of lapLegs(path.points, r.width)) {
+            out.push(...satinColumnPieces(columnFromPath(leg, false, r.width), r, cur));
+            cur = lastPoint(out) ?? cur;
+          }
+          return out;
+        }
         return satinColumnPieces(columnFromPath(path.points, false, r.width), r, entry);
       }
       const areas = areasOf(g);
@@ -312,6 +329,7 @@ function satinColumnPieces(col: Column, r: ResolvedParams, entry: P | null): Pie
     style: r.puff ? 'plain' : r.satinStyle,
     seed: r.seed,
     autoSpacing: r.autoSpacing,
+    densityEnd: r.densityEnd || undefined,
   });
   if (r.puff && !c.closed && top.length > 1) {
     // Closed ends for 3D puff: short stitches along the column at each open end cut the foam
@@ -578,4 +596,42 @@ export function openSpans(ring: P[], over: Area[]): { pts: P[]; closed: boolean 
   }
   if (cur.length >= 3) spans.push({ pts: cur, closed: false });
   return spans;
+}
+
+/**
+ * A line cut at its sharp corners (turns over 50 degrees) into legs; each leg reaches half the
+ * satin width past the corners it meets, so the next column laps over its end.
+ */
+export function lapLegs(pts: P[], width: number): P[][] {
+  if (pts.length < 3) return [pts];
+  const legs: P[][] = [];
+  let leg: P[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    leg.push(pts[i]);
+    if (i === pts.length - 1) break;
+    const a = pts[i - 1];
+    const b = pts[i];
+    const c = pts[i + 1];
+    const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const t2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+    let turn = Math.abs(t2 - t1);
+    if (turn > Math.PI) turn = 2 * Math.PI - turn;
+    if (turn > (50 * Math.PI) / 180) {
+      legs.push(leg);
+      leg = [b];
+    }
+  }
+  legs.push(leg);
+  if (legs.length === 1) return legs;
+  const reach = width / 2;
+  const stretch = (from: P, to: P): P => {
+    const d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+    return [to[0] + ((to[0] - from[0]) / d) * reach, to[1] + ((to[1] - from[1]) / d) * reach];
+  };
+  return legs.map((l, i) => {
+    const out = [...l];
+    if (i > 0) out[0] = stretch(out[1], out[0]);
+    if (i < legs.length - 1) out[out.length - 1] = stretch(out[out.length - 2], out[out.length - 1]);
+    return out;
+  });
 }

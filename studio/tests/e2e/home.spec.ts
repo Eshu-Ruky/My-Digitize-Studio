@@ -135,6 +135,10 @@ test.describe('home and pages', () => {
     await page.waitForURL(/#\/design\//);
     await expect(page.getByText('Stitch file · recolor only')).toBeVisible();
     await expect(page.getByRole('button', { name: /Pen/ })).toBeDisabled();
+    // Single stitches can be dragged with Node edit.
+    await page.getByRole('button', { name: /Node edit/ }).click();
+    await expect(page.getByText('Stitch file · drag single stitches (zoom in)')).toBeVisible();
+    await page.keyboard.press('v');
     await page.getByRole('link', { name: /back to your designs/ }).click();
     await expect(page.locator('.tag')).toHaveText('Stitch file · recolor only');
   });

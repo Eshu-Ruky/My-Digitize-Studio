@@ -141,3 +141,28 @@ def test_a_design_split_over_hoopings(client, store):
     assert r.status_code == 422
     one = files[:2]
     assert client.post("/api/studio/export", files=one, data={"name": "big"}, headers=H()).status_code == 422
+
+
+def test_team_names_make_one_file_per_name(client, store):
+    logo = (FILES / "logo.vp3").read_bytes()
+    files = [("design", ("design.pes", (FILES / "badge.pes").read_bytes(), "application/octet-stream")),
+             ("team", ("n1.vp3", logo, "application/octet-stream")),
+             ("team", ("n2.vp3", logo, "application/octet-stream")),
+             ("team", ("n3.vp3", logo, "application/octet-stream"))]
+    data = {"name": "jersey", "output_format": "dst", "team_name": ["J. Smith", "Ana", "Ana"]}
+    r = client.post("/api/studio/export", files=files, data=data, headers=H())
+    assert r.status_code == 200, r.text
+    job = store.get_job(r.json()["job_id"])
+    assert job["stitch_metadata"]["names"] == ["J. Smith", "Ana", "Ana"]
+    assert job["stitch_file_path"].endswith("jersey-3-names-dst.zip")
+    with zipfile.ZipFile(io.BytesIO(store.download("stitch-files", job["stitch_file_path"]))) as z:
+        assert sorted(z.namelist()) == ["jersey-Ana-2.dst", "jersey-Ana.dst", "jersey-J-Smith.dst", "jersey-threads.txt"]
+    with zipfile.ZipFile(io.BytesIO(store.download("stitch-files", job["stitch_bundle_path"]))) as z:
+        assert "names/jersey-J-Smith.pes" in z.namelist()
+
+    # every file needs its name; HUS needs the studio's HUS files; not with hoopings
+    bad = dict(data, team_name=["one", "two"])
+    assert client.post("/api/studio/export", files=files, data=bad, headers=H()).status_code == 422
+    assert client.post("/api/studio/export", files=files, data=dict(data, output_format="hus"), headers=H()).status_code == 422
+    both = files + [("hooping", ("h1.vp3", logo, "application/octet-stream")), ("hooping", ("h2.vp3", logo, "application/octet-stream"))]
+    assert client.post("/api/studio/export", files=both, data=data, headers=H()).status_code == 422

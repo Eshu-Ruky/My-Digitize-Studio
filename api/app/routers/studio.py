@@ -54,6 +54,7 @@ def _stem(name: str | None) -> str:
 
 
 MAX_HOOPINGS = 16
+MAX_NAMES = 100
 
 
 async def _read_upload(upload: UploadFile) -> bytes:
@@ -94,6 +95,9 @@ async def studio_export(
     hus: UploadFile | None = File(default=None, description="The same design as a HUS file the studio wrote"),
     hooping: list[UploadFile] = File(default=[], description="A design too big for one hoop: each hooping, in sewing order (VP3)"),
     hooping_hus: list[UploadFile] = File(default=[], description="The same hoopings as HUS files, in the same order"),
+    team: list[UploadFile] = File(default=[], description="Team names: the design once per name (VP3)"),
+    team_hus: list[UploadFile] = File(default=[], description="The same team-name files as HUS, in the same order"),
+    team_name: list[str] = Form(default=[], description="The name in each team file, in the same order"),
     session_token: str | None = Form(default=None),
     caller: Caller = Depends(get_caller),
     store: Store = Depends(get_store),
@@ -149,6 +153,33 @@ async def studio_export(
                 part_files["hus"] = hb
             hoopings.append(part_files)
 
+    # Team names: the same design once per name (Design Studio, Export > Team names).
+    names: list[tuple[str, dict[str, bytes]]] = []
+    if team:
+        if hooping:
+            raise _bad("Send hoopings or team names, not both.")
+        if not 2 <= len(team) <= MAX_NAMES or len(team_name) != len(team):
+            raise _bad(f"Please send 2 to {MAX_NAMES} names, each with its file.")
+        if output_format == "hus" and len(team_hus) != len(team):
+            raise _bad("Please send each name's HUS file too.")
+        used: dict[str, int] = {}
+        for i, part in enumerate(team):
+            slug = re.sub(r"[^A-Za-z0-9]+", "-", team_name[i]).strip("-")[:40] or "name"
+            used[slug] = used.get(slug, 0) + 1
+            if used[slug] > 1:
+                slug = f"{slug}-{used[slug]}"
+            raw = await _read_upload(part)
+            try:
+                part_files, part_convs = _every_format(raw, f"{stem}-{slug}.vp3", settings.brand_name)
+            except ConvertError as exc:
+                raise _bad(f"Name {i + 1}: {exc}", exc.status) from exc
+            if i < len(team_hus):
+                hb = await _read_upload(team_hus[i])
+                if not _same_design(hb, "hus", part_convs["pes"].source):
+                    raise _bad(f"The HUS file for name {i + 1} does not match it.")
+                part_files["hus"] = hb
+            names.append((slug, part_files))
+
     width_mm, height_mm = (round(v, 2) for v in source.size_mm)
     if min(width_mm, height_mm) < MIN_SIDE_MM:
         raise _bad("This design is too small to order: each side must be at least 0.25 in (6.35 mm).")
@@ -198,6 +229,14 @@ async def studio_export(
                     z.writestr(f"{stem}-hooping-{i + 1}-of-{n}.{output_format}", pf[output_format])
                 z.writestr(f"{stem}-threads.txt", sheet + HOOPING_NOTE.format(n=n))
             store.upload(STITCH_BUCKET, stitch_key, part.getvalue(), "application/zip")
+        elif names:
+            stitch_key = f"{job_id}/{stem}-{len(names)}-names-{output_format}.zip"
+            part = io.BytesIO()
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+                for slug, pf in names:
+                    z.writestr(f"{stem}-{slug}.{output_format}", pf[output_format])
+                z.writestr(f"{stem}-threads.txt", sheet)
+            store.upload(STITCH_BUCKET, stitch_key, part.getvalue(), "application/zip")
         else:
             stitch_key = f"{job_id}/{stem}.{output_format}"
             store.upload(STITCH_BUCKET, stitch_key, files[output_format], "application/octet-stream")
@@ -208,6 +247,9 @@ async def studio_export(
             for i, pf in enumerate(hoopings):
                 for fmt, blob in pf.items():
                     z.writestr(f"hoopings/{stem}-hooping-{i + 1}-of-{len(hoopings)}.{fmt}", blob)
+            for slug, pf in names:
+                for fmt, blob in pf.items():
+                    z.writestr(f"names/{stem}-{slug}.{fmt}", blob)
             z.writestr(f"{stem}-threads.txt", sheet + (HOOPING_NOTE.format(n=len(hoopings)) if hoopings else ""))
         bundle_key = f"{job_id}/{stem}-all-formats.zip"
         store.upload(STITCH_BUCKET, bundle_key, buf.getvalue(), "application/zip")
@@ -234,6 +276,7 @@ async def studio_export(
             "trims": source.trims,
             "format": output_format,
             "hoopings": len(hoopings),
+            "names": [n for n in team_name] if names else [],
             "mode": "standard",
             "lint_findings": [],
             "warnings": [],

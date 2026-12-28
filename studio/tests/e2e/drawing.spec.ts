@@ -142,6 +142,35 @@ test.describe('drawing tools', () => {
     await expect(page.locator('#partorder')).toHaveValue('center');
   });
 
+  test('team names: one file per name from a lettering object', async ({ page }) => {
+    await page.route('**/studio-config', (r) => r.fulfill({ json: { apiUrl: '', everythingFree: true } }));
+    let body = '';
+    await page.route('**/api/studio/export', async (r) => {
+      body = (r.request().postDataBuffer() ?? Buffer.alloc(0)).toString('latin1');
+      await r.fulfill({ json: { job_id: 'job-t' } });
+    });
+    await page.route('**/preview/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Preview page</h1>' }));
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const c = await canvasCenter(page);
+    await page.mouse.click(c.x, c.y);
+    const inline = page.getByLabel('Edit text');
+    await expect(inline).toBeFocused();
+    await page.keyboard.type('NAME');
+    await page.keyboard.press('Enter');
+    await expect(inline).toHaveCount(0);
+    await page.getByRole('button', { name: 'Export' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export design' });
+    await dialog.getByRole('button', { name: /^Team names/ }).click();
+    await dialog.getByLabel('Names, one per line').fill('Alex\nSam\nJordan\nSam');
+    await expect(dialog.getByRole('status').last()).toContainText('3 names');
+    await dialog.getByLabel('Also download a printable color sheet (PDF)').uncheck();
+    await dialog.getByRole('button', { name: /Continue to download 3 \w+ names/ }).click();
+    await page.waitForURL(/\/preview\/job-t$/);
+    expect(body.match(/name="team"; filename/g)).toHaveLength(3);
+    expect(body).toMatch(/name="team_name"\r\n\r\nJordan/);
+  });
+
   test('lettering splits into letters that can each take a color', async ({ page }) => {
     await newEmptyDesign(page);
     await page.keyboard.press('t');
@@ -652,4 +681,64 @@ test('hand stitch and backstitch runs, 3D puff satin, and fabric advice', async 
   await expect(page.locator('.advice-list')).toContainText('Stabilizer');
   await page.getByLabel('Fabric', { exact: true }).selectOption('towel');
   await expect(page.locator('.advice-list')).toContainText('Water-soluble film, always');
+});
+
+test('advanced part 4: carve, own motif, tartan, round corners, branch, continue a line', async ({ page }) => {
+  await newEmptyDesign(page);
+  const c = await canvasCenter(page);
+  const props = page.getByRole('region', { name: 'Properties' });
+  const rect = async (x0: number, y0: number, x1: number, y1: number) => {
+    await page.keyboard.press('u');
+    await page.mouse.move(c.x + x0, c.y + y0);
+    await page.mouse.down();
+    await page.mouse.move(c.x + x1, c.y + y1, { steps: 4 });
+    await page.mouse.up();
+  };
+  const line = async (pts: [number, number][]) => {
+    await page.keyboard.press('r');
+    for (const [x, y] of pts) await page.mouse.click(c.x + x, c.y + y);
+    await page.keyboard.press('Enter');
+  };
+  // A fill with a carved line.
+  await rect(-150, -80, 0, 40);
+  await page.locator('.row').first().click();
+  await props.getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Tatami' }).click();
+  await line([[-140, -70], [-10, 30]]);
+  await page.locator('.row').nth(0).click();
+  await page.locator('.row').nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Carve the line into the fill' }).click();
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(props.getByText('1 carved line')).toBeVisible();
+
+  // A line becomes the fill's own motif.
+  await line([[-140, 60], [-100, 40], [-60, 60]]);
+  await page.locator('.row').nth(0).click();
+  await page.locator('.row').nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Use the line as the motif' }).click();
+  await expect(page.locator('.row')).toHaveCount(1);
+  await expect(props.getByRole('radio', { name: 'Your motif' })).toHaveAttribute('aria-checked', 'true');
+
+  // Tartan pattern.
+  await page.locator('#pattern').selectOption('tartan');
+  await expect(page.locator('#pattern')).toHaveValue('tartan');
+
+  // A second fill, rounded and branched with the first.
+  await rect(20, -80, 150, 40);
+  await page.locator('.row').first().click();
+  await props.getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Tatami' }).click();
+  await page.getByRole('button', { name: /^Advanced/ }).click();
+  await props.getByRole('button', { name: 'Round', exact: true }).click();
+  await page.locator('.row').nth(0).click();
+  await page.locator('.row').nth(1).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Branch them (fewer trims)' }).click();
+  await expect(page.getByRole('button', { name: 'Unbranch' })).toBeVisible();
+
+  // Continue a line: it keeps its name and grows by the new points.
+  await line([[-100, 120], [-50, 120]]);
+  const rows = await page.locator('.row').count();
+  await page.locator('.row').last().click();
+  await props.getByRole('button', { name: 'Continue the line' }).click();
+  await page.mouse.click(c.x, c.y + 150);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.row')).toHaveCount(rows);
 });
