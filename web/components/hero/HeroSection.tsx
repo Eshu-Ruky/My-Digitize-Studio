@@ -22,7 +22,7 @@ export function HeroSection() {
           </p>
           <HeroHeadline />
           <p className="hero-sub">
-            Upload a logo or type a name. In a minute or two you see every stitch, the count and the size.
+            Upload a logo or type a name. In a few minutes you see every stitch, the count and the size.
             Like it? Sign in with Google or your email and download the file your machine reads.
           </p>
           <HeroUpload />
