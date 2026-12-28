@@ -11,7 +11,7 @@ import { areasOf, pathsOf } from '../../engine/geom';
 import { objectsBounds, satinWidth } from '../../model/transform';
 import type { FillPattern, FillTexture, RunStyle, StitchObject, StitchType, UnderlayType } from '../../model/types';
 import { fmtLen, fromDisplay, toDisplay } from '../../model/units';
-import { FABRICS, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../presets';
+import { FABRIC_ADVICE, FABRICS, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../presets';
 import { MotifGrid } from '../../components/MotifGrid';
 import { ThreadPicker } from '../../components/ThreadPicker';
 import { LenRow } from './PanelRows';
@@ -56,6 +56,33 @@ export function ToolOptions() {
         ]}
       />
     </section>
+  );
+}
+
+/** What to use with the design's fabric: stabilizer, needle, topping (folded by default). */
+function FabricAdviceCard({ fabric }: { fabric: string }) {
+  const [open, setOpen] = useState(false);
+  const a = FABRIC_ADVICE[fabric];
+  if (!a) return null;
+  return (
+    <div className="fabric-advice">
+      <button className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} small />
+        What to use with this fabric
+      </button>
+      {open && (
+        <dl className="advice-list">
+          <dt>Stabilizer</dt>
+          <dd>{a.stabilizer}</dd>
+          <dt>Needle</dt>
+          <dd>{a.needle}</dd>
+          <dt>Topping</dt>
+          <dd>{a.topping}</dd>
+          <dt>Tip</dt>
+          <dd>{a.tip}</dd>
+        </dl>
+      )}
+    </div>
   );
 }
 
@@ -142,6 +169,8 @@ const FILL_PATTERNS: { value: FillPattern; label: string }[] = [
 const RUN_STYLES: { value: RunStyle; label: string }[] = [
   { value: 'single', label: 'Single' },
   { value: 'triple', label: 'Triple (bean)' },
+  { value: 'back', label: 'Backstitch' },
+  { value: 'hand', label: 'Hand stitch' },
   { value: 'stem', label: 'Stem' },
   { value: 'chain', label: 'Chain' },
   { value: 'candlewick', label: 'Candlewick' },
@@ -353,7 +382,7 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
                 onChange={(v) => s.setParams(ids, { runStyle: v, repeats: v === 'triple' ? 3 : 1 })}
               />
             </div>
-            {r.runStyle !== 'single' && r.runStyle !== 'triple' && r.runStyle !== 'motif' && (
+            {r.runStyle !== 'single' && r.runStyle !== 'triple' && r.runStyle !== 'back' && r.runStyle !== 'hand' && r.runStyle !== 'motif' && (
               <div className="prop-grid">
                 <LenRow
                   label={r.runStyle === 'candlewick' ? 'Knot size' : 'Width'}
@@ -488,6 +517,13 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
               </label>
               <Switch id="shortst" label="Short stitches on curves" checked={r.shortStitches} onChange={(v) => s.setParams(ids, { shortStitches: v })} />
             </div>
+            <div className="prop-line">
+              <label className="prop-label" htmlFor="puff">
+                3D puff (foam)
+              </label>
+              <Switch id="puff" label="3D puff (foam)" checked={r.puff} onChange={(v) => s.setParams(ids, { puff: v || undefined, shortStitches: undefined })} />
+            </div>
+            {r.puff && <p className="meta prop-note">Dense satin, no underlay, with closed ends that cut the foam. Give puffed parts their own thread color so the machine stops for you to lay the foam.</p>}
             <div className="prop-line">
               <span className="prop-label">Split satin wider than</span>
               <div className="num-fixed">
@@ -862,6 +898,7 @@ export function DesignSection() {
             Fabric
           </label>
           <Select id="fabric" value={project.fabricPreset} options={FABRICS.map((f) => ({ value: f.id, label: f.name }))} onChange={(v) => s.setProjectFields({ fabricPreset: v })} />
+          <FabricAdviceCard fabric={project.fabricPreset} />
           <span className="prop-label">Units</span>
           <SegmentedControl
             label="Units"

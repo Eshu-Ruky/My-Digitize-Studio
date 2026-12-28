@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { P } from './geom';
-import { candlewickStitches, chainStitches, prongStitches, stemStitches } from './runStyles';
+import { backStitches, candlewickStitches, chainStitches, handStitches, prongStitches, stemStitches } from './runStyles';
 
 const line: P[] = [
   [0, 0],
@@ -67,5 +67,29 @@ describe('run styles in the engine', () => {
     expect(count({ runStyle: 'chain' })).toBeGreaterThan(single);
     expect(count({ runStyle: 'candlewick' })).toBeGreaterThan(single);
     expect(count({ runStyle: 'stem' })).toBeGreaterThan(single);
+  });
+});
+
+describe('backstitch and hand stitch', () => {
+  const line: P[] = [[0, 0], [600, 0]];
+  it('backstitch covers the line with stitches that go two steps on and one back', () => {
+    const pts = backStitches(line, false, 30, null);
+    expect(pts[0]).toEqual([0, 0]);
+    expect(pts[pts.length - 1][0]).toBeCloseTo(600, 0);
+    // Steps alternate forward 30 and back 15.
+    expect(pts[1][0] - pts[0][0]).toBeCloseTo(30, 0);
+    expect(pts[2][0] - pts[1][0]).toBeCloseTo(-15, 0);
+  });
+  it('hand stitch: bold dashes, gaps crossed in tiny stitches, the same every time', () => {
+    const a = handStitches(line, false, 30, null);
+    const b = handStitches(line, false, 30, null);
+    expect(a).toEqual(b);
+    const lens = a.slice(1).map((p, i) => Math.hypot(p[0] - a[i][0], p[1] - a[i][1]));
+    // Only dash stitches (about 3 mm) and tiny gap stitches (at most 0.5 mm).
+    expect(lens.every((d) => d <= 5.01 || d > 15)).toBe(true);
+    expect(lens.filter((d) => d > 15).length).toBeGreaterThan(20);
+    expect(a[a.length - 1][0]).toBeCloseTo(600, 0);
+    // Stays near the line.
+    expect(Math.max(...a.map((p) => Math.abs(p[1])))).toBeLessThan(3);
   });
 });

@@ -40,6 +40,8 @@ interface BlockPaths {
   /** Per sheen bucket. */
   buckets: Path2D[];
   all: Path2D;
+  /** Stitches that show on top of the fabric (tiny ones sink in). */
+  shown: Path2D;
   jumps: Path2D;
   points: Path2D;
   start: number;
@@ -63,9 +65,13 @@ export function blockStarts(plan: StitchPlan): number[] {
   return starts;
 }
 
+/** Stitches shorter than this (0.1 mm) sink into the fabric, so the realistic view leaves them out. */
+const SUNK_STITCH = 6;
+
 function buildRange(plan: StitchPlan, start: number, end: number, hex: string, hidden?: Set<number>, only?: Set<number>, under?: Uint8Array): BlockPaths {
   const buckets = Array.from({ length: BUCKETS }, () => new Path2D());
   const all = new Path2D();
+  const shown = new Path2D();
   const jumps = new Path2D();
   const points = new Path2D();
   const { xs, ys, cmds, obj } = plan;
@@ -80,20 +86,24 @@ function buildRange(plan: StitchPlan, start: number, end: number, hex: string, h
     const y1 = ys[i];
     if (c === CMD.STITCH) {
       if (x0 === x1 && y0 === y1) continue;
+      all.moveTo(x0, y0);
+      all.lineTo(x1, y1);
+      points.rect(x1 - 1.5, y1 - 1.5, 3, 3);
+      // Stitches this tiny sink into the fabric: the realistic view leaves them out.
+      if (Math.hypot(x1 - x0, y1 - y0) < SUNK_STITCH) continue;
+      shown.moveTo(x0, y0);
+      shown.lineTo(x1, y1);
       const a = Math.atan2(y1 - y0, x1 - x0);
       // Sheen: stitches facing the light read brighter.
       const k = Math.min(BUCKETS - 1, Math.floor((Math.abs(Math.cos(a - LIGHT)) * BUCKETS)));
       buckets[k].moveTo(x0, y0);
       buckets[k].lineTo(x1, y1);
-      all.moveTo(x0, y0);
-      all.lineTo(x1, y1);
-      points.rect(x1 - 1.5, y1 - 1.5, 3, 3);
     } else if (c === CMD.JUMP) {
       jumps.moveTo(x0, y0);
       jumps.lineTo(x1, y1);
     }
   }
-  return { hex, buckets, all, jumps, points, start, end };
+  return { hex, buckets, all, shown, jumps, points, start, end };
 }
 
 /**
@@ -141,7 +151,7 @@ export function drawBlocks(ctx: Ctx2D, blocks: BlockPaths[], style: StitchStyle,
     ctx.translate(0.6, 1);
     ctx.strokeStyle = 'rgba(0,0,0,.28)';
     ctx.lineWidth = w * 1.25;
-    ctx.stroke(b.all);
+    ctx.stroke(b.shown);
     ctx.restore();
     for (let k = 0; k < BUCKETS; k++) {
       ctx.strokeStyle = shade(b.hex, 0.78 + (k / (BUCKETS - 1)) * 0.42);

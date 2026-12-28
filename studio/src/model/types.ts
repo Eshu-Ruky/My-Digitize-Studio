@@ -28,7 +28,7 @@ export type FillPattern = 'rows' | 'radial' | 'spiral' | 'circles' | 'net' | 'zi
 /** Tatami textures: needle points shifted row by row so they line up into a pattern (program split). */
 export type FillTexture = 'none' | 'zigzag' | 'swell' | 'steps' | 'herringbone';
 
-export type RunStyle = 'single' | 'triple' | 'stem' | 'chain' | 'candlewick' | 'e' | 'v' | 'motif';
+export type RunStyle = 'single' | 'triple' | 'back' | 'hand' | 'stem' | 'chain' | 'candlewick' | 'e' | 'v' | 'motif';
 
 export type StitchType = 'run' | 'satin' | 'tatami' | 'contour' | 'applique' | 'stitches';
 
@@ -69,6 +69,11 @@ export interface ObjectParams {
   fadeTo?: number;
   /** Fade the other way round: dense at the far side, open at the near side. */
   fadeReverse?: boolean;
+  /**
+   * Satin for 3D puff foam: dense, no underlay, short stitches off, and the open ends of each
+   * column closed with stitches that cut the foam there.
+   */
+  puff?: boolean;
   /** Tatami row spacing (0.1 mm). */
   rowSpacing?: number;
   /** Stitch length (0.1 mm) for run and tatami. */

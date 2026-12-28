@@ -32,6 +32,7 @@ export interface ResolvedParams {
   textureSize: number;
   fadeTo: number;
   fadeReverse: boolean;
+  puff: boolean;
   motif: string;
   motifSize: number;
   seed: number;
@@ -60,6 +61,8 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
   const p = obj.params ?? {};
   const a = obj.advanced ?? {};
   const isSatin = obj.type === 'satin' || obj.type === 'applique';
+  // 3D puff: foam needs dense cover and nothing under it.
+  const puff = obj.type === 'satin' && !!p.puff;
   const defaultUnderlay: UnderlayType =
     obj.type === 'run' || obj.type === 'stitches' || (obj.type === 'tatami' && OPEN_PATTERNS.includes(p.fillPattern ?? 'rows'))
       ? 'none'
@@ -78,18 +81,19 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     textureSize: p.textureSize ?? 120,
     fadeTo: p.fadeTo ?? 0,
     fadeReverse: p.fadeReverse ?? false,
+    puff,
     rowSpacing: p.rowSpacing ?? f.rowSpacing,
     stitchLength: p.stitchLength ?? (obj.type === 'run' ? 25 : obj.type === 'contour' ? 25 : 35),
     repeats: p.repeats ?? 1,
     runStyle: p.runStyle ?? ((p.repeats ?? 1) >= 3 ? 'triple' : 'single'),
     styleWidth: p.styleWidth ?? (p.runStyle === 'candlewick' ? 24 : 20),
     knotSpacing: p.knotSpacing ?? 50,
-    density: p.density ?? f.satinDensity,
+    density: p.density ?? (puff ? Math.min(2.5, f.satinDensity) : f.satinDensity),
     width: p.width ?? 30,
-    shortStitches: p.shortStitches ?? true,
+    shortStitches: p.shortStitches ?? !puff,
     splitAbove: p.splitAbove ?? 80,
     contourSpacing: p.contourSpacing ?? p.rowSpacing ?? f.rowSpacing,
-    underlay: a.underlay === undefined || a.underlay === 'inherit' ? defaultUnderlay : a.underlay,
+    underlay: a.underlay === undefined || a.underlay === 'inherit' ? (puff ? 'none' : defaultUnderlay) : a.underlay,
     pullComp: a.pullComp === undefined || a.pullComp === 'inherit' ? (obj.type === 'run' ? 0 : f.pullComp) : a.pullComp,
     tieIn: a.tieIn ?? true,
     tieOff: a.tieOff ?? true,
@@ -268,15 +272,51 @@ function satinColumnPieces(col: Column, r: ResolvedParams, entry: P | null): Pie
       pass(zigzag(insetColumn(dir(), inset), wants('knock-down') ? 30 : 20));
     }
   }
-  pieces.push({
-    pts: satinStitches(dir(), {
-      density: r.density,
-      pullComp: r.pullComp,
-      shortStitches: r.shortStitches,
-      splitAbove: r.splitAbove,
-    }),
+  const top = satinStitches(dir(), {
+    density: r.density,
+    pullComp: r.pullComp,
+    shortStitches: r.shortStitches,
+    splitAbove: r.splitAbove,
   });
+  if (r.puff && !c.closed && top.length > 1) {
+    // Closed ends for 3D puff: short stitches along the column at each open end cut the foam
+    // there and cover its edge, sewn before (start) and after (end) the satin.
+    const d = dir();
+    const startCap = puffCap(d.a[0], d.b[0], d.a[Math.min(d.a.length - 1, 8)], d.b[Math.min(d.b.length - 1, 8)], r.density);
+    const n = d.a.length - 1;
+    const endCap = puffCap(d.b[n], d.a[n], d.b[Math.max(0, n - 8)], d.a[Math.max(0, n - 8)], r.density);
+    pieces.push({ pts: [...startCap, ...top, ...endCap] });
+  } else {
+    pieces.push({ pts: top });
+  }
   return pieces;
+}
+
+/**
+ * A puff cap: across the end edge from `a` to `b`, stitches alternate between the edge and a
+ * point about 1.5 mm into the column (toward ia, ib), finishing back on the edge at `b`.
+ */
+export function puffCap(a: P, b: P, ia: P, ib: P, density: number): P[] {
+  const w = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (w < 5) return [];
+  const step = Math.max(1, density) / 2;
+  const n = Math.max(2, Math.round(w / step));
+  const reach = (p: P, q: P): P => {
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const l = Math.hypot(dx, dy) || 1;
+    const k = Math.min(15, l) / l;
+    return [p[0] + dx * k, p[1] + dy * k];
+  };
+  const out: P[] = [];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const e: P = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const inner: P = [ia[0] + (ib[0] - ia[0]) * t, ia[1] + (ib[1] - ia[1]) * t];
+    out.push(k % 2 === 0 ? e : reach(e, inner));
+  }
+  out.push(b);
+  return out;
 }
 
 function columnAvgWidth(c: Column): number {

@@ -69,6 +69,29 @@ export interface FabricPreset {
   lace?: boolean;
 }
 
+/** What to put under and on top of a fabric, and which needle to sew it with. */
+export interface FabricAdvice {
+  stabilizer: string;
+  needle: string;
+  topping: string;
+  tip: string;
+}
+
+/** Common embroidery practice for each fabric preset (by id). */
+export const FABRIC_ADVICE: Record<string, FabricAdvice> = {
+  cotton: { stabilizer: 'Medium tear-away', needle: '75/11 sharp', topping: 'None', tip: 'Hoop the fabric and stabilizer together, smooth and taut but not stretched.' },
+  'cotton-twill': { stabilizer: 'Medium tear-away (cut-away for very dense designs)', needle: '75/11 sharp', topping: 'None', tip: 'Twill holds stitches well; pre-wash workwear so it does not shrink later.' },
+  denim: { stabilizer: 'Heavy tear-away or medium cut-away', needle: '90/14 jeans or sharp', topping: 'None', tip: 'Slow the machine down on thick seams and keep designs away from them.' },
+  knit: { stabilizer: 'Cut-away (no-show mesh), fused or sprayed to the knit', needle: '75/11 ballpoint', topping: 'Water-soluble film on textured knits', tip: 'Never stretch a knit when hooping, or the design puckers when it relaxes.' },
+  fleece: { stabilizer: 'Cut-away', needle: '75/11 ballpoint', topping: 'Water-soluble film', tip: 'Float fleece on hooped stabilizer if the hoop would crush the pile.' },
+  towel: { stabilizer: 'Tear-away, or water-soluble if the back shows', needle: '75/11 sharp', topping: 'Water-soluble film, always', tip: 'Float the towel on hooped stabilizer; hoop marks are hard to steam out of terry.' },
+  felt: { stabilizer: 'Light tear-away', needle: '75/11 sharp', topping: 'None', tip: 'Felt does not fray, so patches can be cut close to the edge.' },
+  canvas: { stabilizer: 'Heavy tear-away', needle: '90/14 sharp', topping: 'None', tip: 'Use a magnetic hoop or float the canvas if it is too thick to hoop.' },
+  'cap-structured': { stabilizer: '3 oz cap tear-away behind the front panel', needle: '75/11 sharp (titanium lasts longer)', topping: 'None', tip: 'Use the cap frame and keep the design inside the front panel, clear of the seam.' },
+  'cap-unstructured': { stabilizer: 'Heavy cap tear-away, two layers if the front is thin', needle: '75/11 sharp', topping: 'None', tip: 'Soft fronts flex: hoop them firmly in the cap frame and sew slower.' },
+  lace: { stabilizer: 'Two layers of heavy water-soluble (fibrous wash-away)', needle: '75/11 sharp', topping: 'None', tip: 'Use the same thread in the bobbin as on top, and rinse the lace well, then pin it flat to dry.' },
+};
+
 export const FABRICS: FabricPreset[] = [
   {
     id: 'cotton', name: 'Cotton (woven)', hint: 'Standard density',
