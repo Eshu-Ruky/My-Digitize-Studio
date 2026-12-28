@@ -9,6 +9,7 @@ import { stitchesToObjects } from '../importers/stitchToObjects';
 import { ensureThread, newId, soloHiddenIds } from '../model/project';
 import { copyStyle, pasteStyle, type CopiedStyle } from '../model/style';
 import { colourBlend } from '../model/blend';
+import { redworkObjects } from '../model/redwork';
 import { closeShape, objectsBounds, rotateObject, runToSatin, scaleObject, setSatinWidth, translateObject } from '../model/transform';
 import type {
   AdvancedParams,
@@ -105,6 +106,8 @@ export interface EditorState {
   grid: GridPrefs;
   /** Shapes tool: what a drag draws. */
   shapeKind: 'rect' | 'ellipse';
+  /** Fill tool: draw a shape, or click inside lines and shapes to fill that area. */
+  fillMode: 'draw' | 'area';
   /** Lettering object whose text is being edited in place on the canvas. */
   editingTextId: string | null;
   /** View only: show just this colour block (counted from 0). Not saved, not undoable. */
@@ -143,6 +146,7 @@ export interface EditorState {
   pasteStyleTo(ids: string[]): void;
   setGrid(patch: Partial<GridPrefs>): void;
   setShapeKind(k: 'rect' | 'ellipse'): void;
+  setFillMode(m: 'draw' | 'area'): void;
   setSewPoint(id: string, which: 'entry' | 'exit', pt: Pt | null): void;
 
   // Document operations
@@ -175,6 +179,8 @@ export interface EditorState {
   guideFillByLine(fillId: string, lineId: string): void;
   /** Straight rows again (drop the guide line). */
   clearGuide(ids: string[]): void;
+  /** Redwork: the selected run lines become one continuous run (per connected group). */
+  redwork(ids: string[]): number;
   /** Colour blend: the fill fades out while a copy in another colour fades in on top. */
   addColourBlend(id: string): void;
   copyInGrid(rows: number, cols: number, gapX: number, gapY: number): void;
@@ -251,6 +257,7 @@ export const useEditor = create<EditorState>((set, get) => {
     editingTextId: null,
     grid: loadGridPrefs(),
     shapeKind: 'rect',
+    fillMode: 'draw',
     soloColor: null,
     copiedStyle: null,
 
@@ -368,6 +375,7 @@ export const useEditor = create<EditorState>((set, get) => {
     setSim: (s) => set({ sim: { ...get().sim, ...s } }),
     setPickPoint: (pickPoint) => set({ pickPoint }),
     setShapeKind: (shapeKind) => set({ shapeKind }),
+    setFillMode: (fillMode) => set({ fillMode }),
     setGrid(patch) {
       const grid = { ...get().grid, ...patch };
       set({ grid });
@@ -549,6 +557,25 @@ export const useEditor = create<EditorState>((set, get) => {
       const guide = line.geometry.points.map((q) => [q[0], q[1]] as Pt);
       get().update((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === fillId ? { ...o, guide } : o)) }), { dirty: [fillId] });
       set({ selection: [fillId] });
+    },
+
+    redwork(ids) {
+      const p0 = get().project;
+      if (!p0) return 0;
+      const set0 = new Set(ids);
+      const objs = p0.objects.filter((o) => set0.has(o.id) && o.type === 'run' && !o.locked);
+      if (!objs.length) return 0;
+      const made = redworkObjects(objs);
+      if (!made.length) return 0;
+      const gone = new Set(objs.map((o) => o.id));
+      const at = p0.objects.findIndex((o) => gone.has(o.id));
+      get().update((p) => {
+        const rest = p.objects.filter((o) => !gone.has(o.id));
+        const before = p.objects.slice(0, at).filter((o) => !gone.has(o.id)).length;
+        return { ...p, objects: [...rest.slice(0, before), ...made, ...rest.slice(before)] };
+      }, { dirty: made.map((o) => o.id) });
+      set({ selection: made.map((o) => o.id) });
+      return made.length;
     },
 
     addColourBlend(id) {

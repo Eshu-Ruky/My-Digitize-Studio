@@ -3,8 +3,8 @@ import { Icon } from '../../components/Icon';
 import { ParamRow, SegmentedControl, Select, Spinner } from '../../components/ui';
 import { geometryBounds } from '../../engine/geom';
 import { ensureCssFont, fontDisplayName, isGoogleFont, loadCatalog, nearestWeight, type FontEntry } from '../../importers/fontCatalog';
-import { fontMetrics, lineStep, loadSpecFont, textLines } from '../../importers/lettering';
-import type { StitchObject, TextSpec, TextWarp } from '../../model/types';
+import { fontMetrics, lineStep, loadSpecFont, textLetters, textLines } from '../../importers/lettering';
+import type { LetterAdjust, StitchObject, TextSpec, TextWarp } from '../../model/types';
 import type { Units } from '../../model/units';
 import { useEditor } from '../../store/editor';
 import { toScreen, type View } from './canvasMath';
@@ -315,6 +315,7 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
           />
         </div>
       )}
+      <LetterTool spec={spec} units={units} id={o.id} apply={apply} />
       {picker && (
         <FontPicker
           value={spec.font}
@@ -327,5 +328,58 @@ export function LetteringSection({ o, units }: { o: StitchObject; units: Units }
         />
       )}
     </div>
+  );
+}
+
+/** One letter: pick a letter, then move, size or turn just that one (folded away until needed). */
+function LetterTool({ spec, units, id, apply }: { spec: TextSpec; units: Units; id: string; apply(patch: Partial<TextSpec>, key?: string): Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(0);
+  const letters = textLetters(spec);
+  const at = Math.min(pick, Math.max(0, letters.length - 1));
+  const cur: LetterAdjust = spec.letters?.[at] ?? {};
+  const changed = (a: LetterAdjust | null | undefined) => !!a && (!!a.dx || !!a.dy || (a.scale ?? 1) !== 1 || !!a.rotate);
+  const set = (patch: LetterAdjust, key: string) => {
+    const next: (LetterAdjust | null)[] = letters.map((_, i) => spec.letters?.[i] ?? null);
+    const merged = { ...cur, ...patch };
+    next[at] = changed(merged) ? merged : null;
+    void apply({ letters: next.some(changed) ? next : undefined }, `${key}-${id}-${at}`);
+  };
+  return (
+    <>
+      <button className="disclosure" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevron-down' : 'chevron-right'} small />
+        <span>
+          <span className="d-title">One letter</span>
+          {!open && <span className="d-sub">Move, size or turn a single letter</span>}
+        </span>
+      </button>
+      {open && (
+        <div className="letter-tool">
+          <div className="letter-chips" role="group" aria-label="Letter to change">
+            {letters.map((ch, i) =>
+              ch.trim() ? (
+                <button key={i} className={`letter-chip${changed(spec.letters?.[i]) ? ' changed' : ''}`} aria-pressed={i === at} aria-label={`Letter ${i + 1}: ${ch}`} onClick={() => setPick(i)}>
+                  {ch}
+                </button>
+              ) : (
+                <span key={i} className="letter-gap" aria-hidden="true" />
+              ),
+            )}
+          </div>
+          <div className="prop-grid">
+            <LenRow label="Raise" name="Raise the letter" value={-(cur.dy ?? 0)} min={-200} max={200} step={1} units={units} onChange={(v) => set({ dy: -v || undefined }, 'ldy')} />
+            <LenRow label="Shift" name="Shift the letter sideways" value={cur.dx ?? 0} min={-200} max={200} step={1} units={units} onChange={(v) => set({ dx: v || undefined }, 'ldx')} />
+            <ParamRow label="Size" value={Math.round((cur.scale ?? 1) * 100)} min={40} max={250} step={5} unit="%" decimals={0} numLabel="Letter size in percent" onChange={(v) => set({ scale: Math.round(v) === 100 ? undefined : Math.round(v) / 100 }, 'lsc')} />
+            <ParamRow label="Turn" value={cur.rotate ?? 0} min={-180} max={180} step={1} unit="°" decimals={0} numLabel="Letter turn in degrees" onChange={(v) => set({ rotate: Math.round(v) || undefined }, 'lrot')} />
+          </div>
+          {changed(cur) && (
+            <button className="btn small" onClick={() => set({ dx: undefined, dy: undefined, scale: undefined, rotate: undefined }, 'lreset')}>
+              Reset this letter
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

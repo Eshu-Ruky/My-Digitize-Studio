@@ -31,7 +31,8 @@ import {
   zoomAt,
   type View,
 } from './canvasMath';
-import { constrainSquare, objectFromPath, objectFromSatinClicks, objectFromShape, simplifyPath, snap45, type PathTool } from './drawTools';
+import { regionAt, areaGeometry } from '../../model/clickFill';
+import { constrainSquare, objectFromArea, objectFromPath, objectFromSatinClicks, objectFromShape, simplifyPath, snap45, type PathTool } from './drawTools';
 import { isTypingTarget } from './hooks';
 import { InlineTextEditor } from './TextTools';
 import { snapLines, snapMove, snapPoint, type Guides, type SnapLines, type SnapOptions } from './snap';
@@ -185,6 +186,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   const [hover, setHover] = useState<P | null>(null);
   const [spaceDown, setSpaceDown] = useState(false);
   const shapeKind = useEditor((s) => s.shapeKind);
+  const fillMode = useEditor((s) => s.fillMode);
   const [measure, setMeasure] = useState<{ start: P; end: P } | null>(null);
   const [dropping, setDropping] = useState(false);
   const [startBlank, setStartBlank] = useState(() => blankChosen(project.id));
@@ -394,6 +396,17 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
 
   const ensureActiveThread = () => useEditor.getState().ensureActiveThread();
 
+  /** Click-to-fill: fill the area the click is in; the Fill tool stays on for the next one. */
+  const fillAreaAt = (wp: P) => {
+    const s = useEditor.getState();
+    const r = regionAt(project.objects, wp, project.hoop, Math.max(8, 4 / v.s));
+    if (r === 'open') return void toast('That area isn’t closed in. Draw lines or shapes all around it first.');
+    if (r === 'on-line') return void toast('Click inside an area, not on a line.');
+    const o = objectFromArea(areaGeometry(r), ensureActiveThread(), project.objects.length + 1);
+    s.addObjects([o]);
+    if (s.view !== 'realistic' && s.view !== 'stitches') s.setView('objects');
+  };
+
   const commitObject = (o: StitchObject | null) => {
     if (!o) return;
     const s = useEditor.getState();
@@ -562,6 +575,10 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       case 'fill':
       case 'applique': {
         if (!editable) return;
+        if (tool === 'fill' && fillMode === 'area' && !draft.length) {
+          fillAreaAt(wp);
+          return;
+        }
         let p = toPt(snapAt(wp, [], e.metaKey || e.ctrlKey));
         if (e.shiftKey && draft.length) p = snap45(draft[draft.length - 1], p);
         if (draft.length >= 3 && Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) * v.s < 8) {

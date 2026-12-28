@@ -61,3 +61,18 @@ describe('text on a line', () => {
     expect(s.text?.path?.[1]).toEqual([0, -400]);
   });
 });
+
+describe('one letter', () => {
+  it('moves, sizes and turns only the chosen letter', async () => {
+    const font = await loadFont('geist', diskFetch);
+    const base = defaultTextSpec(0, 0, 'I I');
+    const flat = geometryBounds(layoutText(font, base))!;
+    // Letter 3 (the second I; the space is letter 2) raised 5 mm and twice the size.
+    const moved = geometryBounds(layoutText(font, { ...base, letters: [null, null, { dy: -50, scale: 2 }] }))!;
+    expect(moved.minY).toBeCloseTo(flat.minY - 100, -1);
+    expect(moved.maxY).toBeCloseTo(flat.maxY, -1);
+    // Turned 90°: the letter lies down, so the text gets wider and less tall.
+    const turned = geometryBounds(layoutText(font, { ...defaultTextSpec(0, 0, 'I'), letters: [{ rotate: 90 }] }))!;
+    expect(turned.maxX - turned.minX).toBeGreaterThan(turned.maxY - turned.minY);
+  });
+});

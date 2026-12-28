@@ -1,5 +1,5 @@
 import { toast } from '../../components/ui';
-import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject, pathMiddle, textObjectName } from '../../importers/lettering';
+import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject, pathMiddle, textLetters, textObjectName } from '../../importers/lettering';
 import { geometryBounds } from '../../engine/geom';
 import { newId } from '../../model/project';
 import type { Pt, TextSpec } from '../../model/types';
@@ -15,6 +15,8 @@ export async function applyTextSpec(id: string, patch: Partial<TextSpec>, key?: 
   const cur = useEditor.getState().project?.objects.find((o) => o.id === id);
   if (!cur?.text) return;
   const next: TextSpec = { ...cur.text, ...patch };
+  // Changes to single letters only carry over while the letters line up the same way.
+  if (patch.content !== undefined && next.letters && textLetters(next).length !== textLetters(cur.text).length) next.letters = undefined;
   const my = (pending.get(id) ?? 0) + 1;
   pending.set(id, my);
   try {

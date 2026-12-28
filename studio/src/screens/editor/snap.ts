@@ -1,9 +1,11 @@
-import { geometryBounds } from '../../engine/geom';
+import { geometryBounds, pathsOf } from '../../engine/geom';
 import type { Bounds, Project } from '../../model/types';
 
 export interface SnapLines {
   x: number[];
   y: number[];
+  /** Points of other objects' outlines and lines: drawing clicks land exactly on them. */
+  points?: [number, number][];
 }
 
 export interface SnapOptions {
@@ -26,14 +28,16 @@ export function snapLines(project: Project, exclude: Set<string>): SnapLines {
   const hh = project.hoop.height / 2;
   const x = [-hw, 0, hw];
   const y = [-hh, 0, hh];
+  const points: [number, number][] = [];
   for (const o of project.objects) {
     if (!o.visible || exclude.has(o.id)) continue;
     const b = geometryBounds(o.geometry);
     if (!b) continue;
     x.push(b.minX, (b.minX + b.maxX) / 2, b.maxX);
     y.push(b.minY, (b.minY + b.maxY) / 2, b.maxY);
+    if (o.type !== 'stitches' && points.length < 20000) for (const path of pathsOf(o.geometry)) for (const q of path.points) points.push([q[0], q[1]]);
   }
-  return { x, y };
+  return { x, y, points };
 }
 
 /**
@@ -69,6 +73,19 @@ export function snapMove(b: Bounds, dx: number, dy: number, o: SnapOptions): { d
 
 /** Snap a single point (drawing clicks, node handles, resize corners). */
 export function snapPoint(p: [number, number], o: SnapOptions): { p: [number, number]; guides: Guides } {
+  // A point of another object close by wins: lines then meet shapes exactly.
+  if (o.lines?.points?.length) {
+    let best: [number, number] | null = null;
+    let bd = o.tol * 1.5;
+    for (const q of o.lines.points) {
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (d <= bd) {
+        bd = d;
+        best = q;
+      }
+    }
+    if (best) return { p: [best[0], best[1]], guides: { x: best[0], y: best[1] } };
+  }
   const sx = snapAxis([p[0]], o.lines?.x ?? null, o.grid, o.tol);
   const sy = snapAxis([p[1]], o.lines?.y ?? null, o.grid, o.tol);
   return { p: [p[0] + sx.delta, p[1] + sy.delta], guides: { x: sx.guide, y: sy.guide } };

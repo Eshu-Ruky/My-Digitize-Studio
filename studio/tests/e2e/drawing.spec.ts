@@ -465,3 +465,63 @@ test('lettering runs along a line you draw', async ({ page }) => {
   await lettering.getByLabel('Baseline').selectOption('straight');
   await expect(lettering.getByRole('group', { name: 'Side of the line' })).toHaveCount(0);
 });
+
+test('click-to-fill fills the space that lines close in, and redwork sews the lines in one pass', async ({ page }) => {
+  await newEmptyDesign(page);
+  const c = await canvasCenter(page);
+  // A triangle drawn as three separate run lines; ends snap onto each other's points.
+  const pts = [
+    [c.x - 100, c.y + 60],
+    [c.x + 100, c.y + 60],
+    [c.x, c.y - 100],
+  ];
+  for (let i = 0; i < 3; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % 3];
+    await page.keyboard.press('r');
+    await page.mouse.click(a[0] + 2, a[1] + 2);
+    await page.mouse.click(b[0], b[1]);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('.row')).toHaveCount(3);
+  await page.keyboard.press('f');
+  const opts = page.getByRole('region', { name: 'Fill' }).or(page.locator('section').filter({ has: page.getByRole('heading', { name: 'Fill' }) }));
+  await opts.getByRole('button', { name: 'Click an area' }).click();
+  await page.mouse.click(c.x, c.y);
+  await expect(page.locator('.row')).toHaveCount(4);
+  await expect(page.locator('.row', { hasText: 'Fill 4' })).toBeVisible();
+  // Outside the triangle there is nothing to fill.
+  await page.mouse.click(c.x + 200, c.y - 150);
+  await expect(page.getByText(/isn’t closed in/)).toBeVisible();
+  await expect(page.locator('.row')).toHaveCount(4);
+  // Redwork: the three lines become one run.
+  await page.keyboard.press('v');
+  await page.locator('.row', { hasText: 'Run 1' }).click();
+  await page.locator('.row', { hasText: 'Run 2' }).click({ modifiers: ['Shift'] });
+  await page.locator('.row', { hasText: 'Run 3' }).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Sew the lines in one pass (redwork)' }).click();
+  await expect(page.locator('.row')).toHaveCount(2);
+  await expect(page.locator('.row', { hasText: 'Redwork' })).toBeVisible();
+});
+
+test('one letter of lettering can be raised, sized and turned', async ({ page }) => {
+  await newEmptyDesign(page);
+  await page.keyboard.press('t');
+  const c = await canvasCenter(page);
+  await page.mouse.click(c.x, c.y);
+  await page.waitForFunction(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? ''));
+  await page.keyboard.type('ABC');
+  await page.keyboard.press('Enter');
+  const lettering = page.getByRole('region', { name: 'Properties' }).getByRole('group', { name: 'Lettering' });
+  await lettering.getByRole('button', { name: /One letter/ }).click();
+  await lettering.getByRole('button', { name: 'Letter 2: B' }).click();
+  const size = () => page.locator('.statusbar').textContent();
+  const before = await size();
+  const raise = lettering.getByLabel('Raise the letter in millimetres');
+  await raise.fill('5');
+  await raise.press('Enter');
+  await expect.poll(size).not.toBe(before);
+  await expect(lettering.getByRole('button', { name: 'Letter 2: B' })).toHaveClass(/changed/);
+  await lettering.getByRole('button', { name: 'Reset this letter' }).click();
+  await expect(lettering.getByRole('button', { name: 'Letter 2: B' })).not.toHaveClass(/changed/);
+});

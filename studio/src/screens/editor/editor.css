@@ -372,6 +372,7 @@
 .grid-row .select-wrap { flex: 1; }
 .design-section { border-top: 1px solid var(--sb-border-subtle); }
 .tool-options { border-bottom: 1px solid var(--sb-border-subtle); }
+.tool-options .tool-note { margin: 10px 2px 0; line-height: 1.45; }
 .motif-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .motif { height: 34px; padding: 4px; border: 1px solid var(--sb-border-subtle); border-radius: var(--sb-r-sm); background: var(--sb-bg-raised); color: var(--sb-text-muted); cursor: pointer; }
 .motif svg { width: 100%; height: 100%; }
@@ -441,3 +442,12 @@
 .shadow-swatch[aria-checked='true'] { outline: 2px solid var(--sb-accent); outline-offset: 2px; }
 .shadow-swatch.custom { position: relative; overflow: hidden; background: conic-gradient(#e44, #ee4, #4e4, #4ee, #44e, #e4e, #e44); }
 .shadow-swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+/* Lettering › One letter */
+.letter-tool { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.letter-tool > .btn { align-self: flex-start; }
+.letter-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.letter-chip { min-width: 28px; height: 28px; padding: 0 6px; border-radius: var(--sb-r-sm); border: 1px solid var(--sb-border-strong); background: var(--sb-bg-raised); color: var(--sb-text-secondary); font-size: var(--sb-fs-md, 14px); cursor: pointer; position: relative; }
+.letter-chip[aria-pressed='true'] { background: var(--sb-bg-selected); border-color: var(--sb-accent); color: var(--sb-text-on-selected); }
+.letter-chip.changed::after { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--sb-accent); }
+.letter-gap { width: 10px; }
