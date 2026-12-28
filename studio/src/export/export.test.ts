@@ -50,3 +50,14 @@ describe('export', () => {
     expect(fileBaseName({ ...project, name: 'rose_small.dst', source: 'stitch-file' })).toBe('rose-small');
   });
 });
+
+describe('turned hoop', () => {
+  it('turns the stitches back a quarter for the machine', () => {
+    const turned = planToPattern({ ...project, hoopTurned: true }, plan);
+    const flat = planToPattern(project, plan);
+    for (const i of [0, 10, 100]) {
+      expect(turned.xs[i]).toBe(flat.ys[i]);
+      expect(turned.ys[i]).toBe(-flat.xs[i]);
+    }
+  });
+});

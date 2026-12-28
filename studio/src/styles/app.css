@@ -143,3 +143,4 @@ kbd { font-family: var(--sb-font-mono); font-size: var(--sb-fs-sm); background: 
 .engine-status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--sb-r-md); background: var(--sb-bg-raised); }
 .engine-status.bad { color: var(--sb-error-text); }
 @media (max-width: 640px) { .engine-import { grid-template-columns: 1fr; } }
+.sort-select { height: 36px; padding: 0 10px; border-radius: var(--sb-r-lg); background: var(--sb-bg-card); border: 1px solid var(--sb-border-subtle); color: var(--sb-text); font-size: var(--sb-fs-base); }

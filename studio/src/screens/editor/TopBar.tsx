@@ -204,6 +204,13 @@ export function TopBar({
               >
                 <Icon name="image" small /> Save picture (PNG)
               </button>
+              <button
+                role="menuitem"
+                disabled={!hasStitches}
+                onClick={() => (setMenu(false), s.setDialog("density"))}
+              >
+                <Icon name="grid" small /> Density map
+              </button>
               <Link role="menuitem" to="/help" target="_blank">
                 <Icon name="help" small /> Help & shortcuts
               </Link>
