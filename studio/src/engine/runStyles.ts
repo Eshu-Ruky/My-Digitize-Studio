@@ -78,6 +78,71 @@ export function candlewickStitches(points: P[], closed: boolean, len: number, si
 }
 
 /**
+ * Backstitch: each stitch reaches two steps forward and comes back one, so every step is
+ * covered by overlapping stitches, like hand backstitching: a bold, slightly corded line.
+ */
+export function backStitches(points: P[], closed: boolean, len: number, startNear: P | null): P[] {
+  const s = samples(points, closed, Math.max(10, len / 2), startNear);
+  if (s.length < 3) return s;
+  const out: P[] = [s[0]];
+  for (let i = 0; i + 2 < s.length; i++) out.push(s[i + 2], s[i + 1]);
+  out.push(s[s.length - 1]);
+  return out;
+}
+
+/**
+ * Hand stitch: the look of stitches sewn by hand. Each visible stitch is sewn three times (bold)
+ * and varies a little in length and line; the needle then crosses the gap in tiny stitches of
+ * about 0.5 mm that sink into the fabric (as Wilcom's hand stitch does), so only the dashes show.
+ * The variation is fixed per object, not random each time.
+ */
+/** Longest travel stitch in a hand-stitch gap (0.1 mm). */
+export const HAND_GAP_STITCH = 5;
+
+export function handStitches(points: P[], closed: boolean, len: number, startNear: P | null): P[] {
+  const fine = samples(points, closed, 5, startNear);
+  if (fine.length < 2) return fine;
+  // Cumulative length along the fine samples.
+  const S = [0];
+  for (let i = 1; i < fine.length; i++) S.push(S[i - 1] + dist(fine[i - 1], fine[i]));
+  const total = S[S.length - 1];
+  const at = (d: number): P => {
+    let i = 1;
+    while (i < S.length - 1 && S[i] < d) i++;
+    const t = (d - S[i - 1]) / (S[i] - S[i - 1] || 1);
+    return lerp(fine[i - 1], fine[i], Math.max(0, Math.min(1, t)));
+  };
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647 - 0.5;
+  };
+  const stitch = Math.max(15, len);
+  const gap = Math.max(10, stitch * 0.55);
+  const out: P[] = [fine[0]];
+  let d = 0;
+  while (d < total - 0.5) {
+    let l = Math.min(total - d, stitch * (1 + 0.3 * rnd()));
+    const g = gap * (1 + 0.3 * rnd());
+    // Too little left for another gap and stitch: this stitch runs to the end.
+    if (total - d - l < g + 15) l = total - d;
+    const a = at(d);
+    const b0 = at(d + l);
+    const n = perp(a, b0);
+    const end = d + l >= total - 0.5;
+    const b = end ? b0 : add(b0, scale(n, 2.5 * rnd()));
+    out.push(b, a, b);
+    d += l;
+    if (end) break;
+    // The gap, in tiny stitches that sink into the fabric.
+    const n2 = Math.max(1, Math.ceil(g / HAND_GAP_STITCH));
+    for (let k = 1; k <= n2; k++) out.push(at(d + (g * k) / n2));
+    d += g;
+  }
+  return out;
+}
+
+/**
  * E stitch (blanket / buttonhole edge) and V stitch: prongs to one side of the line, used to
  * edge appliqué. E prongs stand square to the line; V prongs lean forward and back in turn.
  */
@@ -127,6 +192,10 @@ export function styledRun(points: P[], closed: boolean, o: RunStyleOptions, star
       const w = Math.max(20, o.motifSize ?? 60);
       return runStitches(motifAlong(points, closed, m, w, w * m.aspect), false, Math.min(o.stitchLength, 20), startNear);
     }
+    case 'back':
+      return backStitches(points, closed, o.stitchLength, startNear);
+    case 'hand':
+      return handStitches(points, closed, o.stitchLength, startNear);
     case 'triple':
       return beanStitches(runStitches(points, closed, o.stitchLength, startNear), 3);
     default:

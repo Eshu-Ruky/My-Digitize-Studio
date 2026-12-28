@@ -451,3 +451,12 @@
 .letter-chip[aria-pressed='true'] { background: var(--sb-bg-selected); border-color: var(--sb-accent); color: var(--sb-text-on-selected); }
 .letter-chip.changed::after { content: ''; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--sb-accent); }
 .letter-gap { width: 10px; }
+.props .prop-note { margin: 2px 2px 6px; line-height: 1.45; }
+
+/* Design › What to use with this fabric */
+.fabric-advice { grid-column: 1 / -1; margin: -2px 0 2px; }
+.fabric-advice .link-btn { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; font-size: var(--sb-fs-sm); }
+.fabric-advice .link-btn:hover { text-decoration: underline; }
+.advice-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 2px; padding: 10px 12px; border-radius: var(--sb-r-md); background: var(--sb-bg-raised); border: 1px solid var(--sb-border-subtle); font-size: var(--sb-fs-sm); line-height: 1.4; }
+.advice-list dt { color: var(--sb-text-muted); }
+.advice-list dd { margin: 0; color: var(--sb-text); }

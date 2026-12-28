@@ -525,3 +525,33 @@ test('one letter of lettering can be raised, sized and turned', async ({ page })
   await lettering.getByRole('button', { name: 'Reset this letter' }).click();
   await expect(lettering.getByRole('button', { name: 'Letter 2: B' })).not.toHaveClass(/changed/);
 });
+
+test('hand stitch and backstitch runs, 3D puff satin, and fabric advice', async ({ page }) => {
+  await newEmptyDesign(page);
+  const c = await canvasCenter(page);
+  await page.keyboard.press('r');
+  await page.mouse.click(c.x - 100, c.y);
+  await page.mouse.click(c.x + 100, c.y);
+  await page.keyboard.press('Enter');
+  await page.locator('.row').first().click();
+  const props = page.getByRole('region', { name: 'Properties' });
+  const stitches = async () => parseInt(((await page.locator('.statusbar').textContent()) ?? '').match(/([\d,]+) stitches/)![1].replace(/,/g, ''), 10);
+  await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
+  const single = await stitches();
+  await props.getByLabel('Style').selectOption('hand');
+  await expect.poll(stitches).toBeGreaterThan(single);
+  await props.getByLabel('Style').selectOption('back');
+  await expect(props.getByLabel('Style')).toHaveValue('back');
+  // A satin line made puffy.
+  await props.getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Satin' }).click();
+  const flat = await stitches();
+  await props.getByRole('switch', { name: '3D puff (foam)' }).click();
+  await expect(props.getByText(/closed ends that cut the foam/)).toBeVisible();
+  await expect.poll(stitches).toBeGreaterThan(flat);
+  // Fabric advice in the Design panel.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'What to use with this fabric' }).click();
+  await expect(page.locator('.advice-list')).toContainText('Stabilizer');
+  await page.getByLabel('Fabric', { exact: true }).selectOption('towel');
+  await expect(page.locator('.advice-list')).toContainText('Water-soluble film, always');
+});
