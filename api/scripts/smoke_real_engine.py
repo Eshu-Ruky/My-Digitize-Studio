@@ -12,10 +12,11 @@ findings in job.json.
 import json, os, shutil, sys, time
 os.environ.setdefault("JOBS_ROOT", "/tmp/jobs")
 os.environ["KEEP_WORKSPACES"] = "true"
-sys.path.insert(0, "/srv/api")
+sys.path.insert(0, os.environ.get("API_DIR", "/srv/api"))
 SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
 OUT = os.environ.get("SMOKE_OUT", "/out")
 from app.store import MemoryStore, set_store
+from app.services import ai_vectorizer
 from app.services.digitizer import run_digitize_job, Workspace
 from app.config import get_settings
 
@@ -35,6 +36,9 @@ CASES = {
   "std_svg_text": dict(mode="standard", fmt="dst", w=100, h=90, art="logo.svg", text={"text": "SMITH", "font_id": "anton", "font_source": "builtin", "height_mm": 15}),
   # 4.5 mm lettering: that thread is picked as 60 weight, so the job also makes the 40 weight copies.
   "small_text": dict(mode="standard", fmt="dst", w=100, h=70, art="logo.svg", text={"text": "EST 1998", "font_id": "archivo-black", "font_source": "builtin", "height_mm": 4.5, "color": "#1f3a5f"}),
+  # The AI redraw without its GPU: the model's answer is a saved SVG. The CLI cleans it, checks
+  # it against the picture (`artwork redraw`) and thickens the small lettering (`tools thicken`).
+  "redraw": dict(mode="standard", fmt="dst", w=45, h=45, art="redraw.jpg", vec=True, redraw="redraw.svg"),
 }
 only = sys.argv[1:] or list(CASES)
 s = MemoryStore(); set_store(s)
@@ -43,14 +47,22 @@ for name in only:
     c = CASES[name]
     row = s.insert_job({"session_token": "guest-0123456789abcdef", "mode": c["mode"], "output_format": c["fmt"],
         "target_width_mm": c["w"], "target_height_mm": c["h"], "artwork_filename": c.get("art"),
-        "artwork_kind": None if not c.get("art") else ("raster" if c["art"].endswith(".png") else "vector"),
+        "artwork_kind": None if not c.get("art") else ("raster" if c["art"].endswith((".png", ".jpg")) else "vector"),
         "color_overrides": c.get("colors", {}), "text_params": c.get("text"), "vectorize_upgrade": c.get("vec", False)})
     ws = Workspace.for_job(settings.jobs_root, row["id"])
     if c.get("art"):
         shutil.copy(os.path.join(SAMPLES, c["art"]), ws.input / ("artwork" + os.path.splitext(c["art"])[1]))
+    settings.vectorizer_url = "http://saved-answer" if c.get("redraw") else ""
+    if c.get("redraw"):
+        answer = open(os.path.join(SAMPLES, c["redraw"]), encoding="utf-8").read()
+        ai_vectorizer.redraw = lambda image, settings, answer=answer: {"svg": answer}
     t = time.time()
     run_digitize_job(row["id"])
     job = s.get_job(row["id"])
+    if c.get("redraw") and job["status"] == "preview_ready":
+        tries = [e for e in job["pipeline_log"] if e.get("step") == "ai redraw"]
+        if len(tries) != 1 or not tries[0]["used"]:
+            job["status"], job["error_message"] = "failed", f"the redraw was not used: {tries}"
     od = os.path.join(OUT, name); os.makedirs(od, exist_ok=True)
     for (b, p), (data, ct) in s.objects.items():
         if p.startswith(row["id"]):

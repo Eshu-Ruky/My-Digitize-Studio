@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><linearGradient id="sky"><stop offset="0" stop-color="#1c3c60"/><stop offset="1" stop-color="#1c3b5b"/></linearGradient>
+<filter id="blur"><feGaussianBlur stdDeviation="8"/></filter>
+<path id="arc" d="M204 512A308 308 0 0 1 820 512"/></defs>
+<g id="background"><path fill="#ffffff" d="M0 0H1024V1024H0Z"/></g>
+<g id="shadow"><circle cx="520" cy="524" r="455" fill="#000000" opacity="0.2" filter="url(#blur)"/></g>
+<g id="badge"><circle cx="512" cy="512" r="460" fill="url(#sky)"/><circle cx="512" cy="512" r="425" fill="#ffffff"/>
+<circle cx="512" cy="512" r="410" fill="#c8102e"/><circle cx="512" cy="512" r="250" fill="#ffc800"/>
+<path fill="#195b3b" d="M512 330L600 480H555L650 620H545V690H479V620H374L469 480H424Z"/></g>
+<g id="text"><text font-size="96" fill="#ffffff" font-weight="bold" text-anchor="middle" font-family="Arial, sans-serif"><textPath href="#arc" startOffset="50%" textLength="760" lengthAdjust="spacingAndGlyphs">PINE RIDGE CAMP</textPath></text>
+<text x="512" y="868" font-size="84" fill="#ffffff" font-weight="900" text-anchor="middle" font-family="Impact, sans-serif" textLength="250" lengthAdjust="spacingAndGlyphs">1998</text></g>
+</svg>

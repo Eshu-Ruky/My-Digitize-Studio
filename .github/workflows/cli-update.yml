@@ -36,7 +36,7 @@ env:
   PIN_FILE: api/cli-version.txt
   # Real-engine samples from api/scripts/smoke_real_engine.py: artwork, 3D puff
   # lettering, plain lettering, and white thread.
-  SMOKE_CASES: std_svg puff_svg text_only puff_text wolf
+  SMOKE_CASES: std_svg puff_svg text_only puff_text wolf redraw
 
 jobs:
   update:

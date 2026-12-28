@@ -7,6 +7,10 @@ customer's picture, checks that the redraw still matches, and sews the
 redraw's clean shapes instead of tracing the noisy original. How the worker uses it is described in
 `ARCHITECTURE.md`, "AI redraw".
 
+Model Studio (voidhats.com, another Google project) can use the same service:
+`bash deploy/google/vectorizer.sh share cap-model-519102 us-east1 cap-studio-inkstitch`
+gives its API permission and the address. There is one GPU and one bill, here.
+
 It is **off** until someone runs `bash deploy/google/vectorizer.sh on`. Merging
 or deploying the rest of the site never builds or starts it.
 
@@ -46,6 +50,9 @@ the first run on an L4, these are estimates, not measurements:
 * **Driver.** The PyTorch 2.6 wheel brings CUDA 12.4 libraries; Cloud Run's
   NVIDIA driver (580, CUDA 13) is newer, which is the supported direction.
 
+`bash deploy/google/vectorizer.sh test` sends one picture and prints how long the
+model took: run it first after `on`.
+
 ## Try it without a GPU
 
 ```bash
@@ -68,4 +75,4 @@ The model's code comes from Hugging Face and runs with
 no access to the database, the files or the secrets, has the weights baked in
 at a fixed revision, and is told never to go online at run time. It is
 private: only the stitch worker's account may call it. The SVG it returns is
-treated as untrusted and cleaned before use (`api/app/services/redraw_svg.py`).
+treated as untrusted and cleaned before use, by the CLI's `artwork redraw`.

@@ -2,7 +2,7 @@
 
 Ink/Stitch ships about 140 fonts that were digitized by hand: every letter is
 already satin columns with underlay, so they sew cleaner than letters planned
-from an outline. The AI redraw (`redraw_svg.py`) knows what each line of
+from an outline. The AI redraw (`redraw.py`) knows what each line of
 lettering says and where the customer's own letters are, so each line can be
 tried in every font that sews at that size and the closest kept.
 
@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .redraw_svg import LetteringLine
+from .redraw import LetteringLine
 
 log = logging.getLogger(__name__)
 
