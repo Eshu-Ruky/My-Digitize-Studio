@@ -745,3 +745,34 @@ test('shows one color at a time, copies stitch settings and shortens jumps', asy
   await seq.getByRole('button', { name: 'Shorten jumps' }).click();
   await expect(page.locator('.toast').last()).toContainText(/jumps/i);
 });
+
+test('density map, turning the hoop and DXF drawings', async ({ page }) => {
+  await openSample(page);
+  const menu = page.getByRole('button', { name: 'Design menu' });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Density map' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Density map' });
+  await expect(dlg.getByRole('img', { name: 'Density map of the design' })).toBeVisible();
+  await expect(dlg.getByRole('status')).toContainText(/dense|density|evenly/i);
+  await page.keyboard.press('Escape');
+
+  // Turn the hoop: width and height swap, and turning back restores them.
+  const turn = page.getByRole('button', { name: 'Turn the hoop 90°' });
+  await turn.click();
+  await expect(page.getByRole('button', { name: /Hoop turned 90°/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /Hoop turned 90°/ }).click();
+  await expect(turn).toHaveAttribute('aria-pressed', 'false');
+
+  // A DXF drawing: a closed square and a circle become fills, a line becomes a run.
+  const dxf = [
+    '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'LWPOLYLINE', '90', '4', '70', '1', '10', '0', '20', '0', '10', '30', '20', '0', '10', '30', '20', '30', '10', '0', '20', '30',
+    '0', 'CIRCLE', '62', '1', '10', '50', '20', '15', '40', '10',
+    '0', 'LINE', '10', '0', '20', '40', '11', '60', '21', '40',
+    '0', 'ENDSEC', '0', 'EOF',
+  ].join('\n');
+  await menu.click();
+  await chooseFile(page, () => page.getByRole('menuitem', { name: /Import artwork/ }).click(), { name: 'plate.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+  await expect(page.locator('.toast').last()).toContainText('Imported 3 objects from plate.dxf');
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { searchDesigns, type DesignSort } from '../storage/search';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { PageFooter, PageHeader } from '../components/PageChrome';
@@ -124,6 +125,7 @@ export function Home() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<DesignSort>('recent');
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => {
@@ -174,8 +176,8 @@ export function Home() {
   };
 
   const filtered = useMemo(
-    () => (projects ?? []).filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())),
-    [projects, query],
+    () => searchDesigns(projects ?? [], query, sort),
+    [projects, query, sort],
   );
 
   const remove = async (p: ProjectSummary) => {
@@ -237,8 +239,23 @@ export function Home() {
             <label className="search">
               <Icon name="search" small />
               <span className="sr-only">Search designs</span>
-              <input placeholder="Search designs" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input
+                placeholder="Search designs"
+                title="Name, thread color or number. Also <100mm, >80mm, <5000 or >10k (stitches)."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
             </label>
+            {(projects?.length ?? 0) > 1 && (
+              <select className="sort-select" aria-label="Sort designs" value={sort} onChange={(e) => setSort(e.target.value as DesignSort)}>
+                <option value="recent">Newest first</option>
+                <option value="name">By name</option>
+                <option value="most-stitches">Most stitches</option>
+                <option value="fewest-stitches">Fewest stitches</option>
+                <option value="largest">Largest</option>
+                <option value="smallest">Smallest</option>
+              </select>
+            )}
           </div>
           {projects === null ? null : projects.length === 0 ? (
             <div className="empty-recent">

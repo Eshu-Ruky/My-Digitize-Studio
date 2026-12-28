@@ -142,6 +142,22 @@ test.describe('drawing tools', () => {
     await expect(page.locator('#partorder')).toHaveValue('center');
   });
 
+  test('lettering splits into letters that can each take a color', async ({ page }) => {
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const c = await canvasCenter(page);
+    await page.mouse.click(c.x, c.y);
+    const inline = page.getByLabel('Edit text');
+    await expect(inline).toBeFocused();
+    await page.keyboard.type('HI');
+    await page.keyboard.press('Enter');
+    await expect(inline).toHaveCount(0);
+    await page.getByRole('button', { name: /^More lettering/ }).click();
+    await page.getByRole('button', { name: 'Split into letters (to color them separately)' }).click();
+    await expect(page.locator('.toast').last()).toContainText(/Split into \d+ parts/);
+    await expect(page.locator('.row', { hasText: '· part 2' })).toHaveCount(1);
+  });
+
   test('lettering takes several lines with Shift+Enter, then aligns and spaces them', async ({ page }) => {
     await newEmptyDesign(page);
     await page.keyboard.press('t');

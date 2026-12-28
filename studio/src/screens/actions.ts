@@ -1,5 +1,6 @@
 import { backgroundEngine } from '../engine/client';
 import { importSvg } from '../importers/svg';
+import { dxfToSvg } from '../importers/dxf';
 import { ARTWORK_ACCEPT, artworkKind, loadImage, pickFile, projectFromStitchFile, readAsBytes, readAsDataUrl, readAsText, STITCH_FILE_ACCEPT } from '../importers/files';
 import { svgHasPicture, svgPictureToPng } from '../importers/svgPicture';
 import { createProject, newId, parseProjectJson } from '../model/project';
@@ -75,12 +76,17 @@ export async function projectFromFile(file: File): Promise<{ project: Project; n
       const res = importSvg(text, { hoop: p.hoop, threads: p.threads });
       return { project: { ...p, threads: res.threads, objects: res.objects } };
     }
+    case 'dxf': {
+      const p = base();
+      const res = importSvg(dxfToSvg(await readAsText(file)), { hoop: p.hoop, threads: p.threads });
+      return { project: { ...p, threads: res.threads, objects: res.objects } };
+    }
     case 'raster': {
       // Images open in the tracer once the editor loads (trace, or use as a backdrop).
       return { project: base(), traceSource: await readAsDataUrl(file) };
     }
     default:
-      throw new Error('Unsupported file. Use an SVG, PNG, JPG, a stitch file (DST, PES, PEC, JEF, EXP, VP3, XXX) or a .xtatami design.');
+      throw new Error('Unsupported file. Use an SVG, DXF, PNG, JPG, a stitch file (DST, PES, PEC, JEF, EXP, VP3, XXX) or a .xtatami design.');
   }
 }
 

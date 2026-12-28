@@ -489,3 +489,8 @@
 .te-find .input { flex: 1; min-width: 0; height: 28px; }
 .te-empty { grid-column: 1 / -1; margin: 6px 2px; }
 .te-stash { display: flex; justify-content: space-between; gap: 8px; }
+.density-map { display: flex; flex-direction: column; gap: 12px; min-width: min(560px, 80vw); }
+.density-canvas { width: 100%; max-height: 60vh; object-fit: contain; image-rendering: pixelated; background: var(--sb-bg-sunken, #f3f1ec); border-radius: var(--sb-r-lg); }
+.density-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
+.density-legend li { display: flex; align-items: center; gap: 6px; }
+.hoop-turn { justify-self: start; }

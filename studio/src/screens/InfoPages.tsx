@@ -98,7 +98,7 @@ export function HelpPage() {
             pull compensation for you.
           </li>
           <li>
-            Choose <b>Import artwork…</b> and pick an SVG. Each filled shape becomes a tatami fill, each line becomes a run stitch, and thick strokes become satin
+            Choose <b>Import artwork…</b> and pick an SVG (or a DXF drawing from a CAD program, which keeps its real size). Each filled shape becomes a tatami fill, each line becomes a run stitch, and thick strokes become satin
             columns. Colors come from the SVG.
           </li>
           <li>Select an object to change its stitch type (Run, Satin, Tatami, Contour), angle, density and stitch length in the Properties panel.</li>
@@ -148,6 +148,8 @@ export function HelpPage() {
           <dd>Advanced → <b>Shortest stitch</b> merges tiny stitches; <b>Sew the line</b> (runs) goes there and back, or there, back and there, for bolder lines; <b>Saved style</b> keeps a set of settings under a name and applies it in one click; <b>Fill in the holes</b> closes a shape's holes. Design → <b>Trims</b> sets how long a jump must be before the thread is cut.</dd>
           <dt>Specialty stitches</dt>
           <dd>Shapes tool → <b>Eyelet</b> (a satin ring round a hole) or <b>Buttonhole</b> (two satin bars and a bar tack at each end); cut them open after sewing. Satin columns have <b>Satin style</b>: open zigzag, S-stitch, swirl or fur, plus <b>Auto spacing</b> that follows the width. Tatami <b>Texture</b> adds embossed diamonds, basket weave and scales. Run <b>Style → Couching</b> zigzags over a cord laid on the line. Advanced → <b>Second underlay</b> adds another underlay pass.</dd>
+          <dt>Checking and organising</dt>
+          <dd>Design menu → <b>Density map</b> colours the design by how tightly it is stitched, so packed spots show in red before you sew. Design → <b>Turn the hoop 90°</b> for a wide design: the machine file is turned back so it sews in the hoop as the machine holds it; hoop the garment sideways. <b>More lettering → Split into letters</b> makes each letter its own object, so each can take a colour. On Home, search finds designs by name, thread colour or number, and by size or stitches (for example <code>&lt;100mm</code> or <code>&gt;10k</code>), and the list can be sorted.</dd>
           <dt>Slant and envelope</dt>
           <dd>Arrange → <b>Slant and envelope</b> leans shapes sideways or bends them in an arch, valley, bulge, pinch, wave, flag, rise, fall, peak, bridge or cone. Lettering has the same shapes under Warp, and <b>More lettering</b> adds Slant, letters top to bottom, and the order the letters are sewn in.</dd>
         </dl>

@@ -102,7 +102,7 @@ export interface EditorState {
   dirtyIds: string[];
   saveState: 'saved' | 'saving';
   sim: SimState;
-  dialog: null | 'export' | 'auto-digitize' | 'lettering' | 'shortcuts' | 'library' | 'mockup';
+  dialog: null | 'export' | 'auto-digitize' | 'lettering' | 'shortcuts' | 'library' | 'mockup' | 'density';
   /** Image the tracer opens with (a data URL), when it was opened from an import. */
   traceSource: string | null;
   warningsOpen: boolean;
@@ -158,6 +158,8 @@ export interface EditorState {
   envelopeSelected(warp: TextWarp | 'globe', amount: number): void;
   /** Fill in the holes of shapes. */
   fillHolesIn(ids: string[]): void;
+  /** Lettering becomes one object per letter (grouped), so parts can take other colours. */
+  splitIntoLetters(id: string): number;
   setGrid(patch: Partial<GridPrefs>): void;
   setShapeKind(k: 'rect' | 'ellipse' | 'eyelet' | 'buttonhole'): void;
   setFillMode(m: 'draw' | 'area'): void;
@@ -495,6 +497,31 @@ export const useEditor = create<EditorState>((set, get) => {
 
     fillHolesIn(ids) {
       mapSelected(ids, fillHoles);
+    },
+
+    splitIntoLetters(id) {
+      const o = get().project?.objects.find((x) => x.id === id);
+      if (!o || o.locked || o.geometry.kind !== 'compound' || o.geometry.parts.length < 2) return 0;
+      const parts = o.geometry.parts;
+      const group = newId('g');
+      const letters: StitchObject[] = parts.map((part, i) => ({
+        ...structuredClone(o),
+        id: newId('o'),
+        name: `${o.name} · part ${i + 1}`,
+        geometry: { kind: 'compound', parts: [part] },
+        text: undefined,
+        kept: undefined,
+        entry: undefined,
+        exit: undefined,
+        group,
+      }));
+      get().update((p) => {
+        const at = p.objects.findIndex((x) => x.id === id);
+        if (at < 0) return p;
+        return { ...p, objects: [...p.objects.slice(0, at), ...letters, ...p.objects.slice(at + 1)] };
+      });
+      get().select(letters.map((x) => x.id));
+      return letters.length;
     },
 
     setParams(ids, params, key) {

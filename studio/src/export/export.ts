@@ -6,10 +6,12 @@ import { getFabric, getMachine, hoopLabel, THREAD_CHARTS } from '../presets';
 import { orderLine, sewingOrder } from './print';
 
 export function planToPattern(project: Project, plan: StitchPlan): StitchPattern {
+  // A hoop turned on screen: turn the stitches back a quarter turn for the machine.
+  const turned = !!project.hoopTurned;
   return {
     name: project.name,
-    xs: plan.xs,
-    ys: plan.ys,
+    xs: turned ? Int32Array.from(plan.ys) : plan.xs,
+    ys: turned ? plan.xs.map((x) => -x) : plan.ys,
     cmds: plan.cmds,
     threads: plan.colorBlocks.map((id) => {
       const t = project.threads.find((x) => x.id === id);

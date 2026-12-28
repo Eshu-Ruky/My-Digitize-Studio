@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { objectsBounds } from '../model/transform';
 import type { Project } from '../model/types';
 
 export interface ProjectRecord {
@@ -15,6 +16,10 @@ export type ProjectSummary = Omit<ProjectRecord, 'project'> & {
   hoop: { width: number; height: number };
   isStitchFile: boolean;
   fileName?: string;
+  /** Design size in 0.1 mm (its objects' bounds), when it has any. */
+  size?: { w: number; h: number };
+  /** Thread names and numbers, for search. */
+  threads?: string[];
 };
 
 interface Schema extends DBSchema {
@@ -77,6 +82,11 @@ export async function loadProject(id: string): Promise<Project | null> {
   return rec?.project ?? null;
 }
 
+function sizeOf(p: Project): { w: number; h: number } | undefined {
+  const b = objectsBounds(p.objects.filter((o) => o.visible));
+  return b ? { w: b.maxX - b.minX, h: b.maxY - b.minY } : undefined;
+}
+
 export async function listProjects(): Promise<ProjectSummary[]> {
   const d = await db();
   const all = await d.getAll('projects');
@@ -91,6 +101,8 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       hoop: r.project.hoop,
       isStitchFile: r.project.source === 'stitch-file',
       fileName: r.project.sourceFileName,
+      size: sizeOf(r.project),
+      threads: r.project.threads.map((t) => [t.name, t.chartCode, t.hex].filter(Boolean).join(' ')),
     }));
 }
 

@@ -250,3 +250,29 @@ describe('editor store', () => {
     expect(s().saveState).toBe('saving');
   });
 });
+
+describe('split into letters', () => {
+  it('makes one object per part, grouped, so each can take its own colour', () => {
+    const word: StitchObject = {
+      ...square('word', 0),
+      geometry: {
+        kind: 'compound',
+        parts: [
+          { points: [[0, 0], [100, 0], [100, 100], [0, 100]], holes: [] },
+          { points: [[200, 0], [300, 0], [300, 100], [200, 100]], holes: [] },
+          { points: [[400, 0], [500, 0], [500, 100], [400, 100]], holes: [] },
+        ],
+      },
+    };
+    s().addObjects([word]);
+    const before = s().project!.objects.length;
+    expect(s().splitIntoLetters('word')).toBe(3);
+    const objs = s().project!.objects;
+    expect(objs.length).toBe(before + 2);
+    const parts = objs.filter((o) => o.name.startsWith('word · part'));
+    expect(parts).toHaveLength(3);
+    expect(new Set(parts.map((o) => o.group)).size).toBe(1);
+    s().undo();
+    expect(s().project!.objects.length).toBe(before);
+  });
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { ParamRow, SegmentedControl, Select, Spinner, Switch } from '../../components/ui';
+import { ParamRow, SegmentedControl, Select, Spinner, Switch, toast } from '../../components/ui';
 import { geometryBounds } from '../../engine/geom';
 import { ensureCssFont, fontDisplayName, isGoogleFont, loadCatalog, nearestWeight, type FontEntry } from '../../importers/fontCatalog';
 import { fontMetrics, lineStep, loadSpecFont, textLetters, textLines } from '../../importers/lettering';
@@ -376,6 +376,19 @@ function LetteringMore({ o, apply }: { o: StitchObject; apply(patch: Partial<Tex
               </label>
               <Switch id="vertical" label="Letters top to bottom" checked={!!spec.vertical} onChange={(v) => void apply({ vertical: v || undefined }, 'vertical')} />
             </div>
+          )}
+          {o.geometry.kind === 'compound' && o.geometry.parts.length > 1 && !o.locked && (
+            <button
+              type="button"
+              className="btn small"
+              title="Each letter becomes its own object (grouped), so you can give part of the lettering another color. The text can no longer be edited."
+              onClick={() => {
+                const n = s.splitIntoLetters(o.id);
+                if (n) toast(`Split into ${n} parts. Click one, then pick a thread for it.`);
+              }}
+            >
+              Split into letters (to color them separately)
+            </button>
           )}
           {o.type === 'satin' && (
             <div className="prop-grid two">

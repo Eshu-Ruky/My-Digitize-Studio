@@ -78,7 +78,8 @@ export function ExportDialog({ onClose }: { onClose(): void }) {
       const img = designImage(project, plan, 8);
       const picture = img ? await (await fetch(img.url)).blob() : null;
       const sections = splitting ? split!.sections.map((sec) => {
-        const sp = sectionProject(project, split!, sec, hoopFor!);
+        // A section for another (upright) hoop is not turned.
+        const sp = { ...sectionProject(project, split!, sec, hoopFor!), hoopTurned: hoopFor === project.hoop ? project.hoopTurned : undefined };
         return { project: sp, plan: generatePlan(sp) };
       }) : [];
       const next = await exportToSite(encodeFormat('VP3', project, plan), picture, base, format, {

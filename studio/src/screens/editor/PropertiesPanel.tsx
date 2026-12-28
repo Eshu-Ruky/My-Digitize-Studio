@@ -1127,9 +1127,19 @@ export function DesignSection() {
             ]}
             onChange={(v) => {
               const h = HOOPS.find((x) => x.id === v);
-              if (h) s.setProjectFields({ hoop: { id: h.id, width: h.width, height: h.height } });
+              if (h) s.setProjectFields({ hoop: { id: h.id, width: h.width, height: h.height }, hoopTurned: undefined });
             }}
           />
+          <span />
+          <button
+            type="button"
+            className={`toggle-chip hoop-turn${project.hoopTurned ? ' on' : ''}`}
+            aria-pressed={!!project.hoopTurned}
+            title="For a wide design: the hoop turns a quarter on screen, and the machine file is turned back so it sews in the hoop as the machine holds it. Hoop the garment sideways."
+            onClick={() => s.setProjectFields({ hoop: { ...project.hoop, width: project.hoop.height, height: project.hoop.width }, hoopTurned: !project.hoopTurned || undefined })}
+          >
+            {project.hoopTurned ? 'Hoop turned 90° (turn back)' : 'Turn the hoop 90°'}
+          </button>
           <label htmlFor="fabric" className="prop-label">
             Fabric
           </label>

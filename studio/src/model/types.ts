@@ -275,6 +275,11 @@ export interface Project {
   basting?: boolean;
   /** Moves longer than this cut the thread (0.1 mm). Default 3 mm. */
   trimAbove?: number;
+  /**
+   * The hoop is turned 90° on screen (its width and height are swapped) for a wide design.
+   * Machine files are turned back, so the design sews in the hoop as the machine holds it.
+   */
+  hoopTurned?: boolean;
   /** Machine speed used for sew-time estimates (stitches per minute). */
   spm?: number;
   /** 'stitch-file' projects come from an opened DST/PES: recolor only. */

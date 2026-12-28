@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from '../../components/ui';
+import { dxfToSvg } from '../../importers/dxf';
 import { artworkKind, pickFile, readAsDataUrl, readAsText, ARTWORK_ACCEPT } from '../../importers/files';
 import { svgHasPicture, svgPictureToPng } from '../../importers/svgPicture';
 import { importSvg } from '../../importers/svg';
@@ -16,6 +17,7 @@ import { BackdropPanel } from './BackdropPanel';
 import { Canvas } from './Canvas';
 import { ExportDialog } from './ExportDialog';
 import { MockupDialog } from './MockupDialog';
+import { DensityMapDialog } from './DensityMapDialog';
 import { useAutosave, useEditorKeyboard, useEngine } from './hooks';
 import { DesignSection, PropertiesPanel, ToolOptions } from './PropertiesPanel';
 import { RulerX, RulerY } from './Rulers';
@@ -130,11 +132,11 @@ function EditorShell() {
         const kind = artworkKind(file.name, file.type);
         const st = useEditor.getState();
         const p = st.project!;
-        const text = kind === 'svg' ? await readAsText(file) : '';
+        const text = kind === 'svg' ? await readAsText(file) : kind === 'dxf' ? dxfToSvg(await readAsText(file)) : '';
         if (kind === 'svg' && svgHasPicture(text)) {
           // An SVG that only wraps a picture: trace the picture.
           st.openTracer(await readAsDataUrl(await svgPictureToPng(file)));
-        } else if (kind === 'svg') {
+        } else if (kind === 'svg' || kind === 'dxf') {
           const res = importSvg(text, { hoop: p.hoop, threads: p.threads });
           st.addObjects(res.objects, res.threads);
           if (st.view === 'artwork') st.setView('objects');
@@ -145,7 +147,7 @@ function EditorShell() {
         } else if (kind === 'stitch' || kind === 'project') {
           await openAsNewProject(file);
         } else {
-          toast('Unsupported file. Use an SVG, PNG or JPG.', 'error');
+          toast('Unsupported file. Use an SVG, DXF, PNG or JPG.', 'error');
         }
       } catch (e) {
         toast(e instanceof Error ? e.message : String(e), 'error');
@@ -221,6 +223,7 @@ function EditorShell() {
       <StatusBar />
       {dialog === 'export' && plan && <ExportDialog onClose={() => s.setDialog(null)} />}
       {dialog === 'mockup' && plan && <MockupDialog onClose={() => s.setDialog(null)} />}
+      {dialog === 'density' && plan && <DensityMapDialog onClose={() => s.setDialog(null)} />}
       {dialog === 'auto-digitize' && <AutoDigitizeDialog onClose={() => s.setDialog(null)} />}
       {dialog === 'library' && <LibraryDialog onClose={() => s.setDialog(null)} />}
     </div>
