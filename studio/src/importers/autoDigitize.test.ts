@@ -3,7 +3,7 @@ import { geometryBounds } from '../engine/geom';
 import { generatePlan } from '../engine/plan';
 import sample from '../model/harbor-club-badge.tatami.json';
 import type { Project } from '../model/types';
-import { autoDigitize, backgroundLabel, hasTransparency, quantize, suggestColorCount, traceMask, unmix, type RasterImage } from './autoDigitize';
+import { autoDigitize, backgroundLabel, hasTransparency, groupColors, quantize, suggestColorCount, traceMask, unmix, type RasterImage } from './autoDigitize';
 import { luminance, marchingSquares, otsu, ringArea, traceField } from './trace';
 
 type RGB = [number, number, number];
@@ -336,5 +336,28 @@ describe('logo colors', () => {
     ]);
     expect(suggestColorCount(blues)).toBe(2);
     expect(quantize(blues, 4).palette).toHaveLength(2);
+  });
+});
+
+describe('sewing order of traced colors', () => {
+  it('sews each color together when the shapes do not overlap', () => {
+    const sq = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]] as [number, number][];
+    const regions = [
+      { hex: '#000000', area: { outer: sq(0, 0, 50), holes: [] } },
+      { hex: '#FF9900', area: { outer: sq(100, 0, 40), holes: [] } },
+      { hex: '#000000', area: { outer: sq(200, 0, 30), holes: [] } },
+      { hex: '#FF9900', area: { outer: sq(300, 0, 20), holes: [] } },
+    ];
+    expect(groupColors(regions).map((r) => r.hex)).toEqual(['#000000', '#000000', '#FF9900', '#FF9900']);
+  });
+
+  it('keeps a detail after the larger shape it sits on', () => {
+    const sq = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]] as [number, number][];
+    const regions = [
+      { hex: '#FFFFFF', area: { outer: sq(0, 0, 100), holes: [] } },
+      { hex: '#FF0000', area: { outer: sq(20, 20, 30), holes: [] } },
+      { hex: '#FFFFFF', area: { outer: sq(30, 30, 10), holes: [] } },
+    ];
+    expect(groupColors(regions).map((r) => r.hex)).toEqual(['#FFFFFF', '#FF0000', '#FFFFFF']);
   });
 });

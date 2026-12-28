@@ -9,7 +9,7 @@
  * no fabric shows between neighbouring colors.
  */
 import { normalizeAreas } from '../engine/clip';
-import type { Area, P } from '../engine/geom';
+import { boundsOf, pointInRing, type Area, type P } from '../engine/geom';
 import { colorName, ensureThread, newId, normalizeHex, rgbToHex } from '../model/project';
 import type { Pt, StitchObject, Thread } from '../model/types';
 import { photoStitch } from './photoStitch';
@@ -482,6 +482,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
   }
   // Containers before what they contain: larger first. (With fill-under, details sew on top.)
   kept.sort((a, b) => b.size - a.size);
+  const ordered = groupColors(kept);
 
   let threads = o.threads;
   const counters = new Map<string, number>();
@@ -494,7 +495,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     }
     return out;
   };
-  const objects: StitchObject[] = kept.map((r) => {
+  const objects: StitchObject[] = ordered.map((r) => {
     const res = ensureThread(threads, r.hex);
     threads = res.threads;
     const perimeter = ringLength(r.area.outer) + r.area.holes.reduce((s, hl) => s + ringLength(hl), 0);
@@ -528,6 +529,47 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     preview: { width: w, height: h, data: preview },
     outlines,
   };
+}
+
+/** True when two traced shapes overlap (one's outline reaches into the other). */
+function regionsOverlap(a: Area, b: Area): boolean {
+  const A = boundsOf(a.outer);
+  const B = boundsOf(b.outer);
+  if (!A || !B || A.maxX < B.minX || B.maxX < A.minX || A.maxY < B.minY || B.maxY < A.minY) return false;
+  const reaches = (from: P[], into: P[]) => {
+    const step = Math.max(1, Math.floor(from.length / 64));
+    for (let i = 0; i < from.length; i += step) if (pointInRing(from[i], into)) return true;
+    return false;
+  };
+  return reaches(a.outer, b.outer) || reaches(b.outer, a.outer);
+}
+
+/**
+ * Sewing order with as few color changes as layering allows. Shapes come in largest first; a
+ * shape still sews after any larger one it overlaps, but shapes that don't touch are free to
+ * move, so all the letters of one color sew together instead of black, orange, black, orange.
+ */
+export function groupColors<T extends { hex: string; area: Area }>(regions: T[]): T[] {
+  const n = regions.length;
+  const before: number[][] = regions.map(() => []);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < j; i++) {
+      if (regions[i].hex !== regions[j].hex && regionsOverlap(regions[i].area, regions[j].area)) before[j].push(i);
+    }
+  }
+  const done = new Array<boolean>(n).fill(false);
+  const ready = (j: number) => !done[j] && before[j].every((i) => done[i]);
+  const out: T[] = [];
+  let hex = n ? regions[0].hex : '';
+  while (out.length < n) {
+    let next = -1;
+    for (let j = 0; j < n && next < 0; j++) if (ready(j) && regions[j].hex === hex) next = j;
+    if (next < 0) for (let j = 0; j < n && next < 0; j++) if (ready(j)) next = j;
+    done[next] = true;
+    hex = regions[next].hex;
+    out.push(regions[next]);
+  }
+  return out;
 }
 
 /**
