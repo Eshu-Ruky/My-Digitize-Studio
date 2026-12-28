@@ -21,14 +21,14 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from PIL import Image
 
 from ..catalog import FontCatalog, font_catalog, pricing_table
 from ..config import Settings, get_settings
 from ..pricing import quote
-from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
+from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store, now_iso
 from . import ai_vectorizer, redraw_svg, stitch_decisions, stitch_fonts, svg_colors
 from .lettering_check import check_lettering
 from .light_thread import (MARKERS, is_light, marker_mask, restore_light_threads,
@@ -323,8 +323,10 @@ class DigitizeResult:
 
 class Digitizer:
     def __init__(self, spec: JobSpec, ws: Workspace, runner: CliRunner, inkscape_bin: str = "inkscape",
-                 settings: Settings | None = None):
+                 settings: Settings | None = None, on_stage: Callable[[str], None] | None = None):
         self.spec, self.ws, self.cli, self.inkscape_bin = spec, ws, runner, inkscape_bin
+        # told the name of each stage of run() as it starts (the customer's progress bar)
+        self.on_stage = on_stage
         # only the AI redraw needs settings (the service address and the fonts folder)
         self.settings = settings
         self.redraw_used = False
@@ -1173,19 +1175,29 @@ class Digitizer:
         return bundle if bundle.exists() else None
 
     # -- orchestration -------------------------------------------------------
+    def _stage(self, name: str) -> None:
+        if self.on_stage is not None:
+            self.on_stage(name)
+
     def run(self) -> DigitizeResult:
+        self._stage("read")
         art_size = self.prepare_document()
         self.set_context()
+        self._stage("stitches")
         self.assign_stitches()
         art_satins = self._ids("satin_column") if self.spec.puff and self.spec.artwork else []
         text_ids = self.add_text(art_size)
+        self._stage("order")
         self.order_and_trim()
         self.overlap_colours()
         if self.spec.puff:
             self.apply_puff(text_ids, art_satins)
+        self._stage("check")
         findings = self.check()
         self.verify_threads()          # before the preview: it may add trims
+        self._stage("preview")
         png, stats = self.preview()
+        self._stage("files")
         primary, exported = self.export()
         metadata = build_metadata(self.spec, stats, exported, findings)
         if self.strays is not None:
@@ -1256,6 +1268,49 @@ def _timing(waited: float | None, started: float, preview_at: float | None = Non
             "preview_seconds": now if preview_at is None else preview_at, "job_seconds": now}
 
 
+# The stages of Digitizer.run, in order, as the customer's progress bar names them.
+STAGES = ("read", "stitches", "order", "check", "preview", "files")
+
+
+class ProgressReporter:
+    """Writes the stage a job is on to its row as `progress`, so the site can show a bar that
+    follows the real work: {"started_at", "stage", "stage_started_at", "done": [{"stage",
+    "seconds"}], "finished_at"}. Times are this server's clock; GET /jobs/{id} sends
+    `server_time` with them. A progress write that fails is only logged: it never costs the job."""
+
+    def __init__(self, store: Store, job_id: str):
+        self.store, self.job_id = store, job_id
+        self.started_at = now_iso()
+        self.done: list[dict] = []
+        self.stage: str | None = None
+        self._since = time.monotonic()
+
+    def _write(self, extra: dict | None = None) -> None:
+        try:
+            self.store.update_job(self.job_id, {"progress": {
+                "started_at": self.started_at, "stage": self.stage,
+                "stage_started_at": now_iso(), "done": list(self.done), **(extra or {})}})
+        except Exception:
+            log.exception("progress write failed for %s", self.job_id)
+
+    def _close(self) -> None:
+        if self.stage is not None:
+            self.done.append({"stage": self.stage, "seconds": round(time.monotonic() - self._since, 1)})
+
+    def start(self, stage: str) -> None:
+        if any(d["stage"] == stage for d in self.done) or stage == self.stage:
+            self.done = []          # the job is being run again from the top
+        else:
+            self._close()
+        self.stage, self._since = stage, time.monotonic()
+        self._write()
+
+    def finish(self) -> None:
+        self._close()
+        self.stage = None
+        self._write({"finished_at": now_iso()})
+
+
 def _slots(settings: Settings) -> threading.BoundedSemaphore:
     global _job_slots
     if _job_slots is None:
@@ -1280,8 +1335,9 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
                 return
             store.update_job(job_id, {"status": "processing", "error_message": None})
             waited = _seconds_since(job.get("created_at"))
+            progress = ProgressReporter(store, job_id)
             spec = build_spec(job, ws, catalog, settings.fonts_dir)
-            digitizer = Digitizer(spec, ws, runner, settings.inkscape_bin, settings)
+            digitizer = Digitizer(spec, ws, runner, settings.inkscape_bin, settings, progress.start)
             try:
                 result = digitizer.run()
             except DigitizeError as exc:
@@ -1294,7 +1350,7 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
                                    "note": f"failed with the redraw, running again without it: "
                                            f"{(exc.detail or exc.customer_message)[:300]}"})
                 ws.start_over()
-                result = Digitizer(spec, ws, runner, settings.inkscape_bin).run()
+                result = Digitizer(spec, ws, runner, settings.inkscape_bin, on_stage=progress.start).run()
 
             preview = watermark_png(result.preview_png.read_bytes(), f"PREVIEW · {settings.brand_name}")
             preview_key = f"{job_id}/preview.png"
@@ -1305,6 +1361,7 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
                          "application/octet-stream")
             q = quote(pricing_table(), width_mm=spec.width_mm, height_mm=spec.height_mm,
                       mode=spec.mode, vectorize_upgrade=spec.vectorize_upgrade)
+            progress.finish()
             store.update_job(job_id, {
                 "status": "preview_ready",
                 "stitch_metadata": {**result.metadata, "warnings": result.warnings, "bundle_pending": True},

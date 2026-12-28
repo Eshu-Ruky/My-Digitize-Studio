@@ -1,0 +1,242 @@
+/*
+ * The upload's progress: the bar and step list (also on the preview page while it waits),
+ * and the window that shows them over the home page.
+ */
+
+/* ---------- Bar and steps ---------- */
+.progress-bar {
+  position: relative;
+  height: 0.8rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-soft);
+}
+.progress-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background:
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.28) 0 8px, transparent 8px 16px) 0 0 / 22.63px 100%,
+    var(--color-orange);
+  transition: width 0.5s linear;
+  animation: progress-stripes 0.9s linear infinite;
+}
+@keyframes progress-stripes { to { background-position: 22.63px 0, 0 0; } }
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: none;
+  margin-top: 0.55rem;
+  font-size: 0.8125rem;
+  color: var(--color-ink-2);
+}
+.progress-meta b { font-size: 0.9375rem; color: var(--color-ink); }
+.progress-steps {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.progress-steps li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.7rem;
+  padding: 0.4rem 0;
+  line-height: 1.35;
+  color: var(--color-muted);
+}
+.progress-dot {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 2px solid var(--color-rule);
+  border-radius: 50%;
+  color: var(--color-paper);
+}
+.progress-steps li[data-state="done"] { color: var(--color-ink); }
+.progress-steps li[data-state="done"] .progress-dot { border-color: var(--color-ink); background: var(--color-ink); }
+.progress-steps li[data-state="now"] { color: var(--color-ink); font-weight: 600; }
+.progress-steps li[data-state="now"] .progress-dot {
+  border-color: var(--color-orange);
+  border-right-color: transparent;
+  animation: progress-spin 0.9s linear infinite;
+}
+@keyframes progress-spin { to { transform: rotate(360deg); } }
+.progress-note { display: block; margin-top: 0.1rem; font-size: 0.8125rem; font-weight: 400; color: var(--color-muted); }
+.progress-time { font-size: 0.75rem; color: var(--color-muted); }
+.progress-tip {
+  max-width: none;
+  margin-top: 0.9rem;
+  border-left: 3px solid var(--color-orange);
+  border-radius: 12px;
+  background: var(--color-orange-wash);
+  padding: 0.75rem 0.9rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--color-orange-deep);
+}
+
+/* ---------- The window ---------- */
+.progress-dialog {
+  width: min(56rem, calc(100vw - 1.5rem));
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  margin: auto;
+  overflow: auto;
+  border: 0;
+  border-radius: 22px;
+  background: var(--color-paper);
+  padding: 0;
+  color: var(--color-ink);
+  box-shadow: 0 40px 100px -20px rgb(0 0 0 / 0.5);
+}
+.progress-dialog::backdrop { background: rgb(17 19 21 / 0.45); backdrop-filter: blur(5px); }
+.progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--color-rule);
+  padding: 0.9rem 1.1rem;
+}
+.progress-file {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.progress-summary { font-size: 0.8125rem; color: var(--color-muted); }
+.progress-body { display: grid; grid-template-columns: minmax(0, 1fr); }
+.progress-canvas {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--color-rule);
+  background: #FBFAF8;
+  padding: 1.25rem;
+}
+.progress-canvas > * { min-width: 0; max-width: 100%; }
+@media (max-width: 51.999rem) {
+  .progress-head .btn-secondary { min-height: 2.75rem; padding-inline: 0.9rem; font-size: 0.875rem; }
+}
+.progress-side { padding: 1.25rem 1.1rem 1.4rem; }
+.progress-title { font-family: var(--font-display); font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.progress-side .progress { margin-top: 1rem; }
+@media (min-width: 52rem) {
+  .progress-head { padding: 1.1rem 1.45rem; }
+  .progress-body { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
+  .progress-canvas { border-right: 1px solid var(--color-rule); border-bottom: 0; padding: 1.75rem; min-height: 27rem; }
+  .progress-side { padding: 1.5rem 1.7rem 1.75rem; }
+}
+
+/* The customer's own artwork in a hoop. Above the needle line it is in full colour, below
+   it is faint: the line comes down as the bar fills. */
+.progress-hoop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(10rem, 50vw);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  /* plain cloth, a shade off white so white artwork still shows */
+  background: #E9ECEF;
+  box-shadow: 0 0 0 9px #D9D4CB, 0 0 0 11px #BDB6AA, 0 18px 30px -10px rgb(0 0 0 / 0.35);
+}
+@media (min-width: 52rem) { .progress-hoop { width: 17rem; } }
+.progress-hoop img {
+  width: 68%;
+  height: 68%;
+  object-fit: contain;
+  -webkit-mask-image: linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / 0.22) 0 0);
+  mask-image: linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / 0.22) 0 0);
+  -webkit-mask-size: 100% var(--sewn), 100% 100%;
+  mask-size: 100% var(--sewn), 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+.progress-hoop-name {
+  max-width: 80%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.progress-needle {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: calc(16% + 0.68 * var(--sewn));
+  border-top: 2px dashed var(--color-orange);
+  transition: top 0.5s linear;
+}
+.progress-caption { max-width: 22rem; text-align: center; font-size: 0.8125rem; color: var(--color-muted); }
+.progress-preview { width: 100%; max-height: 15rem; object-fit: contain; border-radius: 14px; }
+@media (min-width: 52rem) { .progress-preview { max-height: 22rem; } }
+
+/* ---------- Finished ---------- */
+.progress-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 8px;
+  background: var(--color-ink);
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-paper);
+}
+.progress-badge i { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--color-orange); }
+.progress-figures { margin: 1rem 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.progress-figures > div { min-width: 0; border-radius: 12px; background: var(--color-soft); padding: 0.7rem 0.9rem; }
+.progress-figures dt {
+  font-family: var(--font-outlier);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.progress-figures dd { margin: 0.2rem 0 0; font-size: clamp(0.9rem, 4vw, 1.05rem); font-weight: 600; }
+
+/* ---------- Folded away: a button in the corner ---------- */
+.progress-chip {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  z-index: var(--z-toast);
+  display: inline-flex;
+  min-height: 3rem;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-ink);
+  padding: 0.5rem 1.1rem 0.5rem 0.9rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-paper);
+  box-shadow: 0 14px 30px -10px rgb(0 0 0 / 0.5);
+}
+/* clear of the order bar on phones and tablets */
+@media (max-width: 63.999rem) { .progress-chip { bottom: calc(5rem + env(safe-area-inset-bottom)); } }
+.progress-chip:focus-visible { outline: 2px solid var(--color-orange); outline-offset: 3px; }
+.progress-chip-spin {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid var(--color-orange);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: progress-spin 0.9s linear infinite;
+}
+.progress-chip-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--color-orange); }
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar i, .progress-needle { transition: none; animation: none; }
+}

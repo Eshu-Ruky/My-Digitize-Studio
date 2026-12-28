@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { AuthProvider } from "@/components/AuthProvider";
+import { DigitizeTracker } from "@/components/DigitizeTracker";
 import { Footer } from "@/components/Footer";
 import { Navbar } from "@/components/hero/Navbar";
 import { BRAND_NAME } from "@/lib/config";
@@ -25,9 +26,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[var(--z-toast)] focus:rounded-xl focus:bg-accent focus:px-4 focus:py-2 focus:text-accent-ink">
             Skip to content
           </a>
-          <Navbar />
-          <main id="main" className="flex-1">{children}</main>
-          <Footer />
+          <DigitizeTracker>
+            <Navbar />
+            <main id="main" className="flex-1">{children}</main>
+            <Footer />
+          </DigitizeTracker>
         </AuthProvider>
       </body>
     </html>

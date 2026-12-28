@@ -3,8 +3,10 @@ import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { DigitizeProgress, useProgressView } from "@/components/DigitizeProgress";
 import { StitchDetails } from "@/components/StitchDetails";
 import { useRouter } from "next/navigation";
+import { clockOffset } from "@/hooks/useJob";
 import { useOffer } from "@/hooks/useOffer";
 import { api, ApiError, type Job } from "@/lib/api";
 import { refreshSignIn, resendConfirmation } from "@/lib/firebase-account";
@@ -19,6 +21,8 @@ export default function PreviewPage() {
   const canceled = useSearchParams().get("canceled");
   const { user, ready, openAuth } = useAuth();
   const [job, setJob] = useState<Job | null>(null);
+  const [offset, setOffset] = useState(0);
+  const view = useProgressView(job, offset);
   const [error, setError] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
   const router = useRouter();
@@ -59,6 +63,7 @@ export default function PreviewPage() {
         const j = await api.getJob(jobId);
         if (stopped) return;
         setJob(j);
+        setOffset(clockOffset(j));
         setError(null);
         if (j.status === "queued" || j.status === "processing") timer = setTimeout(poll, POLL_MS);
       } catch (e) {
@@ -95,12 +100,11 @@ export default function PreviewPage() {
   if (!job || job.status === "queued" || job.status === "processing") {
     return (
       <Shell>
-        <div className="card p-8 text-center" role="status" aria-live="polite">
-          <p className="text-xl font-semibold">We&apos;re digitizing your design…</p>
-          <p className="mt-2 text-muted">This usually takes one to two minutes. You can leave this page open.</p>
-          <div className="mx-auto mt-6 h-2 w-64 overflow-hidden rounded bg-line">
-            <div className="h-full w-1/3 motion-safe:animate-pulse bg-navy" />
-          </div>
+        <div className="card mx-auto max-w-2xl p-6 sm:p-8">
+          <h2 className="text-xl font-bold">We&apos;re digitizing your design</h2>
+          <p className="mt-2 mb-5 text-muted">This usually takes one to two minutes. You can leave this page open.</p>
+          <DigitizeProgress view={view} mode={job?.mode} />
+          {error && <p role="alert" className="mt-3 text-sm font-semibold text-thread">{error}</p>}
         </div>
       </Shell>
     );
