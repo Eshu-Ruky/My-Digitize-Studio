@@ -122,6 +122,8 @@ export function HelpPage() {
           narrow ones into satin, dropping tiny specks. <b>Cross stitch</b> mode turns the image into a grid of crosses, and <b>Photo</b> mode shades it with
           rows of zigzag (in color, or mono with one thread). <b>Flash</b> makes a quick one-thread photo in a rectangle, oval or circle with a satin frame,
           and <b>One line</b> draws the photo as a single running line that never crosses itself. Brightness and contrast adjust any photo first.
+          Before tracing, <b>Clean up picture</b> lets you crop it and erase parts you don’t want sewn, and clicking a found color lets you merge it into
+          another color or leave it out.
         </p>
       </section>
 

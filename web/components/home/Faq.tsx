@@ -11,7 +11,7 @@ const QUESTIONS: { q: string; a: string }[] = [
     q: "What do designs cost after the first?",
     a: "You see the price of each later design beside its stitch preview, before you pay. Nothing is charged without your say-so.",
   },
-  { q: "How long does the preview take?", a: "Usually one to two minutes. You can leave the page open while the stitch engine works." },
+  { q: "How long does the preview take?", a: "Usually a few minutes. You can leave the page open while the stitch engine works." },
   {
     q: "What artwork suits 3D puff?",
     a: `Bold shapes and lettering whose strokes are 3 to 7 mm wide, from clean vector artwork. For a JPG or PNG you can add the Vectorize Artwork Upgrade.`,

@@ -9,7 +9,7 @@
  * no fabric shows between neighbouring colors.
  */
 import { normalizeAreas } from '../engine/clip';
-import type { Area, P } from '../engine/geom';
+import { boundsOf, pointInRing, type Area, type P } from '../engine/geom';
 import { colorName, ensureThread, newId, normalizeHex, rgbToHex } from '../model/project';
 import type { Pt, StitchObject, Thread } from '../model/types';
 import { photoStitch } from './photoStitch';
@@ -94,10 +94,17 @@ export function unmix(palette: RGB[], p: RGB): number {
   return best;
 }
 
-/** Reduce to at most `k` colors, each one a color that actually appears in the image. */
-export function quantize(img: RasterImage, k: number): Quantized {
+/** Two colors closer than this (≈ 14 RGB units) would sew as the same thread. */
+const SAME_THREAD = 9 * 14 * 14;
+
+interface ColorBins {
+  entries: { key: number; count: number; color: RGB }[];
+  binOf: Int32Array;
+  opaque: number;
+}
+
+function colorBins(img: RasterImage): ColorBins {
   const n = img.width * img.height;
-  const labels = new Int16Array(n).fill(-1);
   const bins = new Map<number, { count: number; sum: [number, number, number] }>();
   const binOf = new Int32Array(n).fill(-1);
   let opaque = 0;
@@ -117,14 +124,21 @@ export function quantize(img: RasterImage, k: number): Quantized {
       bin.sum[2] += b;
     } else bins.set(key, { count: 1, sum: [r, g, b] });
   }
-  if (!bins.size) return { palette: [], labels, width: img.width, height: img.height };
   const entries = [...bins.entries()]
     .map(([key, b]) => ({ key, count: b.count, color: [b.sum[0] / b.count, b.sum[1] / b.count, b.sum[2] / b.count] as RGB }))
     .sort((a, b) => b.count - a.count || a.key - b.key);
-  // Only colors with real coverage may seed or own a cluster; thin blends cannot.
+  return { entries, binOf, opaque };
+}
+
+/** Colors with real coverage; only these may seed or own a cluster (thin blends cannot). */
+function majorColors({ entries, opaque }: ColorBins) {
   const minCount = Math.max(1, opaque * 0.002);
   const major = entries.filter((e) => e.count >= minCount);
-  const pool = major.length ? major : entries.slice(0, 1);
+  return major.length ? major : entries.slice(0, 1);
+}
+
+/** Up to `k` distinct seed colors: never a blend of two chosen ones, never a near-copy of one. */
+function pickSeeds(pool: { count: number; color: RGB }[], k: number): RGB[] {
   const seeds: RGB[] = [pool[0].color];
   while (seeds.length < k) {
     let best = -1;
@@ -132,8 +146,10 @@ export function quantize(img: RasterImage, k: number): Quantized {
     pool.forEach((e, i) => {
       // A blend of two colors already chosen (an edge, or a smooth upscale) is not a color.
       if (seeds.length >= 2 && blendResidual(seeds, e.color) < BLEND_TOLERANCE) return;
-      const d = Math.sqrt(colorDist(seeds[nearest(seeds, e.color)], e.color));
-      const score = d * Math.sqrt(e.count);
+      const d2 = colorDist(seeds[nearest(seeds, e.color)], e.color);
+      // A slightly different shade of a chosen color is the same thread.
+      if (d2 < SAME_THREAD) return;
+      const score = Math.sqrt(d2) * Math.sqrt(e.count);
       if (score > bestScore) {
         bestScore = score;
         best = i;
@@ -142,6 +158,28 @@ export function quantize(img: RasterImage, k: number): Quantized {
     if (best < 0 || bestScore < 1e-6) break;
     seeds.push(pool[best].color);
   }
+  return seeds;
+}
+
+/**
+ * How many colors the picture really has (background included), for the Colors setting.
+ * A flat logo gets exactly its colors; a photo or a gradient is held to `max`.
+ */
+export function suggestColorCount(img: RasterImage, max = 8): number {
+  const bins = colorBins(img);
+  if (!bins.entries.length) return 2;
+  return Math.max(2, Math.min(max, pickSeeds(majorColors(bins), 12).length));
+}
+
+/** Reduce to at most `k` colors, each one a color that actually appears in the image. */
+export function quantize(img: RasterImage, k: number): Quantized {
+  const n = img.width * img.height;
+  const labels = new Int16Array(n).fill(-1);
+  const bins = colorBins(img);
+  const { entries, binOf } = bins;
+  if (!entries.length) return { palette: [], labels, width: img.width, height: img.height };
+  const pool = majorColors(bins);
+  const seeds = pickSeeds(pool, k);
   // Weighted k-means over the significant colors.
   let centers = seeds.map((c) => [...c] as RGB);
   for (let iter = 0; iter < 10; iter++) {
@@ -163,7 +201,7 @@ export function quantize(img: RasterImage, k: number): Quantized {
   }
   const real = mode.filter((m): m is { count: number; color: RGB } => !!m).map((m) => m.color.map(Math.round) as RGB);
   const palette: RGB[] = [];
-  for (const c of real) if (!palette.some((p) => colorDist(p, c) < 1)) palette.push(c);
+  for (const c of real) if (!palette.some((p) => colorDist(p, c) < SAME_THREAD)) palette.push(c);
   // Anti-aliased edge pixels are blends of two neighbouring colors. Assign each color to
   // the nearer end of the palette pair it best lies between, so a pink rim between red and
   // white becomes red or white, never some third color that happens to be closer.
@@ -204,6 +242,11 @@ export function backgroundLabel(q: Quantized): number | null {
     }
   }
   return best === null || best < 0 ? null : best;
+}
+
+/** The artwork itself has transparency (not just parts removed in clean-up). */
+function artTransparent(img: RasterImage, o: AutoDigitizeOptions): boolean {
+  return !o.cleanedUp && hasTransparency(img);
 }
 
 /** True when a meaningful part of the image (or its border) is transparent. */
@@ -268,6 +311,11 @@ export interface AutoDigitizeOptions {
   fillUnder?: boolean;
   /** Final size: longest side in 0.1 mm. */
   size: number;
+  /**
+   * The picture's transparent parts come from clean-up (erased or left out), not from the
+   * artwork: the background colour is still found and left out as usual.
+   */
+  cleanedUp?: boolean;
   /** Regions narrower than this (0.1 mm) become satin. */
   satinBelow?: number;
   /** Regions (and holes) smaller than this (mm²) are dropped. */
@@ -378,7 +426,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     palette = q.palette;
     // With transparency, the transparent area IS the background: white (or any color) inside
     // the artwork is a real color to stitch, never auto-removed.
-    bg = o.removeBackground && !hasTransparency(img) ? backgroundLabel(q) : null;
+    bg = o.removeBackground && !artTransparent(img, o) ? backgroundLabel(q) : null;
     for (let i = 0; i < w * h; i++) {
       const l = q.labels[i];
       if (l < 0 || l === bg) {
@@ -434,6 +482,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
   }
   // Containers before what they contain: larger first. (With fill-under, details sew on top.)
   kept.sort((a, b) => b.size - a.size);
+  const ordered = groupColors(kept);
 
   let threads = o.threads;
   const counters = new Map<string, number>();
@@ -446,7 +495,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     }
     return out;
   };
-  const objects: StitchObject[] = kept.map((r) => {
+  const objects: StitchObject[] = ordered.map((r) => {
     const res = ensureThread(threads, r.hex);
     threads = res.threads;
     const perimeter = ringLength(r.area.outer) + r.area.holes.reduce((s, hl) => s + ringLength(hl), 0);
@@ -476,10 +525,51 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
     background: bg,
     dropped,
     threshold: thresholdUsed,
-    transparent: hasTransparency(img),
+    transparent: artTransparent(img, o),
     preview: { width: w, height: h, data: preview },
     outlines,
   };
+}
+
+/** True when two traced shapes overlap (one's outline reaches into the other). */
+function regionsOverlap(a: Area, b: Area): boolean {
+  const A = boundsOf(a.outer);
+  const B = boundsOf(b.outer);
+  if (!A || !B || A.maxX < B.minX || B.maxX < A.minX || A.maxY < B.minY || B.maxY < A.minY) return false;
+  const reaches = (from: P[], into: P[]) => {
+    const step = Math.max(1, Math.floor(from.length / 64));
+    for (let i = 0; i < from.length; i += step) if (pointInRing(from[i], into)) return true;
+    return false;
+  };
+  return reaches(a.outer, b.outer) || reaches(b.outer, a.outer);
+}
+
+/**
+ * Sewing order with as few color changes as layering allows. Shapes come in largest first; a
+ * shape still sews after any larger one it overlaps, but shapes that don't touch are free to
+ * move, so all the letters of one color sew together instead of black, orange, black, orange.
+ */
+export function groupColors<T extends { hex: string; area: Area }>(regions: T[]): T[] {
+  const n = regions.length;
+  const before: number[][] = regions.map(() => []);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < j; i++) {
+      if (regions[i].hex !== regions[j].hex && regionsOverlap(regions[i].area, regions[j].area)) before[j].push(i);
+    }
+  }
+  const done = new Array<boolean>(n).fill(false);
+  const ready = (j: number) => !done[j] && before[j].every((i) => done[i]);
+  const out: T[] = [];
+  let hex = n ? regions[0].hex : '';
+  while (out.length < n) {
+    let next = -1;
+    for (let j = 0; j < n && next < 0; j++) if (ready(j) && regions[j].hex === hex) next = j;
+    if (next < 0) for (let j = 0; j < n && next < 0; j++) if (ready(j)) next = j;
+    done[next] = true;
+    hex = regions[next].hex;
+    out.push(regions[next]);
+  }
+  return out;
 }
 
 /**
@@ -490,7 +580,7 @@ export function autoDigitize(img: RasterImage, o: AutoDigitizeOptions): AutoDigi
 function crossStitchImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
   const { width: w, height: h } = img;
   const q = quantize(img, Math.max(2, Math.min(12, o.colors)));
-  const transparent = hasTransparency(img);
+  const transparent = artTransparent(img, o);
   const bg = o.removeBackground && !transparent ? backgroundLabel(q) : null;
   const cell = Math.max(10, o.cellSize ?? 25);
   const scale = o.size / Math.max(w, h);
@@ -566,7 +656,7 @@ function crossStitchImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitiz
 }
 
 function photoImage(src: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
-  const transparent = hasTransparency(src);
+  const transparent = artTransparent(src, o);
   const img = adjustTone(src, o.brightness ?? 0, o.contrast ?? 0);
   if (o.photoStyle === 'line' || o.photoStyle === 'flash') {
     const hex = normalizeHex(o.lineColor ?? '#1A1A1A');

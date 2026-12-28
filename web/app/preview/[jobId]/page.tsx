@@ -102,7 +102,7 @@ export default function PreviewPage() {
       <Shell>
         <div className="card mx-auto max-w-2xl p-6 sm:p-8">
           <h2 className="text-xl font-bold">We&apos;re digitizing your design</h2>
-          <p className="mt-2 mb-5 text-muted">This usually takes one to two minutes. You can leave this page open.</p>
+          <p className="mt-2 mb-5 text-muted">This usually takes a few minutes. You can leave this page open.</p>
           <DigitizeProgress view={view} mode={job?.mode} />
           {error && <p role="alert" className="mt-3 text-sm font-semibold text-thread">{error}</p>}
         </div>

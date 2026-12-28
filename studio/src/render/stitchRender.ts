@@ -35,6 +35,18 @@ function shade(hex: string, f: number): string {
   return rgbToHex(r * f, g * f, b * f);
 }
 
+/**
+ * Sheen for the realistic view. Dark thread shows a much smaller shine than light thread does,
+ * so the lightening is scaled down for dark colors (black letters stitched at different angles
+ * stay black, not some grey and some black).
+ */
+function sheen(hex: string, f: number): string {
+  if (f <= 1) return shade(hex, f);
+  const [r, g, b] = hexToRgb(hex);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return shade(hex, 1 + (f - 1) * (0.35 + 0.65 * lum));
+}
+
 interface BlockPaths {
   hex: string;
   /** Per sheen bucket. */
@@ -154,14 +166,14 @@ export function drawBlocks(ctx: Ctx2D, blocks: BlockPaths[], style: StitchStyle,
     ctx.stroke(b.shown);
     ctx.restore();
     for (let k = 0; k < BUCKETS; k++) {
-      ctx.strokeStyle = shade(b.hex, 0.78 + (k / (BUCKETS - 1)) * 0.42);
+      ctx.strokeStyle = sheen(b.hex, 0.78 + (k / (BUCKETS - 1)) * 0.42);
       ctx.lineWidth = w;
       ctx.stroke(b.buckets[k]);
     }
     ctx.save();
     ctx.translate(-0.4, -0.5);
     ctx.globalAlpha = 0.28;
-    ctx.strokeStyle = shade(b.hex, 1.55);
+    ctx.strokeStyle = sheen(b.hex, 1.55);
     ctx.lineWidth = w * 0.3;
     for (let k = BUCKETS / 2; k < BUCKETS; k++) ctx.stroke(b.buckets[k]);
     ctx.restore();

@@ -819,6 +819,22 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
           </div>
         )}
         <ThreadRow ids={objects.map((o) => o.id)} value={objects.every((o) => o.thread === objects[0].thread) ? objects[0].thread : null} />
+        {objects.every((o) => o.type === 'satin') && (
+          <>
+            <div className="prop-line">
+              <label className="prop-label" htmlFor="puff-all">
+                3D puff (foam)
+              </label>
+              <Switch
+                id="puff-all"
+                label="3D puff (foam) for all selected"
+                checked={objects.every((o) => !!o.params.puff)}
+                onChange={(v) => s.setParams(objects.map((o) => o.id), { puff: v || undefined, shortStitches: undefined })}
+              />
+            </div>
+            {objects.some((o) => o.params.puff) && <p className="meta prop-note">Give puffed parts their own thread color so the machine stops for you to lay the foam.</p>}
+          </>
+        )}
         {objects.every((o) => o.type === 'tatami' && ANGLED_PATTERNS.includes(o.params.fillPattern ?? 'rows')) && (
           <div className="prop-grid">
             <ParamRow

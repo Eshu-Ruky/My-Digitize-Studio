@@ -283,6 +283,16 @@
 .ad-stage canvas, .ad-outlines { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ad-busy { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sb-bg-panel); border: 1px solid var(--sb-border); font-size: var(--sb-fs-sm); color: var(--sb-text-secondary); }
 .ad-preview-bar { display: flex; align-items: center; gap: 12px; }
+.ad-tools input[type='range'] { width: 90px; }
+.ad-edit-layer { position: absolute; inset: 0; touch-action: none; }
+.ad-edit-layer.crop { cursor: crosshair; }
+.ad-edit-layer.erase { cursor: cell; }
+.ad-edit-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.ad-colors { display: flex; flex-direction: column; gap: 8px; }
+.ad-palette button.swatch-dot { cursor: pointer; padding: 0; border: none; }
+.ad-palette .swatch-dot.picked { outline: 2px solid var(--sb-handle); outline-offset: 2px; }
+.ad-merge { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--sb-fs-sm); color: var(--sb-text-secondary); }
+.ad-merge button.swatch-dot { cursor: pointer; padding: 0; border: 1px solid var(--sb-border-strong); }
 .ad-controls { flex: 2 1 280px; display: flex; flex-direction: column; gap: 14px; }
 .ad-frame-row { display: flex; align-items: center; gap: 10px; }
 .ad-frame-row .check { margin-left: auto; }
