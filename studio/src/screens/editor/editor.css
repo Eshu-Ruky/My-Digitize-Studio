@@ -472,3 +472,9 @@
 .advice-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 8px 0 2px; padding: 10px 12px; border-radius: var(--sb-r-md); background: var(--sb-bg-raised); border: 1px solid var(--sb-border-subtle); font-size: var(--sb-fs-sm); line-height: 1.4; }
 .advice-list dt { color: var(--sb-text-muted); }
 .advice-list dd { margin: 0; color: var(--sb-text); }
+
+/* Appliqué: fabric colour and cut files */
+.appl-fabric { display: flex; align-items: center; gap: 8px; }
+.appl-fabric input[type='color'] { width: 36px; height: 26px; padding: 0; border: 1px solid var(--sb-border, rgba(255,255,255,.15)); border-radius: 6px; background: none; cursor: pointer; }
+.cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.cut-row .prop-label { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }

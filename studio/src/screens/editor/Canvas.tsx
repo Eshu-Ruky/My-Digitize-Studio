@@ -11,7 +11,7 @@ import { objectsBounds, rotateObject, satinWidth, scaleObject, translateObject }
 import type { Bounds, Pt, StitchObject } from '../../model/types';
 import { fmtLen, fmtLenCompact } from '../../model/units';
 import { getFabric, hoopLabel } from '../../presets';
-import { buildPathCache, drawBlocks, fillFabric, partialBlocks } from '../../render/stitchRender';
+import { buildPathCache, drawBlocks, fillFabric, drawAppliqueFabric, partialBlocks } from '../../render/stitchRender';
 import { selectedObjects, useEditor } from '../../store/editor';
 import { Icon } from '../../components/Icon';
 import { IconButton, Spinner, toast } from '../../components/ui';
@@ -255,6 +255,25 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     }
     return buildPathCache(project, plan, hidden.size ? hidden : undefined, undefined, hideUnderneath);
   }, [plan, project.threads, editingIndex, needStitches, dragIdx, hideUnderneath, soloKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Appliqué fabric colours sit on the stitches sewn before each piece and under the rest:
+  // the stitches are drawn in layers split at each coloured appliqué.
+  const fabricLayers = useMemo(() => {
+    if (!plan || !needStitches) return null;
+    const cuts = project.objects.flatMap((o, i) => (o.visible && o.type === 'applique' && o.params.fabricColor ? [i] : []));
+    if (!cuts.length) return null;
+    const hidden = new Set<number>(dragIdx ?? []);
+    if (editingIndex >= 0) hidden.add(editingIndex);
+    if (soloKey) {
+      const ids = new Set(soloKey.split(','));
+      plan.objectStats.forEach((st, i) => ids.has(st.id) && hidden.add(i));
+    }
+    const bounds = [0, ...cuts, project.objects.length];
+    return bounds.slice(0, -1).map((from, k) => {
+      const only = new Set<number>();
+      for (let i = from; i < bounds[k + 1]; i++) if (!hidden.has(i)) only.add(i);
+      return { cache: buildPathCache(project, plan, undefined, only, hideUnderneath), fabric: k > 0 ? project.objects[from] : null };
+    });
+  }, [plan, project.objects, project.threads, editingIndex, needStitches, dragIdx, hideUnderneath, soloKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const dragCache = useMemo(
     () => (plan && needStitches && dragIdx ? buildPathCache(project, plan, undefined, dragIdx, hideUnderneath) : null),
     [plan, project.threads, needStitches, dragIdx, hideUnderneath], // eslint-disable-line react-hooks/exhaustive-deps
@@ -341,12 +360,17 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       ctx.strokeStyle = cssVar('--sb-hoop-stroke');
       ctx.stroke(inner);
     }
-    if (showStitches && cache) {
+    if (showStitches && fabricLayers && !sim.active) {
+      for (const layer of fabricLayers) {
+        if (layer.fabric) drawAppliqueFabric(ctx, [layer.fabric], realistic);
+        drawBlocks(ctx, layer.cache.blocks, realistic ? 'realistic' : 'stitches', v.s);
+      }
+    } else if (showStitches && cache) {
       const blocks = sim.active ? partialBlocks(project, cache, simCmd) : cache.blocks;
       drawBlocks(ctx, blocks, realistic ? 'realistic' : 'stitches', v.s);
     }
     setSceneVersion((n) => n + 1);
-  }, [size, v.s, v.cx, v.cy, project.hoop, project.fabricPreset, realistic, showStitches, cache, sim.active, simCmd, project, grid.show, grid.size]);
+  }, [size, v.s, v.cx, v.cy, project.hoop, project.fabricPreset, realistic, showStitches, cache, fabricLayers, sim.active, simCmd, project, grid.show, grid.size]);
 
   useEffect(() => {
     const c = canvasRef.current;

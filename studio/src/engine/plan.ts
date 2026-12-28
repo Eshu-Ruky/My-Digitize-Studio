@@ -125,7 +125,12 @@ export function generatePlan(project: Project): StitchPlan {
     } else if (kept) {
       pieces = rawPieces(kept);
     } else {
-      pieces = generateObject(obj, project.fabricPreset, b.pos);
+      // Partial appliqué needs to know what is sewn on top of it later.
+      const coveredBy =
+        obj.type === 'applique' && obj.params.partialCover
+          ? sewn.slice(index + 1).filter((o) => o.visible && o.type !== 'run').flatMap((o) => areasOf(o.geometry))
+          : undefined;
+      pieces = generateObject(obj, project.fabricPreset, b.pos, { coveredBy });
     }
     pieces = pieces.filter((p) => !('pts' in p) || p.pts.length > 0);
     if (!pieces.some((p) => 'pts' in p)) {
@@ -149,8 +154,14 @@ export function generatePlan(project: Project): StitchPlan {
       colorBlocks.push(obj.thread);
       currentThread = obj.thread;
       pendingTrim = false;
-    } else if (r.trimBefore) {
-      pendingTrim = true;
+    } else {
+      if (r.trimBefore) pendingTrim = true;
+      // A machine stop without a colour change (a colour change already stops the machine).
+      if (obj.advanced.stopBefore) {
+        b.marker(CMD.TRIM, -1);
+        b.marker(CMD.STOP, index);
+        pendingTrim = false;
+      }
     }
 
     const isRaw = obj.geometry.kind === 'stitches' || !!kept;

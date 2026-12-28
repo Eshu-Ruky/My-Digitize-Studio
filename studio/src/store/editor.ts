@@ -3,6 +3,7 @@ import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoOb
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
 import { knifeObject, knifeTouches } from '../model/knife';
 import { shadowOf, type ShadowDirection } from '../model/shadow';
+import { laydownObject } from '../model/laydown';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
 import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
@@ -202,6 +203,8 @@ export interface EditorState {
   offsetOutline(id: string, distance: number): void;
   /** Drop shadow behind the objects (model/shadow.ts): sewn before them, in `hex`. */
   addShadow(ids: string[], direction: ShadowDirection, distance: number, hex: string): void;
+  /** Laydown (model/laydown.ts): an open mesh under the whole design, sewn first. Replaces an earlier one. Returns false when there is nothing to lay it under. */
+  addLaydown(hex: string): boolean;
   replaceObject(obj: StitchObject, key?: string): void;
   /** Replace several objects at once (by id), e.g. the result of a drag. */
   replaceObjects(objs: StitchObject[], key?: string): void;
@@ -801,6 +804,18 @@ export const useEditor = create<EditorState>((set, get) => {
         return { ...pp, threads, objects };
       }, { dirty: [shadow.id] });
       set({ selection: [shadow.id] });
+    },
+
+    addLaydown(hex) {
+      const p = get().project;
+      if (!p) return false;
+      const isLaydown = (o: StitchObject) => o.name === 'Laydown' && o.type === 'tatami';
+      const { threads, id: thread } = ensureThread(p.threads, hex);
+      const lay = laydownObject(p.objects.filter((o) => !isLaydown(o)), thread, newId('o'));
+      if (!lay) return false;
+      get().update((pp) => ({ ...pp, threads, objects: [lay, ...pp.objects.filter((o) => !isLaydown(o))] }), { dirty: [lay.id] });
+      set({ selection: [lay.id] });
+      return true;
     },
 
     replaceObject(obj, key) {

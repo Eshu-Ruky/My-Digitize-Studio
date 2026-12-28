@@ -417,11 +417,31 @@ test('appliqué: tack-down and cover choices, cut file in the panel and at expor
   await page.getByLabel('Tack-down').selectOption('zigzag');
   await page.getByLabel('Cover', { exact: true }).selectOption('e');
   await expect(page.getByLabel('Satin spacing in millimetres')).toHaveCount(0);
-  const dl = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Cut file (SVG)' }).click();
-  expect((await dl).suggestedFilename()).toBe('star-cut.svg');
+  const cut = page.getByRole('group', { name: 'Cut file' });
+  for (const [k, file] of [['SVG', 'star-cut.svg'], ['DXF', 'star-cut.dxf'], ['PLT', 'star-cut.plt'], ['Mirrored PDF', 'star-pieces-mirrored.pdf']]) {
+    const dl = page.waitForEvent('download');
+    await cut.getByRole('button', { name: k, exact: true }).click();
+    expect((await dl).suggestedFilename()).toBe(file);
+  }
+  // One stop for a pre-cut piece, a fabric colour, and a machine stop on another object.
+  await page.getByLabel('Stops', { exact: true }).selectOption('precut');
+  await page.getByLabel('Appliqué fabric color').fill('#3366cc');
+  await expect(page.getByLabel('Appliqué fabric color')).toHaveValue('#3366cc');
   await page.getByRole('button', { name: 'Export' }).click();
   await expect(page.getByLabel('Appliqué cut file (SVG)')).toBeChecked();
+});
+
+test('laydown under the design and a machine stop without a colour change', async ({ page }) => {
+  await openSample(page);
+  const rows = await page.locator('.seq-list .row').count();
+  await page.getByRole('button', { name: 'What to use with this fabric' }).click();
+  await page.getByRole('button', { name: 'Add laydown under the design' }).click();
+  await expect(page.locator('.seq-list .row')).toHaveCount(rows + 1);
+  await expect(page.locator('.seq-list .row').first()).toContainText('Laydown');
+  await page.getByRole('button', { name: 'Advanced' }).click();
+  const stop = page.getByRole('button', { name: 'Stop before', exact: true });
+  await stop.click();
+  await expect(stop).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('the tracer can turn an image into cross stitch', async ({ page }) => {

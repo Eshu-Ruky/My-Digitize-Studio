@@ -1,6 +1,7 @@
 import { hexToRgb, rgbToHex } from '../model/project';
 import { underneathStitches } from './underneath';
-import { CMD, type Project, type StitchPlan } from '../model/types';
+import { CMD, type Project, type StitchObject, type StitchPlan } from '../model/types';
+import { areasOf } from '../engine/geom';
 import { getFabric, type FabricPreset } from '../presets';
 
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
@@ -334,4 +335,32 @@ export function designImage(project: Project, plan: StitchPlan, pxPerMm = 8): { 
   ctx.setTransform(scale, 0, 0, scale, (pad - b.minX) * scale, (pad - b.minY) * scale);
   drawBlocks(ctx, buildPathCache(project, plan, undefined, undefined, true).blocks, 'realistic', scale);
   return { url: c.toDataURL('image/png'), wMm: (b.maxX - b.minX + 2 * pad) / 10, hMm: (b.maxY - b.minY + 2 * pad) / 10 };
+}
+
+/**
+ * Appliqué fabric pieces that have a fabric colour, drawn under the stitches (world space).
+ * The sewing view shows the colour flat; the realistic view adds a soft edge shadow.
+ */
+export function drawAppliqueFabric(ctx: Ctx2D, objects: StitchObject[], realistic: boolean) {
+  for (const o of objects) {
+    if (!o.visible || o.type !== 'applique' || !o.params.fabricColor) continue;
+    const path = new Path2D();
+    for (const a of areasOf(o.geometry)) {
+      for (const ring of [a.outer, ...a.holes]) {
+        ring.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+        path.closePath();
+      }
+    }
+    ctx.save();
+    if (realistic) {
+      ctx.shadowColor = 'rgba(0,0,0,.25)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+    } else {
+      ctx.globalAlpha = 0.55;
+    }
+    ctx.fillStyle = o.params.fabricColor;
+    ctx.fill(path, 'evenodd');
+    ctx.restore();
+  }
 }

@@ -139,7 +139,11 @@ export function HelpPage() {
           <dt>Contour</dt>
           <dd>Rows that follow the outline inward, for an organic, textured look.</dd>
           <dt>Appliqué</dt>
-          <dd>Placement line, stop to place fabric, tack-down (run or zigzag), stop to trim, then a cover edge (satin, zigzag, E, V or none). <b>Cut file</b> downloads the fabric piece as a true-size SVG.</dd>
+          <dd>Placement line, stop to place fabric, tack-down (run or zigzag), stop to trim, then a cover edge (satin, zigzag, E, V or none). <b>Stops</b> picks two stops, one (for a pre-cut piece, or fabric laid over the hoop first) or none. <b>Fabric color</b> shows the fabric under the stitches. <b>Leave edges under later shapes</b> skips the cover where another piece is sewn over it (partial appliqué). <b>Cut file</b> downloads the fabric piece at true size as SVG, DXF or PLT, or as a mirrored PDF for fusible web.</dd>
+          <dt>Laydown</dt>
+          <dd>Design section → Fabric → <b>What to use with this fabric</b> → <b>Add laydown under the design</b>: a light open mesh sewn first so towel loops and fleece pile lie flat. It works under opened stitch files too.</dd>
+          <dt>Machine stop</dt>
+          <dd>Advanced → <b>Stop before</b> pauses the machine before an object without changing colour, for example to add foam or a patch.</dd>
         </dl>
         <p>
           <b>Arrange</b> (right panel) flips, aligns, distributes and groups objects, copies them around a circle or in a grid, adds echo lines, and fills the
