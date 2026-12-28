@@ -35,6 +35,18 @@ describe('site link', () => {
     expect((post.init!.headers as Record<string, string>)['X-Session-Token']).toBe(token);
   });
 
+  it('sends the HUS file and each hooping with a split design', async () => {
+    const calls = fakeFetch({ '/studio-config': { apiUrl: 'https://api.test' }, '/api/studio/export': { job_id: 'j9' } });
+    const { exportToSite } = await import('./site');
+    const b = new Uint8Array([1]);
+    await exportToSite(b, null, 'Big', 'HUS', { hus: b, hoopings: [b, b, b], hoopingsHus: [b, b, b] });
+    const form = calls.find((c) => c.url === 'https://api.test/api/studio/export')!.init!.body as FormData;
+    expect(form.get('output_format')).toBe('hus');
+    expect((form.get('hus') as File).name).toBe('design.hus');
+    expect((form.getAll('hooping') as File[]).map((f) => f.name)).toEqual(['hooping-1.vp3', 'hooping-2.vp3', 'hooping-3.vp3']);
+    expect(form.getAll('hooping_hus')).toHaveLength(3);
+  });
+
   it('reuses the site guest token when there is one', async () => {
     localStorage.setItem('dm_session_token', 'guest-already-here-123');
     fakeFetch({ '/studio-config': { apiUrl: 'https://api.test' }, '/api/digitize': { job_id: 'j2' } });

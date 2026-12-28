@@ -4,6 +4,7 @@ import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
 import { knifeObject, knifeTouches } from '../model/knife';
 import { shadowOf, type ShadowDirection } from '../model/shadow';
 import { laydownObject } from '../model/laydown';
+import { nearestSwatch } from '../presets/threadPalettes';
 import { areasOf, unionBounds, type Area } from '../engine/geom';
 import type { Warning } from '../engine/warnings';
 import { stitchesToObjects } from '../importers/stitchToObjects';
@@ -22,6 +23,7 @@ import type {
   StitchPlan,
   StitchType,
   Thread,
+  ThreadChart,
 } from '../model/types';
 
 export type ViewMode = 'artwork' | 'objects' | 'stitches' | 'realistic';
@@ -209,6 +211,8 @@ export interface EditorState {
   /** Replace several objects at once (by id), e.g. the result of a drag. */
   replaceObjects(objs: StitchObject[], key?: string): void;
   addThread(hex: string, name?: string): string;
+  /** Switch the design to another brand's chart, matching every thread to its closest colour there. */
+  setThreadChart(chart: ThreadChart): number;
   updateThread(id: string, patch: Partial<Thread>): void;
   /** Remove a thread; objects using it switch to `replaceWith` (required when it is in use). */
   removeThread(id: string, replaceWith?: string): void;
@@ -825,6 +829,17 @@ export const useEditor = create<EditorState>((set, get) => {
     replaceObjects(objs, key) {
       const byId = new Map(objs.map((o) => [o.id, o]));
       get().update((p) => ({ ...p, objects: p.objects.map((o) => byId.get(o.id) ?? o) }), { key, dirty: objs.map((o) => o.id) });
+    },
+
+    setThreadChart(chart) {
+      const p = get().project;
+      if (!p || p.threadChart === chart) return 0;
+      const threads = p.threads.map((t) => {
+        const sw = nearestSwatch(t.hex, chart);
+        return sw.code ? { ...t, hex: sw.hex, name: sw.name, chartCode: sw.code } : { ...t, chartCode: null };
+      });
+      get().update((pp) => ({ ...pp, threadChart: chart, threads }));
+      return threads.filter((t) => t.chartCode).length;
     },
 
     addThread(hex, name) {

@@ -3,7 +3,8 @@ import { IconButton, Select, toast } from '../../components/ui';
 import { colorName, normalizeHex } from '../../model/project';
 import type { Thread, ThreadChart } from '../../model/types';
 import { THREAD_CHARTS } from '../../presets';
-import { swatchesFor } from '../../presets/threadPalettes';
+import { searchSwatches, swatchesFor } from '../../presets/threadPalettes';
+import { hasMyThread, importMyThreads, loadMyThreads, toggleMyThread, type MyThread } from '../../model/myThreads';
 import { useEditor } from '../../store/editor';
 
 /** Threads in sewing order (first use), then unused ones. */
@@ -98,7 +99,11 @@ export function ThreadStrip() {
           id="chart"
           value={project.threadChart}
           options={THREAD_CHARTS.map((c) => ({ value: c.id, label: c.name }))}
-          onChange={(v) => s.setProjectFields({ threadChart: v })}
+          onChange={(v) => {
+            const n = s.setThreadChart(v);
+            const name = THREAD_CHARTS.find((c) => c.id === v)?.name ?? v;
+            toast(n ? `Matched ${n} ${n === 1 ? 'thread' : 'threads'} to the closest ${name} colors. Press ⌘Z to undo.` : `Thread chart: ${name}.`);
+          }}
         />
       </div>
     </div>
@@ -141,16 +146,36 @@ function ThreadEditor({
     toast(usedBy ? `Removed ${thread.name}; its objects now use ${others.find((o) => o.id === replaceWith)?.name}.` : `Removed ${thread.name}.`);
     onClose();
   };
-  const swatches = swatchesFor(chart ?? 'madeira');
+  const [query, setQuery] = useState('');
+  const [mineOnly, setMineOnly] = useState(false);
+  const [mine, setMine] = useState<MyThread[]>(() => loadMyThreads());
+  const fileRef = useRef<HTMLInputElement>(null);
+  const card = swatchesFor(chart ?? 'madeira');
+  const swatches = searchSwatches(mineOnly ? mine : card, query);
+  const current: MyThread = { chart: chart ?? 'madeira', code: thread.chartCode, hex: thread.hex.toUpperCase(), name: thread.name };
+  const inStash = mine.length >= 0 && hasMyThread(current);
+  const importList = async (f: File) => {
+    const r = importMyThreads(await f.text(), chart ?? 'madeira');
+    setMine(loadMyThreads());
+    setMineOnly(true);
+    toast(`Added ${r.added} ${chartName} ${r.added === 1 ? 'thread' : 'threads'} to My threads.${r.unknown.length ? ` Not on the chart: ${r.unknown.slice(0, 5).join(', ')}${r.unknown.length > 5 ? '…' : ''}.` : ''}`);
+  };
   return (
     <div className="popover thread-editor" ref={ref} role="dialog" aria-label={`Edit thread ${thread.name}`}>
+      <div className="te-find">
+        <input className="input" type="search" placeholder={`Find a ${chartName} number or name`} aria-label="Find a thread" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
+        <button type="button" className="toggle-chip" aria-pressed={mineOnly} title="Show only the threads you own" onClick={() => setMineOnly(!mineOnly)}>
+          My threads{mine.length ? ` (${mine.length})` : ''}
+        </button>
+      </div>
       <div className="te-swatches" role="group" aria-label={`Thread colors (${swatches.length})`}>
         {swatches.map((sw) => {
-          const on = sw.hex === thread.hex.toUpperCase();
-          const label = sw.code ? `${sw.name} (${chartName} ${sw.code})` : sw.name;
+          const on = sw.hex === thread.hex.toUpperCase() && (!thread.chartCode || !sw.code || sw.code === thread.chartCode);
+          const brand = 'chart' in sw ? (THREAD_CHARTS.find((c) => c.id === (sw as MyThread).chart)?.name ?? chartName) : chartName;
+          const label = sw.code ? `${sw.name} (${brand} ${sw.code})` : sw.name;
           return (
             <button
-              key={sw.hex}
+              key={`${sw.code ?? ''}${sw.hex}`}
               type="button"
               className={`te-swatch${on ? ' on' : ''}`}
               style={{ background: sw.hex }}
@@ -161,6 +186,16 @@ function ThreadEditor({
             />
           );
         })}
+        {!swatches.length && <p className="meta te-empty">{mineOnly && !mine.length ? 'No threads saved yet. Use “Add to my threads” or import a list.' : 'No match.'}</p>}
+      </div>
+      <div className="te-stash">
+        <button type="button" className="link-btn small-link" aria-pressed={inStash} onClick={() => setMine(toggleMyThread(current))}>
+          {inStash ? '★ In my threads (remove)' : '☆ Add to my threads'}
+        </button>
+        <button type="button" className="link-btn small-link" title="A text or CSV file of thread numbers from this chart" onClick={() => fileRef.current?.click()}>
+          Import a list…
+        </button>
+        <input ref={fileRef} type="file" accept=".csv,.txt,text/csv,text/plain" hidden aria-label="Import a list of thread numbers" onChange={(e) => e.target.files?.[0] && void importList(e.target.files[0])} />
       </div>
       <label className="te-row">
         <span>Color</span>

@@ -1,9 +1,10 @@
 /**
- * Ready-made thread colors to pick from: Brother's 63-color set and Janome's 78-color set
- * from the machine file palettes (pyembroidery, MIT), 140 different colors together. A design
- * on the Brother or Janome chart gets that brand's thread numbers; for other charts, where we
- * have no color list, the colors come without numbers.
+ * Ready-made thread colors to pick from. Brother's and Janome's sets come from the machine file
+ * palettes (pyembroidery, MIT). The other brands' colour cards (threadCharts.json: colour,
+ * name and thread number) come from the thread palettes the Ink/Stitch project publishes; the
+ * colours are screen approximations of the printed cards.
  */
+import CHART_DATA from './threadCharts.json';
 import { JEF_PALETTE } from '../formats/jefPalette';
 import { PEC_PALETTE } from '../formats/pecPalette';
 import type { ThreadChart } from '../model/types';
@@ -57,13 +58,66 @@ function unique(list: Swatch[]): Swatch[] {
 }
 
 const ALL = sortSwatches(unique([...BROTHER, ...JANOME]).map((sw) => ({ ...sw, code: null })));
-const BY_CHART: Partial<Record<ThreadChart, Swatch[]>> = {
+
+/** One brand's card, numbered, as a colour card: whites first, then by hue. */
+function brandCard(colors: string[]): Swatch[] {
+  const seen = new Set<string>();
+  const list: Swatch[] = [];
+  for (const row of colors) {
+    const [hex, name, code] = row.split('|');
+    const key = code || hex;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ name, hex: `#${hex}`, code: code || null });
+  }
+  return sortSwatches(list);
+}
+
+const BY_CHART: Record<string, Swatch[]> = {
   // The brand's own colors keep their numbers; the other brand's fill in the gaps, unnumbered.
   brother: sortSwatches(unique([...BROTHER, ...JANOME.map((sw) => ({ ...sw, code: null }))])),
   janome: sortSwatches(unique([...JANOME, ...BROTHER.map((sw) => ({ ...sw, code: null }))])),
 };
+const DATA = CHART_DATA as { id: string; name: string; colors: string[] }[];
 
-/** The colors to offer for a design that uses `chart` (140, numbered where we know the number). */
+/** The colors to offer for a design that uses `chart`, numbered where we know the number. */
 export function swatchesFor(chart: ThreadChart): Swatch[] {
-  return BY_CHART[chart] ?? ALL;
+  if (!BY_CHART[chart]) {
+    const d = DATA.find((c) => c.id === chart);
+    BY_CHART[chart] = d ? brandCard(d.colors) : ALL;
+  }
+  return BY_CHART[chart];
+}
+
+/** Perceptual-ish distance between two #RRGGBB colours (weighted RGB, like the tracer's). */
+export function colorDistance(a: string, b: string): number {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const dr = ((x >> 16) & 255) - ((y >> 16) & 255);
+  const dg = ((x >> 8) & 255) - ((y >> 8) & 255);
+  const db = (x & 255) - (y & 255);
+  return 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+}
+
+/** The chart's closest colour to `hex`. */
+export function nearestSwatch(hex: string, chart: ThreadChart): Swatch {
+  const list = swatchesFor(chart).filter((s) => s.code) as Swatch[];
+  const pool = list.length ? list : swatchesFor(chart);
+  let best = pool[0];
+  let bd = Infinity;
+  for (const s of pool) {
+    const d = colorDistance(hex.toUpperCase(), s.hex);
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+/** Swatches whose number starts with, or whose name contains, `q`. */
+export function searchSwatches(list: Swatch[], q: string): Swatch[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return list;
+  return list.filter((s) => (s.code ?? '').toLowerCase().startsWith(t) || s.name.toLowerCase().includes(t));
 }

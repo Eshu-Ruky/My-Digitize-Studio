@@ -109,12 +109,26 @@ export async function engineStitchFile(id: string, baseName: string): Promise<Fi
   return new File([await res.arrayBuffer()], `${baseName}${ext}`, { type: 'application/octet-stream' });
 }
 
+/** Extra files for the site's export: HUS (the site has no HUS writer) and the hoopings of a split design. */
+export interface SiteExportExtras {
+  hus?: Uint8Array;
+  /** Each hooping as VP3, in sewing order. */
+  hoopings?: Uint8Array[];
+  /** The same hoopings as HUS (only for a HUS export). */
+  hoopingsHus?: Uint8Array[];
+}
+
+const stitchBlob = (b: Uint8Array) => new Blob([b as BlobPart], { type: 'application/octet-stream' });
+
 /** Hand the design to the site for saving: returns the preview page to go to. */
-export async function exportToSite(vp3: Uint8Array, picture: Blob | null, name: string, format: string): Promise<string> {
+export async function exportToSite(vp3: Uint8Array, picture: Blob | null, name: string, format: string, extras: SiteExportExtras = {}): Promise<string> {
   const form = new FormData();
   // VP3 carries the real thread colours (the studio's PES keeps only Brother chart colours).
-  form.set('design', new Blob([vp3 as BlobPart], { type: 'application/octet-stream' }), 'design.vp3');
+  form.set('design', stitchBlob(vp3), 'design.vp3');
   if (picture) form.set('preview', picture, 'preview.png');
+  if (extras.hus) form.set('hus', stitchBlob(extras.hus), 'design.hus');
+  extras.hoopings?.forEach((h, i) => form.append('hooping', stitchBlob(h), `hooping-${i + 1}.vp3`));
+  extras.hoopingsHus?.forEach((h, i) => form.append('hooping_hus', stitchBlob(h), `hooping-${i + 1}.hus`));
   form.set('name', name);
   form.set('output_format', format.toLowerCase());
   form.set('session_token', sessionToken());
