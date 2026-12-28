@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Dialog, ParamRow, SegmentedControl, Spinner, Switch, toast } from '../../components/ui';
-import { hasTransparency, type AutoDigitizeResult, type RasterImage, type RGB } from '../../importers/autoDigitize';
+import { hasTransparency, suggestColorCount, type AutoDigitizeResult, type RasterImage, type RGB } from '../../importers/autoDigitize';
 import { cropRaster, dropColor, eraseStrokeInPlace, mergeColor, pointToPixel } from '../../importers/cleanup';
 import type { FlashShape } from '../../importers/photoLine';
 import { imageToRaster, pickFile, readAsDataUrl } from '../../importers/files';
@@ -63,6 +63,8 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         if (!alive) return;
         setRaster(r);
         setHistory([]);
+        // Start with as many colors as the picture really has (a flat logo gets all of its own).
+        setColors(suggestColorCount(r));
       })
       .catch(() => {
         toast('Could not read that image.', 'error');

@@ -94,10 +94,17 @@ export function unmix(palette: RGB[], p: RGB): number {
   return best;
 }
 
-/** Reduce to at most `k` colors, each one a color that actually appears in the image. */
-export function quantize(img: RasterImage, k: number): Quantized {
+/** Two colors closer than this (≈ 14 RGB units) would sew as the same thread. */
+const SAME_THREAD = 9 * 14 * 14;
+
+interface ColorBins {
+  entries: { key: number; count: number; color: RGB }[];
+  binOf: Int32Array;
+  opaque: number;
+}
+
+function colorBins(img: RasterImage): ColorBins {
   const n = img.width * img.height;
-  const labels = new Int16Array(n).fill(-1);
   const bins = new Map<number, { count: number; sum: [number, number, number] }>();
   const binOf = new Int32Array(n).fill(-1);
   let opaque = 0;
@@ -117,14 +124,21 @@ export function quantize(img: RasterImage, k: number): Quantized {
       bin.sum[2] += b;
     } else bins.set(key, { count: 1, sum: [r, g, b] });
   }
-  if (!bins.size) return { palette: [], labels, width: img.width, height: img.height };
   const entries = [...bins.entries()]
     .map(([key, b]) => ({ key, count: b.count, color: [b.sum[0] / b.count, b.sum[1] / b.count, b.sum[2] / b.count] as RGB }))
     .sort((a, b) => b.count - a.count || a.key - b.key);
-  // Only colors with real coverage may seed or own a cluster; thin blends cannot.
+  return { entries, binOf, opaque };
+}
+
+/** Colors with real coverage; only these may seed or own a cluster (thin blends cannot). */
+function majorColors({ entries, opaque }: ColorBins) {
   const minCount = Math.max(1, opaque * 0.002);
   const major = entries.filter((e) => e.count >= minCount);
-  const pool = major.length ? major : entries.slice(0, 1);
+  return major.length ? major : entries.slice(0, 1);
+}
+
+/** Up to `k` distinct seed colors: never a blend of two chosen ones, never a near-copy of one. */
+function pickSeeds(pool: { count: number; color: RGB }[], k: number): RGB[] {
   const seeds: RGB[] = [pool[0].color];
   while (seeds.length < k) {
     let best = -1;
@@ -132,8 +146,10 @@ export function quantize(img: RasterImage, k: number): Quantized {
     pool.forEach((e, i) => {
       // A blend of two colors already chosen (an edge, or a smooth upscale) is not a color.
       if (seeds.length >= 2 && blendResidual(seeds, e.color) < BLEND_TOLERANCE) return;
-      const d = Math.sqrt(colorDist(seeds[nearest(seeds, e.color)], e.color));
-      const score = d * Math.sqrt(e.count);
+      const d2 = colorDist(seeds[nearest(seeds, e.color)], e.color);
+      // A slightly different shade of a chosen color is the same thread.
+      if (d2 < SAME_THREAD) return;
+      const score = Math.sqrt(d2) * Math.sqrt(e.count);
       if (score > bestScore) {
         bestScore = score;
         best = i;
@@ -142,6 +158,28 @@ export function quantize(img: RasterImage, k: number): Quantized {
     if (best < 0 || bestScore < 1e-6) break;
     seeds.push(pool[best].color);
   }
+  return seeds;
+}
+
+/**
+ * How many colors the picture really has (background included), for the Colors setting.
+ * A flat logo gets exactly its colors; a photo or a gradient is held to `max`.
+ */
+export function suggestColorCount(img: RasterImage, max = 8): number {
+  const bins = colorBins(img);
+  if (!bins.entries.length) return 2;
+  return Math.max(2, Math.min(max, pickSeeds(majorColors(bins), 12).length));
+}
+
+/** Reduce to at most `k` colors, each one a color that actually appears in the image. */
+export function quantize(img: RasterImage, k: number): Quantized {
+  const n = img.width * img.height;
+  const labels = new Int16Array(n).fill(-1);
+  const bins = colorBins(img);
+  const { entries, binOf } = bins;
+  if (!entries.length) return { palette: [], labels, width: img.width, height: img.height };
+  const pool = majorColors(bins);
+  const seeds = pickSeeds(pool, k);
   // Weighted k-means over the significant colors.
   let centers = seeds.map((c) => [...c] as RGB);
   for (let iter = 0; iter < 10; iter++) {
@@ -163,7 +201,7 @@ export function quantize(img: RasterImage, k: number): Quantized {
   }
   const real = mode.filter((m): m is { count: number; color: RGB } => !!m).map((m) => m.color.map(Math.round) as RGB);
   const palette: RGB[] = [];
-  for (const c of real) if (!palette.some((p) => colorDist(p, c) < 1)) palette.push(c);
+  for (const c of real) if (!palette.some((p) => colorDist(p, c) < SAME_THREAD)) palette.push(c);
   // Anti-aliased edge pixels are blends of two neighbouring colors. Assign each color to
   // the nearer end of the palette pair it best lies between, so a pink rim between red and
   // white becomes red or white, never some third color that happens to be closer.
