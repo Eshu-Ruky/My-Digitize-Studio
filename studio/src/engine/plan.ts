@@ -1,6 +1,6 @@
 import { CMD, type Bounds, type ObjectStat, type Project, type StitchObject, type StitchPlan } from '../model/types';
 import { areasOf, dist, geometryBounds, norm, sub, type P } from './geom';
-import { travelContext, travelPath, type TravelContext } from './travel';
+import { travelContext, travelPath, travelStraight, type TravelContext } from './travel';
 import { removeHiddenStitches } from './hidden';
 import { generateObject, resolveParams, type Piece } from './objects';
 import { keptStitches } from './kept';
@@ -124,6 +124,8 @@ export function generatePlan(project: Project): StitchPlan {
   let pendingTrim = false;
 
   const sewn = project.removeHidden ? removeHiddenStitches(project.objects) : project.objects;
+  // Branching: the object sewn last and its branch, if the colour has not changed since.
+  let prevBranch: string | undefined;
   const basting = bastingBox(project);
   sewn.forEach((obj, index) => {
     const startCmd = b.cmds.length;
@@ -174,6 +176,7 @@ export function generatePlan(project: Project): StitchPlan {
       colorBlocks.push(obj.thread);
       currentThread = obj.thread;
       pendingTrim = false;
+      prevBranch = undefined;
     } else {
       if (r.trimBefore) pendingTrim = true;
       // A machine stop without a colour change (a colour change already stops the machine).
@@ -181,6 +184,7 @@ export function generatePlan(project: Project): StitchPlan {
         b.marker(CMD.TRIM, -1);
         b.marker(CMD.STOP, index);
         pendingTrim = false;
+        prevBranch = undefined;
       }
     }
 
@@ -191,6 +195,14 @@ export function generatePlan(project: Project): StitchPlan {
       if (isRaw || obj.type === 'run' || obj.type === 'applique') return null;
       if (ctx === undefined) ctx = travelContext(areasOf(obj.geometry));
       return travelPath(ctx, from, to);
+    };
+    // Into a branched object: travel under this object and the rest of its branch (sewn later).
+    const branchRoute = (from: P, to: P): P[] | null => {
+      if (!obj.branch || prevBranch !== obj.branch || isRaw) return null;
+      // The branch's shapes, so the run can start on the edge of the last one.
+      const mine = sewn.filter((o) => o.visible && o.branch === obj.branch && o.thread === obj.thread && o.type !== 'run');
+      const ctx = travelContext(mine.flatMap((o) => areasOf(o.geometry)));
+      return travelStraight(ctx, from, to, 1000) ?? travelPath(ctx, from, to);
     };
     let firstGroup = true;
     pieces.forEach((piece, pi) => {
@@ -206,7 +218,8 @@ export function generatePlan(project: Project): StitchPlan {
       } else {
         const d = dist(b.pos, target);
         const needTrim = pendingTrim || d > trimAbove;
-        const route = !firstGroup && !pendingTrim && d > TRAVEL_STITCH_MAX ? travel(b.pos, target) : null;
+        const route =
+          !pendingTrim && d > TRAVEL_STITCH_MAX ? (firstGroup ? branchRoute(b.pos, target) : travel(b.pos, target)) : null;
         if (d <= TRAVEL_STITCH_MAX && !pendingTrim && !isRaw) {
           trimmed = false;
         } else if (route) {
@@ -242,6 +255,7 @@ export function generatePlan(project: Project): StitchPlan {
       firstGroup = false;
     });
     if (r.trimAfter) pendingTrim = true;
+    prevBranch = r.trimAfter ? undefined : obj.branch;
 
     const end = b.cmds.length;
     let stitches = 0;

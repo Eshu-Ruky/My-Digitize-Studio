@@ -1,10 +1,10 @@
-import { MOTIFS } from '../engine/motifs';
+import { MOTIFS, type Motif } from '../engine/motifs';
 
 /** Motif chooser: each motif drawn as two chained cells. */
-export function MotifGrid({ value, onChange }: { value: string; onChange(id: string): void }) {
+export function MotifGrid({ value, onChange, own }: { value: string; onChange(id: string): void; own?: Motif }) {
   return (
     <div className="motif-grid" role="radiogroup" aria-label="Motif">
-      {MOTIFS.map((m) => {
+      {(own ? [own, ...MOTIFS] : MOTIFS).map((m) => {
         const h = m.aspect;
         const d = [0, 1]
           .map((i) => m.pts.map(([u, v], j) => `${i === 0 && j === 0 ? 'M' : 'L'}${(i + u).toFixed(3)} ${(v * h).toFixed(3)}`).join(''))

@@ -64,6 +64,40 @@ export const MOTIFS: Motif[] = [
 
 export const getMotif = (id: string | undefined): Motif => MOTIFS.find((m) => m.id === id) ?? MOTIFS[0];
 
+/**
+ * A motif cell from a drawn line: the line is scaled so its width is one cell, centred
+ * across, and joined to the cell's start (0, 0.5) and end (1, 0.5) so the cells chain.
+ */
+export function motifFromLine(points: P[]): { pts: [number, number][]; aspect: number } | null {
+  if (points.length < 2) return null;
+  let pts = points;
+  // Draw it left to right.
+  if (pts[0][0] > pts[pts.length - 1][0]) pts = [...pts].reverse();
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const minX = Math.min(...xs);
+  const w = Math.max(...xs) - minX;
+  const minY = Math.min(...ys);
+  const h = Math.max(...ys) - minY;
+  if (w < 5) return null;
+  const aspect = Math.max(0.2, Math.min(2, h / w || 0.2));
+  const cy = minY + h / 2;
+  const span = Math.max(h, w * aspect);
+  const cell: [number, number][] = pts.map((p) => [(p[0] - minX) / w, 0.5 + (p[1] - cy) / span] as [number, number]);
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  const out: [number, number][] = cell.map(([x, y]) => [r(x), r(Math.max(0, Math.min(1, y)))]);
+  if (Math.hypot(out[0][0], out[0][1] - 0.5) > 0.01) out.unshift([0, 0.5]);
+  const last = out[out.length - 1];
+  if (Math.hypot(last[0] - 1, last[1] - 0.5) > 0.01) out.push([1, 0.5]);
+  return { pts: out, aspect: r(aspect) };
+}
+
+/** The motif an object uses: its own drawn one, or one from the list. */
+export function motifFor(id: string | undefined, own?: { pts: [number, number][]; aspect: number }): Motif {
+  if (id === 'own' && own && own.pts.length >= 2) return { id: 'own', name: 'Your motif', aspect: own.aspect, pts: own.pts };
+  return getMotif(id);
+}
+
 /** Rows of chained motifs (cell width w, height w·aspect, `gap` between rows) covering a circle. */
 export function motifRows(m: Motif, cx: number, cy: number, r: number, w: number, gap: number, angleDeg: number): P[][] {
   const h = w * m.aspect;

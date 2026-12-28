@@ -13,6 +13,7 @@ import type { FillPattern, FillTexture, RunStyle, StitchObject, StitchType, Unde
 import { fmtLen, fromDisplay, toDisplay } from '../../model/units';
 import { FABRIC_ADVICE, FABRICS, getFabric, HOOPS, hoopLabel, MACHINES, UNDERLAY_OPTIONS } from '../../presets';
 import { MotifGrid } from '../../components/MotifGrid';
+import { motifFor } from '../../engine/motifs';
 import { ThreadPicker } from '../../components/ThreadPicker';
 import { LenRow } from './PanelRows';
 import type { ShapeKind } from './drawTools';
@@ -192,6 +193,7 @@ const FILL_PATTERNS: { value: FillPattern; label: string }[] = [
   { value: 'stipple', label: 'Stipple' },
   { value: 'echo', label: 'Echo' },
   { value: 'x-stitch', label: 'Cross stitch' },
+  { value: 'tartan', label: 'Tartan (plaid stripes)' },
 ];
 
 const RUN_STYLES: { value: RunStyle; label: string }[] = [
@@ -333,6 +335,11 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
             Close shape
           </button>
         )}
+        {o.geometry.kind === 'polyline' && !o.text && (
+          <button className="btn small block" title="Keep clicking points from where the line ends; double-click or press Enter to finish" onClick={() => s.continueLine(o.id)}>
+            Continue the line
+          </button>
+        )}
         {o.text && <LetteringSection o={o} units={units} />}
         <ThreadRow ids={ids} value={o.thread} />
         {o.type === 'tatami' && (
@@ -340,15 +347,29 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
             <label htmlFor="pattern" className="prop-label">
               Pattern
             </label>
-            <div className={r.fillPattern === 'stipple' ? 'select-with-btn' : undefined}>
+            <div className={r.fillPattern === 'stipple' || r.fillPattern === 'tartan' ? 'select-with-btn' : undefined}>
               <Select<FillPattern> id="pattern" value={r.fillPattern} options={FILL_PATTERNS} onChange={(v) => s.setParams(ids, { fillPattern: v })} />
               {r.fillPattern === 'stipple' && <IconButton icon="rotate" label="New meander" onClick={() => s.setParams(ids, { seed: r.seed + 1 })} />}
+              {r.fillPattern === 'tartan' && (
+                <IconButton icon="rotate" label="Other stripes (for a copy in another color, so the colors weave a plaid)" onClick={() => s.setParams(ids, { seed: (r.seed % 3) + 1 })} />
+              )}
             </div>
           </div>
         )}
         <div className="prop-grid">
           {o.type === 'tatami' && (
             <>
+              {r.fillPattern === 'rows' && !!o.carve?.length && (
+                <>
+                  <span className="prop-label">Carving</span>
+                  <span className="meta">
+                    {o.carve.length} carved {o.carve.length === 1 ? 'line' : 'lines'}
+                  </span>
+                  <button className="btn small" onClick={() => s.clearCarve(ids)}>
+                    Remove
+                  </button>
+                </>
+              )}
               {r.fillPattern === 'rows' && o.guide ? (
                 <>
                   <span className="prop-label">Angle</span>
@@ -444,7 +465,8 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
         )}
         {((o.type === 'tatami' && r.fillPattern === 'motif') || (o.type === 'run' && r.runStyle === 'motif')) && (
           <>
-            <MotifGrid value={r.motif} onChange={(m) => s.setParams(ids, { motif: m })} />
+            <MotifGrid value={r.motif} onChange={(m) => s.setParams(ids, { motif: m })} own={o.params.ownMotif ? motifFor('own', o.params.ownMotif) : undefined} />
+            {!o.params.ownMotif && <p className="meta small-note">Your own motif: draw a line, select it with this object, then choose “Use the line as the motif”.</p>}
             <div className="prop-grid">
               <LenRow label="Motif size" name="Motif size" value={r.motifSize} min={20} max={300} step={1} units={units} onChange={(v) => s.setParams(ids, { motifSize: v }, 'motifSize')} />
             </div>
@@ -701,11 +723,42 @@ function AdvancedSection({ o }: { o: StitchObject }) {
   const r = resolveParams(o, project.fabricPreset);
   const units = project.units;
   const [satinW, setSatinW] = useState(30);
+  const [cornerR, setCornerR] = useState(20);
   const underlayValue = o.advanced.underlay ?? 'inherit';
   const inherited = UNDERLAY_OPTIONS.find((u) => u.id === resolveParams({ ...o, advanced: { ...o.advanced, underlay: 'inherit' } }, project.fabricPreset).underlay)?.name;
   const closed = areasOf(o.geometry).length > 0;
   return (
     <div className="advanced">
+      {o.type === 'satin' && o.geometry.kind === 'polyline' && o.geometry.points.length >= 3 && (
+        <div className="prop-grid two">
+          <label htmlFor="satincorners" className="prop-label">
+            Corners
+          </label>
+          <Select<'mitre' | 'lap'>
+            id="satincorners"
+            value={o.params.satinCorners ?? 'mitre'}
+            onChange={(v) => s.setParams(ids, { satinCorners: v === 'mitre' ? undefined : v })}
+            options={[
+              { value: 'mitre', label: 'Turn the corner (mitre)' },
+              { value: 'lap', label: 'Lap over (square corners)' },
+            ]}
+          />
+        </div>
+      )}
+      {o.type === 'satin' && (o.geometry.kind === 'satin' || o.geometry.kind === 'polyline') && !r.puff && r.satinStyle !== 'zigzag' && (
+        <div className="prop-grid">
+          <LenRow
+            label="End spacing"
+            name="Satin spacing at the end (changes evenly along the column)"
+            value={r.densityEnd || r.density}
+            min={2}
+            max={20}
+            step={0.5}
+            units={units}
+            onChange={(v) => s.setParams(ids, { densityEnd: Math.abs(v - r.density) < 0.5 ? undefined : v }, 'densityEnd')}
+          />
+        </div>
+      )}
       {o.type !== 'run' && (
         <div className="prop-grid two">
           <label htmlFor="und" className="prop-label">
@@ -811,6 +864,17 @@ function AdvancedSection({ o }: { o: StitchObject }) {
           <button className="btn small" onClick={() => s.fillHolesIn(ids)}>
             Fill in the holes
           </button>
+        )}
+        {!o.text && (o.geometry.kind === 'polygon' || o.geometry.kind === 'polyline' || o.geometry.kind === 'compound') && (
+          <div className="prop-line convert-row">
+            <span className="prop-label">Round the corners</span>
+            <div className="num-fixed">
+              <NumberInput label="Corner radius" value={toDisplay(cornerR, units)} unit={units} decimals={1} min={toDisplay(5, units)} max={toDisplay(200, units)} onChange={(v) => setCornerR(fromDisplay(v, units))} />
+            </div>
+            <button className="btn small" title="Every corner becomes round. To round one corner, double-click its point with Node edit." onClick={() => s.roundCornersOf(ids, cornerR)}>
+              Round
+            </button>
+          </div>
         )}
         {closed && !o.text && (
           <button className="btn small" onClick={() => s.regionToLine(o.id, 30)}>
@@ -953,6 +1017,13 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
     const line = objects.find((o) => o !== fill && o.geometry.kind === 'polyline');
     return fill && line ? { fill, line } : null;
   })();
+  // A fill or run and a line selected together: the line can become their motif.
+  const motifPair = (() => {
+    if (objects.length !== 2) return null;
+    const line = objects.find((o) => o.geometry.kind === 'polyline' && !o.text);
+    const target = objects.find((o) => o !== line && !o.text && ((o.type === 'run' && o.geometry.kind !== 'polyline') || (o.type === 'tatami' && areasOf(o.geometry).length > 0)));
+    return line && target ? { target, line } : null;
+  })();
   // Lettering and a line selected together: the text can run along the line.
   const textPair = (() => {
     if (objects.length !== 2) return null;
@@ -980,6 +1051,39 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
           <button className="btn block" title="The fill's rows bend to follow the line; the line itself is used up" onClick={() => s.guideFillByLine(guidePair.fill.id, guidePair.line.id)}>
             Curve the fill along the line
           </button>
+        )}
+        {motifPair && (
+          <button
+            className="btn block"
+            title="The line becomes one repeat of a motif pattern for the other object; the line itself is used up"
+            onClick={() => s.motifFromLine(motifPair.target.id, motifPair.line.id)}
+          >
+            Use the line as the motif
+          </button>
+        )}
+        {guidePair && (
+          <button
+            className="btn block"
+            title="Every row of the fill puts a needle point on the line, so it shows as a groove carved into the fill; the line itself is used up"
+            onClick={() => s.carveFillByLine(guidePair.fill.id, guidePair.line.id)}
+          >
+            Carve the line into the fill
+          </button>
+        )}
+        {objects.length >= 2 && new Set(objects.map((o) => o.thread)).size === 1 && objects.some((o) => o.type !== 'run') && (
+          objects.every((o) => o.branch && o.branch === objects[0].branch) ? (
+            <button className="btn block" title="Trims and jumps between these objects come back" onClick={() => s.unbranch(objects.map((o) => o.id))}>
+              Unbranch
+            </button>
+          ) : (
+            <button
+              className="btn block"
+              title="Branching: from one object to the next, the thread travels in stitches hidden under the objects still to come, instead of a jump and a trim"
+              onClick={() => s.branchSelected(objects.map((o) => o.id))}
+            >
+              Branch them (fewer trims)
+            </button>
+          )
         )}
         {objects.every((o) => o.type === 'run' && !o.locked) && (
           <button className="btn block" title="The lines become one continuous run, each line sewn out and back: no jumps or trims" onClick={() => s.redwork(objects.map((o) => o.id))}>

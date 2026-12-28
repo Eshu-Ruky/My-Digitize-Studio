@@ -6,7 +6,7 @@ import { geometryBounds, type P } from '../../engine/geom';
 import { MAX_OBJECT_SIZE } from '../../engine/plan';
 import { columnFromRails } from '../../engine/satin';
 import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject } from '../../importers/lettering';
-import { deleteVertex, insertVertexAfter, listVertices, moveVertex, nearestSegment } from '../../model/nodes';
+import { deleteVertex, insertVertexAfter, listVertices, moveVertex, nearestSegment, roundVertex } from '../../model/nodes';
 import { objectsBounds, rotateObject, satinWidth, scaleObject, translateObject } from '../../model/transform';
 import type { Bounds, Pt, StitchObject } from '../../model/types';
 import { fmtLen, fmtLenCompact } from '../../model/units';
@@ -223,6 +223,12 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     if (tool !== 'measure') setMeasure(null);
     if (tool !== 'select') chooseBlank();
   }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Continue digitizing: the draft starts as the line being continued.
+  const continuing = useEditor((s) => s.continuing);
+  useEffect(() => {
+    const o = continuing ? useEditor.getState().project?.objects.find((x) => x.id === continuing) : null;
+    if (o?.geometry.kind === 'polyline') setDraft(o.geometry.points.map((q) => [q[0], q[1]] as Pt));
+  }, [continuing]);
 
   const editingTextId = useEditor((s) => s.editingTextId);
   const editingIndex = editingTextId ? project.objects.findIndex((o) => o.id === editingTextId) : -1;
@@ -410,7 +416,8 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     return r.p;
   };
 
-  const editable = !readOnly && !sim.active;
+  // Stitch files are recolor-only, except single stitches with Node edit.
+  const editable = (!readOnly || tool === 'node') && !sim.active;
   const sel = useMemo(() => selectedObjects({ project, selection }), [project, selection]);
   const single = sel.length === 1 ? sel[0] : null;
   // The fill-angle knob works on one tatami object or several at once (grouped or not).
@@ -443,6 +450,16 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   const finishPath = useCallback(
     (closed: boolean, pts: Pt[] = draft) => {
       const n = (useEditor.getState().project?.objects.length ?? 0) + 1;
+      const st = useEditor.getState();
+      const cont = st.continuing ? st.project?.objects.find((x) => x.id === st.continuing) : null;
+      if (cont && tool === 'run') {
+        // The continued line keeps its stitch type and settings; only its points change.
+        const geometry = closed && pts.length >= 3 ? { kind: 'polygon' as const, points: pts } : { kind: 'polyline' as const, points: pts };
+        st.replaceObject({ ...cont, geometry, kept: undefined });
+        useEditor.setState({ continuing: null });
+        setDraft([]);
+        return;
+      }
       if (tool === 'satin') commitObject(objectFromSatinClicks(pts, ensureActiveThread(), n));
       else if (tool === 'pen' || tool === 'run' || tool === 'fill' || tool === 'applique') {
         commitObject(objectFromPath(tool as PathTool, pts, closed, ensureActiveThread(), n));
@@ -478,6 +495,8 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       } else if (e.key === 'Escape') {
         e.preventDefault();
         setDraft([]);
+        // Escape leaves a continued line as it was.
+        if (useEditor.getState().continuing) useEditor.setState({ continuing: null });
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         setDraft((d) => d.slice(0, -1));
@@ -819,6 +838,13 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     }
     if (tool !== 'node' || !single || !editable) return;
     const wp = toPt(worldPoint(e));
+    // Double-click a corner point: round that corner (2 mm). On a line: add a point.
+    const corner = listVertices(single.geometry).find((vx) => Math.hypot(vx.pt[0] - wp[0], vx.pt[1] - wp[1]) * v.s < 8);
+    if (corner && (single.geometry.kind === 'polygon' || single.geometry.kind === 'polyline' || single.geometry.kind === 'compound')) {
+      const g = roundVertex(single.geometry, corner.key, 20);
+      if (g !== single.geometry) useEditor.getState().replaceObject({ ...single, geometry: g, text: undefined });
+      return;
+    }
     const seg = nearestSegment(single.geometry, wp);
     if (seg && seg.dist * v.s < 10) s_insert(single, seg.key, wp);
   };
@@ -909,6 +935,11 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
   // Curved fills show the line their rows follow (not while dragging).
   if (!sim.active && !(xf?.phase === 'drag')) {
     for (const o of sel) {
+      (o.carve ?? []).forEach((l, i) => {
+        if (l.length < 2) return;
+        const d = l.map((p, j) => `${j ? 'L' : 'M'}${toScreen(v, p).join(' ')}`).join('');
+        overlays.push(<path key={`carve-${o.id}-${i}`} className="guide-line" d={d} fill="none" stroke="var(--sb-accent)" strokeWidth={1} strokeDasharray="2 3" pointerEvents="none" />);
+      });
       if (!o.guide || o.guide.length < 2) continue;
       const d = o.guide.map((p, i) => `${i ? 'L' : 'M'}${toScreen(v, p).join(' ')}`).join('');
       overlays.push(<path key={`guide-${o.id}`} className="guide-line" d={d} fill="none" stroke="var(--sb-accent)" strokeWidth={1.5} strokeDasharray="6 4" pointerEvents="none" />);
@@ -1067,7 +1098,16 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       }
     }
     if (!dragging && single && tool === 'node' && editable && !single.locked) {
-      for (const vx of listVertices(single.geometry)) {
+      // Single stitches only show zoomed in, and only those on screen.
+      const vw = wrapRef.current?.clientWidth ?? 2000;
+      const vh = wrapRef.current?.clientHeight ?? 2000;
+      const isStitches = single.geometry.kind === 'stitches';
+      const handles = listVertices(single.geometry).filter((vx) => {
+        if (!isStitches) return true;
+        const [x, y] = toScreen(v, vx.pt);
+        return x >= 0 && y >= 0 && x <= vw && y <= vh;
+      });
+      for (const vx of isStitches && handles.length > 1500 ? [] : handles) {
         const [x, y] = toScreen(v, vx.pt);
         overlays.push(
           <rect key={`n-${vx.key}`} data-handle={`node:${vx.key}`} x={x - 4} y={y - 4} width={8} height={8} fill="#fff" stroke="var(--sb-accent)" className="h-grab" />,
@@ -1259,7 +1299,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
             <span className="chip boxed">{sim.active ? 'Editing paused while simulating' : getFabric(project.fabricPreset).name}</span>
           </>
         )}
-        {readOnly && !sim.active && <span className="chip boxed">Stitch file · recolor only</span>}
+        {readOnly && !sim.active && <span className="chip boxed">{tool === 'node' ? 'Stitch file · drag single stitches (zoom in)' : 'Stitch file · recolor only'}</span>}
         {soloHidden && (() => {
           const blocks = colorBlocks(project);
           const b = blocks[soloColor ?? 0];

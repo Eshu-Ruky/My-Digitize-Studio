@@ -23,7 +23,7 @@ export type Geometry =
   /** Raw stitches from an opened stitch file: flat [x, y, cmd, x, y, cmd, …]. */
   | { kind: 'stitches'; data: number[] };
 
-export type FillPattern = 'rows' | 'radial' | 'spiral' | 'circles' | 'net' | 'zigzag-net' | 'cross' | 'lines' | 'motif' | 'stipple' | 'echo' | 'x-stitch';
+export type FillPattern = 'rows' | 'radial' | 'spiral' | 'circles' | 'net' | 'zigzag-net' | 'cross' | 'lines' | 'motif' | 'stipple' | 'echo' | 'x-stitch' | 'tartan';
 
 /** Tatami textures: needle points shifted row by row so they line up into a pattern (program split). */
 export type FillTexture = 'none' | 'zigzag' | 'swell' | 'steps' | 'herringbone' | 'diamond' | 'basket' | 'scales';
@@ -69,6 +69,8 @@ export interface ObjectParams {
   motif?: string;
   /** Motif cell width (0.1 mm). */
   motifSize?: number;
+  /** Your own motif (motif 'own'), drawn as a line: points in a unit cell, and the cell's height / width. */
+  ownMotif?: { pts: [number, number][]; aspect: number };
   /** Tatami: random stitch offsets per row instead of the regular brick (hides lines). */
   randomShift?: boolean;
   /** Tatami: needle points line up into a pattern (zigzag, swell, steps, herringbone). */
@@ -119,6 +121,13 @@ export interface ObjectParams {
   satinStyle?: 'plain' | 'zigzag' | 's' | 'swirl' | 'fur';
   /** Satin spacing follows the column's width: closer where narrow, more open where wide. */
   autoSpacing?: boolean;
+  /**
+   * Satin along a line, at sharp corners: 'mitre' (default) turns the corner in one column;
+   * 'lap' ends the column at the corner and starts a new one over it, for crisp square corners.
+   */
+  satinCorners?: 'mitre' | 'lap';
+  /** Satin spacing at the far end of the column (0.1 mm): spacing changes evenly from `density` to this. */
+  densityEnd?: number;
   /** Order the parts of a satin shape (the letters of lettering) are sewn in. Default: nearest next. */
   partOrder?: 'nearest' | 'ltr' | 'rtl' | 'center';
 }
@@ -216,8 +225,15 @@ export interface StitchObject {
   text?: TextSpec;
   /** Tatami rows: follow this line instead of one straight angle (curved fill). */
   guide?: Pt[] | null;
+  /** Tatami: lines carved into the fill (every row has a needle point on them, so they show as grooves). */
+  carve?: Pt[][] | null;
   /** Objects sharing a group id select and move together. */
   group?: string;
+  /**
+   * Branching: objects of one colour sharing a branch id are joined by travel stitches that
+   * run under the next objects of the branch, instead of a jump and a trim.
+   */
+  branch?: string;
   /** Stitches this part came from (an opened stitch file made editable). See engine/kept.ts. */
   kept?: KeptStitches;
 }

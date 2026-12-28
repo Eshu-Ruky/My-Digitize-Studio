@@ -14,6 +14,31 @@ export function parseNames(text: string): string[] {
     .filter((s) => s && !seen.has(s) && (seen.add(s), true));
 }
 
+/** The design once per name, with the chosen lettering object's text replaced. */
+export async function nameProjects(
+  project: Project,
+  textId: string,
+  names: string[],
+  fetcher?: (url: string) => Promise<ArrayBuffer>,
+): Promise<{ name: string; slug: string; project: Project }[]> {
+  const obj = project.objects.find((o) => o.id === textId);
+  if (!obj?.text) return [];
+  const font = await loadSpecFont(obj.text, fetcher);
+  const used = new Map<string, number>();
+  return names.map((n) => {
+    const spec = { ...obj.text!, content: n };
+    const p: Project = {
+      ...project,
+      objects: project.objects.map((o) => (o.id === textId ? { ...o, text: spec, name: textObjectName(n), geometry: layoutText(font, spec), kept: undefined } : o)),
+    };
+    let slug = slugify(n) || 'name';
+    const k = (used.get(slug) ?? 0) + 1;
+    used.set(slug, k);
+    if (k > 1) slug += `-${k}`;
+    return { name: n, slug, project: p };
+  });
+}
+
 /** One stitch file per name, with the chosen lettering object's text replaced. */
 export async function batchFiles(
   project: Project,
@@ -23,20 +48,6 @@ export async function batchFiles(
   base: string,
   fetcher?: (url: string) => Promise<ArrayBuffer>,
 ): Promise<{ name: string; data: Uint8Array }[]> {
-  const obj = project.objects.find((o) => o.id === textId);
-  if (!obj?.text) return [];
-  const font = await loadSpecFont(obj.text, fetcher);
-  const used = new Map<string, number>();
-  return names.map((n) => {
-    const spec = { ...obj.text!, content: n };
-    const p: Project = {
-      ...project,
-      objects: project.objects.map((o) => (o.id === textId ? { ...o, text: spec, name: textObjectName(n), geometry: layoutText(font, spec) } : o)),
-    };
-    let slug = slugify(n) || 'name';
-    const k = (used.get(slug) ?? 0) + 1;
-    used.set(slug, k);
-    if (k > 1) slug += `-${k}`;
-    return { name: `${base}-${slug}.${FORMATS[format].ext}`, data: encodeFormat(format, p, generatePlan(p)) };
-  });
+  const list = await nameProjects(project, textId, names, fetcher);
+  return list.map((x) => ({ name: `${base}-${x.slug}.${FORMATS[format].ext}`, data: encodeFormat(format, x.project, generatePlan(x.project)) }));
 }

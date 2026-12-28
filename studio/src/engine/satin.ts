@@ -141,6 +141,8 @@ export interface SatinOptions {
   seed?: number;
   /** Spacing follows the width: about 15 % closer below 2 mm, up to 25 % more open at 6 mm and wider. */
   autoSpacing?: boolean;
+  /** Spacing at the far end (0.1 mm): it changes evenly from `density` along the column. */
+  densityEnd?: number;
 }
 
 /** Spacing factor for a column this wide (0.1 mm), for automatic satin spacing. */
@@ -173,12 +175,16 @@ export function satinStitches(c: Column, o: SatinOptions): P[] {
   let n = Math.max(2, Math.round(sm.total / step));
   const pts: P[] = [];
   let samples = Array.from({ length: n + 1 }, (_, k) => sm.at((sm.total * k) / n));
-  if (o.autoSpacing && style === 'plain') {
-    // March along the column with a step that follows the local width.
+  const varying = !!o.densityEnd && Math.abs(o.densityEnd - o.density) > 0.5 && style !== 'zigzag';
+  if ((o.autoSpacing && style === 'plain') || varying) {
+    // March along the column with a step that follows the local width, and/or changes from
+    // one end to the other (variable density).
     const at: ReturnType<Sampler['at']>[] = [sm.at(0)];
     for (let pos = 0; pos < sm.total; ) {
       const here = sm.at(pos);
-      pos = Math.min(sm.total, pos + step * autoSpacingFactor(dist(here.a, here.b)));
+      const t = pos / sm.total;
+      const base = varying ? Math.max(1, o.density + (o.densityEnd! - o.density) * t) / 2 : step;
+      pos = Math.min(sm.total, pos + base * (o.autoSpacing && style === 'plain' ? autoSpacingFactor(dist(here.a, here.b)) : 1));
       at.push(sm.at(pos));
     }
     samples = at;

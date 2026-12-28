@@ -494,3 +494,6 @@
 .density-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; list-style: none; }
 .density-legend li { display: flex; align-items: center; gap: 6px; }
 .hoop-turn { justify-self: start; }
+.ex-team { display: grid; gap: 8px; margin-top: 12px; }
+.ex-team .disclosure { padding-top: 10px; }
+.team-names { width: 100%; resize: vertical; padding: 8px 10px; border-radius: var(--sb-r-md, 8px); border: 1px solid var(--sb-border-subtle); background: var(--sb-bg-card); color: var(--sb-text); font: inherit; }

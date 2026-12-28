@@ -17,7 +17,7 @@ interface ToolDef {
 export const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: 'select', icon: 'select', label: 'Select', hint: 'Select, move and resize objects', key: 'V', readOnlyOk: true },
-    { id: 'node', icon: 'node-edit', label: 'Node edit', hint: 'Drag the points of a shape', key: 'A' },
+    { id: 'node', icon: 'node-edit', label: 'Node edit', hint: 'Drag the points of a shape, or single stitches of a stitch file', key: 'A', readOnlyOk: true },
     { id: 'pen', icon: 'pen', label: 'Pen', hint: 'Click points for a fill or a line, or drag to draw freehand', key: 'P' },
   ],
   [

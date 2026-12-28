@@ -1,3 +1,5 @@
+import { roundCorners } from '../model/nodes';
+import { motifFromLine } from '../engine/motifs';
 import { create } from 'zustand';
 import { envelopeObject, fillHoles, globeObject, slantObject } from '../model/envelope';
 import { asCopied, type SavedStyle } from '../model/savedStyles';
@@ -87,6 +89,8 @@ export interface EditorState {
   selection: string[];
   view: ViewMode;
   tool: ToolId;
+  /** Continue digitizing: the open line that new clicks add points to (Run tool). */
+  continuing: string | null;
   /** Pixels per millimetre. 1 = 100%. */
   zoom: number;
   /** Screen offset (px) of the hoop center from the canvas center. */
@@ -128,6 +132,8 @@ export interface EditorState {
   select(ids: string[], additive?: boolean): void;
   setView(v: ViewMode): void;
   setTool(t: ToolId): void;
+  /** Pick up an open line where it ends and keep adding points to it. */
+  continueLine(id: string): void;
   setZoom(z: number, pan?: { x: number; y: number }): void;
   setPan(p: { x: number; y: number }): void;
   requestFit(): void;
@@ -158,6 +164,13 @@ export interface EditorState {
   envelopeSelected(warp: TextWarp | 'globe', amount: number): void;
   /** Fill in the holes of shapes. */
   fillHolesIn(ids: string[]): void;
+  /** A drawn line becomes the motif of a fill or a run (the line is used up). */
+  motifFromLine(targetId: string, lineId: string): boolean;
+  /** Join objects of one colour: travel runs under the next ones instead of trims. */
+  branchSelected(ids: string[]): void;
+  unbranch(ids: string[]): void;
+  /** Round every corner of shapes and lines (radius 0.1 mm). */
+  roundCornersOf(ids: string[], radius: number): void;
   /** Lettering becomes one object per letter (grouped), so parts can take other colours. */
   splitIntoLetters(id: string): number;
   setGrid(patch: Partial<GridPrefs>): void;
@@ -193,6 +206,9 @@ export interface EditorState {
   closeShapes(ids: string[]): void;
   /** Curved fill: the fill's rows follow the line, and the line itself is removed. */
   guideFillByLine(fillId: string, lineId: string): void;
+  /** Carve a line into a fill: every row puts a needle point on it (the line is used up). */
+  carveFillByLine(fillId: string, lineId: string): void;
+  clearCarve(ids: string[]): void;
   /** Straight rows again (drop the guide line). */
   clearGuide(ids: string[]): void;
   /** Redwork: the selected run lines become one continuous run (per connected group). */
@@ -259,6 +275,7 @@ export const useEditor = create<EditorState>((set, get) => {
     selection: [],
     view: 'artwork',
     tool: 'select',
+    continuing: null,
     zoom: 3,
     pan: { x: 0, y: 0 },
     plan: null,
@@ -295,6 +312,7 @@ export const useEditor = create<EditorState>((set, get) => {
         saveState: 'saved',
         lastEditKey: null,
         tool: 'select',
+        continuing: null,
         view: 'artwork',
         sim: { active: false, playing: false, position: 0, speed: 10 },
         dialog: null,
@@ -370,7 +388,12 @@ export const useEditor = create<EditorState>((set, get) => {
       const hidden = p ? soloHiddenIds(p, block) : null;
       set({ soloColor: hidden ? block : null, ...(hidden ? { selection: get().selection.filter((id) => !hidden.has(id)) } : {}) });
     },
-    setTool: (tool) => set({ tool }),
+    setTool: (tool) => set({ tool, continuing: null }),
+    continueLine(id) {
+      const o = get().project?.objects.find((x) => x.id === id);
+      if (!o || o.locked || o.geometry.kind !== 'polyline') return;
+      set({ tool: 'run', continuing: id, selection: [id] });
+    },
     setZoom: (zoom, pan) => set({ zoom: Math.min(40, Math.max(0.25, zoom)), ...(pan ? { pan } : {}) }),
     setPan: (pan) => set({ pan }),
     requestFit: () => set({ fitRequest: get().fitRequest + 1 }),
@@ -499,6 +522,32 @@ export const useEditor = create<EditorState>((set, get) => {
       mapSelected(ids, fillHoles);
     },
 
+    motifFromLine(targetId, lineId) {
+      const p0 = get().project;
+      const line = p0?.objects.find((o) => o.id === lineId);
+      const target = p0?.objects.find((o) => o.id === targetId);
+      if (!line || !target || target.locked || line.geometry.kind !== 'polyline') return false;
+      const own = motifFromLine(line.geometry.points);
+      if (!own) return false;
+      const params = { ...target.params, motif: 'own', ownMotif: own, ...(target.type === 'run' ? { runStyle: 'motif' as const } : { fillPattern: 'motif' as const }) };
+      get().update((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === targetId ? { ...o, params, kept: undefined } : o)) }), { dirty: [targetId] });
+      set({ selection: [targetId] });
+      return true;
+    },
+
+    branchSelected(ids) {
+      const b = newId('b');
+      mapSelected(ids, (o) => (o.locked ? o : { ...o, branch: b }));
+    },
+
+    unbranch(ids) {
+      mapSelected(ids, (o) => (o.branch ? { ...o, branch: undefined } : o));
+    },
+
+    roundCornersOf(ids, radius) {
+      mapSelected(ids, (o) => (o.text || o.locked ? o : { ...o, geometry: roundCorners(o.geometry, radius), kept: undefined }));
+    },
+
     splitIntoLetters(id) {
       const o = get().project?.objects.find((x) => x.id === id);
       if (!o || o.locked || o.geometry.kind !== 'compound' || o.geometry.parts.length < 2) return 0;
@@ -619,6 +668,23 @@ export const useEditor = create<EditorState>((set, get) => {
       const guide = line.geometry.points.map((q) => [q[0], q[1]] as Pt);
       get().update((p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === fillId ? { ...o, guide } : o)) }), { dirty: [fillId] });
       set({ selection: [fillId] });
+    },
+
+    carveFillByLine(fillId, lineId) {
+      const p0 = get().project;
+      const line = p0?.objects.find((o) => o.id === lineId);
+      const fill = p0?.objects.find((o) => o.id === fillId);
+      if (!line || !fill || fill.locked || line.geometry.kind !== 'polyline') return;
+      const pts = line.geometry.points.map((q) => [q[0], q[1]] as Pt);
+      get().update(
+        (p) => ({ ...p, objects: p.objects.filter((o) => o.id !== lineId).map((o) => (o.id === fillId ? { ...o, carve: [...(o.carve ?? []), pts] } : o)) }),
+        { dirty: [fillId] },
+      );
+      set({ selection: [fillId] });
+    },
+
+    clearCarve(ids) {
+      mapSelected(ids, (o) => (o.carve ? { ...o, carve: undefined } : o));
     },
 
     redwork(ids) {

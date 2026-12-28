@@ -116,6 +116,8 @@ export interface SiteExportExtras {
   hoopings?: Uint8Array[];
   /** The same hoopings as HUS (only for a HUS export). */
   hoopingsHus?: Uint8Array[];
+  /** Team names: the design once per name (VP3), with each name. */
+  team?: { name: string; vp3: Uint8Array; hus?: Uint8Array }[];
 }
 
 const stitchBlob = (b: Uint8Array) => new Blob([b as BlobPart], { type: 'application/octet-stream' });
@@ -129,6 +131,11 @@ export async function exportToSite(vp3: Uint8Array, picture: Blob | null, name: 
   if (extras.hus) form.set('hus', stitchBlob(extras.hus), 'design.hus');
   extras.hoopings?.forEach((h, i) => form.append('hooping', stitchBlob(h), `hooping-${i + 1}.vp3`));
   extras.hoopingsHus?.forEach((h, i) => form.append('hooping_hus', stitchBlob(h), `hooping-${i + 1}.hus`));
+  extras.team?.forEach((t, i) => {
+    form.append('team', stitchBlob(t.vp3), `name-${i + 1}.vp3`);
+    form.append('team_name', t.name);
+    if (t.hus) form.append('team_hus', stitchBlob(t.hus), `name-${i + 1}.hus`);
+  });
   form.set('name', name);
   form.set('output_format', format.toLowerCase());
   form.set('session_token', sessionToken());
