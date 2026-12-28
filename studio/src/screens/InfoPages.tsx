@@ -153,7 +153,7 @@ export function HelpPage() {
         </p>
         <p>
           The Lettering settings in the right panel set the font, weight, height and spacing, the baseline (straight, arc, circle or spiral) and a warp.
-          With the Lettering tool active, <b>Monogram</b> adds three grouped initials. Add your own font file from the font picker. The font list includes every Google Font,
+          With the Lettering tool active, <b>Monogram</b> adds three grouped initials, with an ornament (laurel wreath, scrolls, diamonds or stars) and a border (circle, oval, square, diamond, shield or wavy) if you like. Add your own font file from the font picker. The font list includes every Google Font,
           each shown in its own typeface. Search by name or filter by style. Google Fonts load when you pick them; the built-in fonts also work offline. Keep
           letters at least 5 mm tall; smaller text loses detail and shows a warning.
         </p>
