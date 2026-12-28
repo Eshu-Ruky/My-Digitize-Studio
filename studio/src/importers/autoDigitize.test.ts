@@ -3,7 +3,7 @@ import { geometryBounds } from '../engine/geom';
 import { generatePlan } from '../engine/plan';
 import sample from '../model/harbor-club-badge.tatami.json';
 import type { Project } from '../model/types';
-import { autoDigitize, backgroundLabel, hasTransparency, quantize, traceMask, unmix, type RasterImage } from './autoDigitize';
+import { autoDigitize, backgroundLabel, hasTransparency, groupColors, quantize, suggestColorCount, traceMask, unmix, type RasterImage } from './autoDigitize';
 import { luminance, marchingSquares, otsu, ringArea, traceField } from './trace';
 
 type RGB = [number, number, number];
@@ -305,5 +305,59 @@ describe('cross stitch from an image', () => {
     }
     const plan = generatePlan({ ...(sample as unknown as Project), objects: res.objects, threads: res.threads });
     expect(plan.stitchCount).toBeGreaterThan(100);
+  });
+});
+
+describe('logo colors', () => {
+  // Four flat squares on white, like a well-known four-colour logo.
+  const ORANGE: RGB = [243, 83, 37];
+  const GREEN: RGB = [129, 188, 6];
+  const SKY: RGB = [5, 166, 240];
+  const YELLOW: RGB = [255, 186, 8];
+  const squares = render(100, 100, WHITE, [
+    { color: ORANGE, inside: rect(10, 10, 47, 47) },
+    { color: GREEN, inside: rect(53, 10, 90, 47) },
+    { color: SKY, inside: rect(10, 53, 47, 90) },
+    { color: YELLOW, inside: rect(53, 53, 90, 90) },
+  ]);
+
+  it('suggests every color a flat logo has, background included', () => {
+    expect(suggestColorCount(squares)).toBe(5);
+    const q = quantize(squares, suggestColorCount(squares));
+    expect(q.palette).toHaveLength(5);
+    expect(q.palette.some((c) => c[0] > 240 && c[1] > 170 && c[1] < 200 && c[2] < 30)).toBe(true);
+  });
+
+  it('never splits one color into two near-identical shades', () => {
+    // The same blue, a hair apart (as in a compressed logo), on white.
+    const blues = render(100, 60, WHITE, [
+      { color: [31, 112, 193], inside: rect(5, 5, 45, 55) },
+      { color: [31, 111, 193], inside: rect(55, 5, 95, 55) },
+    ]);
+    expect(suggestColorCount(blues)).toBe(2);
+    expect(quantize(blues, 4).palette).toHaveLength(2);
+  });
+});
+
+describe('sewing order of traced colors', () => {
+  it('sews each color together when the shapes do not overlap', () => {
+    const sq = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]] as [number, number][];
+    const regions = [
+      { hex: '#000000', area: { outer: sq(0, 0, 50), holes: [] } },
+      { hex: '#FF9900', area: { outer: sq(100, 0, 40), holes: [] } },
+      { hex: '#000000', area: { outer: sq(200, 0, 30), holes: [] } },
+      { hex: '#FF9900', area: { outer: sq(300, 0, 20), holes: [] } },
+    ];
+    expect(groupColors(regions).map((r) => r.hex)).toEqual(['#000000', '#000000', '#FF9900', '#FF9900']);
+  });
+
+  it('keeps a detail after the larger shape it sits on', () => {
+    const sq = (x: number, y: number, s: number) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]] as [number, number][];
+    const regions = [
+      { hex: '#FFFFFF', area: { outer: sq(0, 0, 100), holes: [] } },
+      { hex: '#FF0000', area: { outer: sq(20, 20, 30), holes: [] } },
+      { hex: '#FFFFFF', area: { outer: sq(30, 30, 10), holes: [] } },
+    ];
+    expect(groupColors(regions).map((r) => r.hex)).toEqual(['#FFFFFF', '#FF0000', '#FFFFFF']);
   });
 });

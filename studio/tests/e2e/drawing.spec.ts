@@ -161,6 +161,8 @@ test.describe('drawing tools', () => {
     await page.keyboard.press('t');
     const c = await canvasCenter(page);
     await page.mouse.click(c.x, c.y);
+    // Type only once the text box has focus, or letters go to the tool shortcuts.
+    await page.waitForFunction(() => ['TEXTAREA', 'INPUT'].includes(document.activeElement?.tagName ?? ''));
     await page.keyboard.type('BOLD');
     await page.keyboard.press('Enter');
     const lettering = page.getByRole('region', { name: 'Properties' }).getByRole('group', { name: 'Lettering' });

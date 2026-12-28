@@ -1,11 +1,12 @@
 import { CMD, type Project, type StitchPlan } from '../model/types';
 import { getFabric } from '../presets';
 import { booleanAreas, offsetAreas, strokeAreas } from './clip';
-import { areasOf, distToSegment, geometryBounds, pathsOf, type Area, type P } from './geom';
+import { areasOf, distToSegment, geometryBounds, pathsOf, railPoints, resampleByParam, type Area, type P } from './geom';
+import { resolveParams } from './objects';
 
 export interface Warning {
   id: string;
-  kind: 'out-of-hoop' | 'density' | 'short-stitches' | 'small-text' | 'gap' | 'too-large' | 'lace-islands' | 'needle-break';
+  kind: 'out-of-hoop' | 'density' | 'short-stitches' | 'small-text' | 'gap' | 'too-large' | 'lace-islands' | 'needle-break' | 'puff-width';
   severity: 'error' | 'warning';
   title: string;
   message: string;
@@ -27,6 +28,9 @@ export const SHORT_STITCH_MIN_COUNT = 10;
 export const SHORT_STITCH_MIN_SHARE = 0.015;
 /** Neighbouring areas closer than this (but not overlapping) leave visible fabric (0.1 mm). */
 export const GAP_MAX = 10;
+/** 3D puff columns sew well between these widths (0.1 mm): narrower doesn't rise, wider looks flat and snags. */
+export const PUFF_MIN_WIDTH = 30;
+export const PUFF_MAX_WIDTH = 120;
 /** Lettering below this cap height (0.1 mm) is hard to sew. */
 export const MIN_TEXT_HEIGHT = 50;
 
@@ -188,6 +192,32 @@ export function checkWarnings(project: Project, plan: StitchPlan): Warning[] {
         severity: 'warning',
         title: 'Lettering too small',
         message: `${o.name} is ${fmt(o.text.height)} mm tall. Letters under 5 mm lose detail when sewn; Follow strokes helps.`,
+        objectIds: [o.id],
+      });
+    }
+  }
+
+  // 5b. 3D puff on columns too narrow or too wide for the foam.
+  for (const o of project.objects) {
+    if (o.type !== 'satin' || !o.params.puff || !o.visible) continue;
+    const w = columnWidth(o, project.fabricPreset);
+    if (w === null) continue;
+    if (w > PUFF_MAX_WIDTH) {
+      out.push({
+        id: `puff-width-${o.id}`,
+        kind: 'puff-width',
+        severity: 'warning',
+        title: 'Too wide for 3D puff',
+        message: `${o.name} is about ${fmt(w)} mm wide. Puff works on columns about 3 to 10 mm wide; wider ones look flat, snag and show the foam. Puff only the narrow parts, or the lettering.`,
+        objectIds: [o.id],
+      });
+    } else if (w < PUFF_MIN_WIDTH) {
+      out.push({
+        id: `puff-width-${o.id}`,
+        kind: 'puff-width',
+        severity: 'warning',
+        title: 'Too thin for 3D puff',
+        message: `${o.name} is about ${fmt(w)} mm wide. Under 3 mm there isn't enough foam under the thread to rise.`,
         objectIds: [o.id],
       });
     }
@@ -398,4 +428,45 @@ function countAhead(plan: StitchPlan, i: number, end: number, index: number): nu
     n++;
   }
   return n;
+}
+
+/**
+ * Typical width (0.1 mm) of a satin column: rail to rail for a two-rail column, the line's
+ * width for a satin line, and twice the area over the outline length (the mean width of a
+ * long column) for the widest piece of a shape.
+ */
+export function columnWidth(o: Project['objects'][number], fabric: string): number | null {
+  const g = o.geometry;
+  if (g.kind === 'satin') {
+    const a = railPoints(g.railA);
+    const b = railPoints(g.railB);
+    if (a.points.length < 2 || b.points.length < 2) return null;
+    const ra = resampleByParam(a.points, false, 24);
+    const rb = resampleByParam(b.points, false, 24);
+    let sum = 0;
+    for (let i = 0; i < ra.length; i++) sum += Math.hypot(ra[i][0] - rb[i][0], ra[i][1] - rb[i][1]);
+    return sum / ra.length;
+  }
+  const areas = areasOf(g);
+  if (!areas.length) return resolveParams(o, fabric).width;
+  let best = 0;
+  for (const ar of areas) {
+    const rings = [ar.outer, ...ar.holes];
+    const area = Math.abs(ringArea(ar.outer)) - ar.holes.reduce((t, h) => t + Math.abs(ringArea(h)), 0);
+    const perim = rings.reduce((t, r) => t + ringPerimeter(r), 0);
+    if (perim > 0) best = Math.max(best, (2 * area) / perim);
+  }
+  return best || null;
+}
+
+function ringArea(pts: P[]): number {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  return a / 2;
+}
+
+function ringPerimeter(pts: P[]): number {
+  let l = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) l += Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+  return l;
 }

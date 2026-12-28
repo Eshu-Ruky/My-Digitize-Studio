@@ -440,6 +440,48 @@ test('the tracer can turn an image into cross stitch', async ({ page }) => {
   await expect(page.getByLabel('Cross stitch cell size in millimetres')).toHaveValue('3.0');
 });
 
+test('the tracer can clean up a picture first: leave a color out, crop and erase', async ({ page }) => {
+  await openSample(page);
+  const png = makePng(80, 80, (x, y) => (y > 20 && y < 60 && x > 8 && x < 36 ? [210, 30, 40] : y > 20 && y < 60 && x > 44 && x < 72 ? [30, 60, 200] : [255, 255, 255]));
+  await page.getByRole('button', { name: 'Design menu' }).click();
+  await chooseFile(page, () => page.getByRole('menuitem', { name: /Import artwork/ }).click(), { name: 'art.png', mimeType: 'image/png', buffer: png });
+  const dialog = page.getByRole('dialog', { name: 'Trace image' });
+  const addBtn = dialog.getByRole('button', { name: /^Add \d+ objects/ });
+  const count = async () => parseInt(((await addBtn.textContent()) ?? '').match(/\d+/)![0], 10);
+  await expect(dialog.getByText(/\d+ objects: /)).toBeVisible();
+  await dialog.getByLabel('Number of colors').fill('3');
+  await dialog.getByLabel('Number of colors').press('Enter');
+  await expect.poll(count).toBe(2);
+  // Leave the blue out.
+  const colors = dialog.getByRole('group', { name: 'Colors found' });
+  const labels = await colors.getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
+  const blueness = (l: string) => {
+    const h = l.match(/#([0-9A-F]{6})/i)![1];
+    return parseInt(h.slice(4, 6), 16) - parseInt(h.slice(0, 2), 16);
+  };
+  const blue = labels.reduce((best, l, i) => (blueness(l) > blueness(labels[best]) ? i : best), 0);
+  await colors.getByRole('button').nth(blue).click();
+  await dialog.getByRole('button', { name: 'Leave it out' }).click();
+  await expect.poll(count).toBe(1);
+  // Crop to the left half, then erase across the middle.
+  await dialog.getByRole('button', { name: 'Clean up picture' }).click();
+  const layer = dialog.getByRole('application', { name: 'Drag to crop the picture' });
+  const box = (await layer.boundingBox())!;
+  const s = Math.min(box.width, box.height);
+  const ox = box.x + (box.width - s) / 2;
+  const oy = box.y + (box.height - s) / 2;
+  await page.mouse.move(ox + s * 0.02, oy + s * 0.02);
+  await page.mouse.down();
+  await page.mouse.move(ox + s * 0.5, oy + s * 0.98, { steps: 4 });
+  await page.mouse.up();
+  await expect(dialog.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await dialog.getByRole('group', { name: 'Clean-up tool' }).getByRole('button', { name: 'Eraser' }).click();
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(count).toBe(1);
+  await addBtn.click();
+  await expect(page.getByText(/Added 1 objects/)).toBeVisible();
+});
+
 test('the tracer can make a photo stitch in color or mono', async ({ page }) => {
   await openSample(page);
   const png = makePng(80, 80, (x, y) => [Math.round((x / 79) * 255), 80, Math.round((y / 79) * 255)]);
