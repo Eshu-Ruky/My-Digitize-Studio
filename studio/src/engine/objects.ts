@@ -57,6 +57,9 @@ export interface ResolvedParams {
   minStitch: number;
   pathRepeat: 'none' | 'backtrack' | 'repeat';
   partOrder: 'nearest' | 'ltr' | 'rtl' | 'center';
+  satinStyle: 'plain' | 'zigzag' | 's' | 'swirl' | 'fur';
+  autoSpacing: boolean;
+  underlay2: UnderlayType;
 }
 
 /** Fill in defaults from the fabric preset (per-object overrides win). */
@@ -107,6 +110,9 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     minStitch: a.minStitch ?? 0,
     pathRepeat: p.pathRepeat ?? 'none',
     partOrder: p.partOrder ?? 'nearest',
+    satinStyle: p.satinStyle ?? 'plain',
+    autoSpacing: !!p.autoSpacing,
+    underlay2: puff ? 'none' : a.underlay2 ?? 'none',
   };
 }
 
@@ -140,7 +146,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
     case 'contour': {
       const areas = areasOf(g);
       if (!areas.length) return generateObject({ ...obj, type: 'run' }, fabricId, startNear);
-      const under = fillUnderlay(areas, r, entry, obj.type === 'tatami' && r.fillPattern === 'rows' ? obj.guide : null);
+      const under = bothUnderlays(areas, r, entry, obj.type === 'tatami' && r.fillPattern === 'rows' ? obj.guide : null);
       const last = lastPoint(under) ?? entry;
       const top =
         obj.type === 'tatami' && r.fillPattern !== 'rows'
@@ -204,7 +210,7 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
         const area = r.partOrder === 'nearest' ? takeNearest(parts, (a) => a.outer, cur) : parts.shift()!;
         const axis = principalAngle(area.outer);
         const angleDeg = -((axis + Math.PI / 2) * 180) / Math.PI;
-        const under = fillUnderlay([area], { ...r, angleDeg }, cur);
+        const under = bothUnderlays([area], { ...r, angleDeg }, cur);
         const top = fillAreas([area], {
           angleDeg,
           spacing: r.density / 2,
@@ -281,25 +287,31 @@ function satinColumnPieces(col: Column, r: ResolvedParams, entry: P | null): Pie
   };
   const width = columnAvgWidth(c);
   const inset = Math.min(Math.max(4, width * 0.2), width * 0.35);
-  const wants = (t: UnderlayType) => r.underlay === t;
   const dir = () => (forward ? c : reverseColumn(c));
-  if (width > 15) {
-    if (wants('center-run') || (width <= 25 && r.underlay !== 'none')) {
+  const underlay = (u: UnderlayType, second: boolean) => {
+    const wants = (t: UnderlayType) => u === t;
+    if (width <= 15 || u === 'none') return;
+    if (wants('center-run') || (width <= 25 && !second)) {
       pass(runAlong(centerLine(dir()), 25));
     } else if (wants('edge-run') || wants('edge-run+zigzag')) {
       const ins = insetColumn(dir(), inset);
       pass(runAlong(ins.a, 25));
       pass(runAlong([...ins.b].reverse(), 25));
       if (wants('edge-run+zigzag')) pass(zigzag(insetColumn(dir(), inset), 20));
-    } else if (wants('zigzag') || wants('tatami') || wants('knock-down')) {
+    } else if (wants('zigzag') || wants('tatami') || wants('knock-down') || wants('lattice')) {
       pass(zigzag(insetColumn(dir(), inset), wants('knock-down') ? 30 : 20));
     }
-  }
+  };
+  underlay(r.underlay, false);
+  if (r.underlay2 !== r.underlay) underlay(r.underlay2, true);
   const top = satinStitches(dir(), {
     density: r.density,
     pullComp: r.pullComp,
-    shortStitches: r.shortStitches,
+    shortStitches: r.shortStitches && r.satinStyle === 'plain',
     splitAbove: r.splitAbove,
+    style: r.puff ? 'plain' : r.satinStyle,
+    seed: r.seed,
+    autoSpacing: r.autoSpacing,
   });
   if (r.puff && !c.closed && top.length > 1) {
     // Closed ends for 3D puff: short stitches along the column at each open end cut the foam
@@ -346,6 +358,13 @@ function columnAvgWidth(c: Column): number {
   let s = 0;
   for (let i = 0; i < c.a.length; i++) s += Math.hypot(c.a[i][0] - c.b[i][0], c.a[i][1] - c.b[i][1]);
   return c.a.length ? s / c.a.length : 0;
+}
+
+/** The underlay, then the second underlay if one is set. */
+function bothUnderlays(areas: Area[], r: ResolvedParams, entry: P | null, guide?: P[] | null): Piece[] {
+  const first = fillUnderlay(areas, r, entry, guide);
+  if (r.underlay2 === 'none' || r.underlay2 === r.underlay) return first;
+  return [...first, ...fillUnderlay(areas, { ...r, underlay: r.underlay2 }, lastPoint(first) ?? entry, guide)];
 }
 
 function fillUnderlay(areas: Area[], r: ResolvedParams, entry: P | null, guide?: P[] | null): Piece[] {

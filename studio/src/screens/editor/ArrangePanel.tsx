@@ -220,7 +220,8 @@ export function ArrangePanel({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-const ENVELOPES: { value: TextWarp; label: string }[] = [
+const ENVELOPES: { value: TextWarp | 'globe'; label: string }[] = [
+  { value: 'globe', label: '3D globe (wrap round a ball)' },
   { value: 'arch', label: 'Arch' },
   { value: 'valley', label: 'Valley' },
   { value: 'bulge', label: 'Bulge' },
@@ -238,7 +239,7 @@ const ENVELOPES: { value: TextWarp; label: string }[] = [
 function ShapeBend() {
   const [open, setOpen] = useState(false);
   const [slant, setSlant] = useState(15);
-  const [warp, setWarp] = useState<TextWarp>('arch');
+  const [warp, setWarp] = useState<TextWarp | 'globe'>('arch');
   const [amount, setAmount] = useState(40);
   const s = useEditor.getState();
   return (
@@ -247,7 +248,7 @@ function ShapeBend() {
         <Icon name={open ? 'chevron-down' : 'chevron-right'} small />
         <span>
           <span className="d-title">Slant and envelope</span>
-          {!open && <span className="d-sub">Lean shapes sideways, or bend them in an arch, wave, bulge…</span>}
+          {!open && <span className="d-sub">Lean shapes sideways, bend them in an arch, wave, bulge, or wrap them round a ball</span>}
         </span>
       </button>
       {open && (
@@ -262,7 +263,7 @@ function ShapeBend() {
           </div>
           <div className="copy-row">
             <span className="prop-label">Bend</span>
-            <Select<TextWarp> label="Envelope shape" value={warp} onChange={setWarp} options={ENVELOPES} />
+            <Select<TextWarp | 'globe'> label="Envelope shape" value={warp} onChange={setWarp} options={ENVELOPES} />
             <NumberInput label="Envelope amount in percent" value={amount} decimals={0} min={-100} max={100} unit="%" onChange={(v) => setAmount(Math.round(v))} />
             <button type="button" className="btn small" onClick={() => s.envelopeSelected(warp, amount)}>
               Bend

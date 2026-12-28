@@ -70,6 +70,38 @@ test.describe('drawing tools', () => {
     await page.mouse.up();
   });
 
+  test('specialty stitches: eyelet, buttonhole, satin styles, embossed fill and couching', async ({ page }) => {
+    await newEmptyDesign(page);
+    const c = await canvasCenter(page);
+    const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+      await page.mouse.move(c.x + x0, c.y + y0);
+      await page.mouse.down();
+      await page.mouse.move(c.x + x1, c.y + y1, { steps: 5 });
+      await page.mouse.up();
+    };
+    await page.keyboard.press('u');
+    await page.getByRole('group', { name: 'Shape' }).getByRole('button', { name: 'Eyelet' }).click();
+    await drag(-120, -40, -60, 20);
+    await expect(page.locator('.row', { hasText: 'Eyelet' })).toBeVisible();
+    // An eyelet is a satin ring: it gets the satin styles.
+    await page.locator('#satinstyle').selectOption('s');
+    await expect(page.locator('#satinstyle')).toHaveValue('s');
+    await page.keyboard.press('u');
+    await page.getByRole('group', { name: 'Shape' }).getByRole('button', { name: 'Buttonhole' }).click();
+    await drag(0, -20, 140, 10);
+    await expect(page.locator('.row', { hasText: 'Buttonhole' })).toBeVisible();
+    // A plain rectangle with an embossed texture.
+    await page.keyboard.press('u');
+    await page.getByRole('group', { name: 'Shape' }).getByRole('button', { name: 'Rectangle' }).click();
+    await drag(-120, 60, 120, 140);
+    await page.locator('#texture').selectOption('diamond');
+    await expect(page.locator('#texture')).toHaveValue('diamond');
+    // Couching on a run line.
+    await page.getByRole('group', { name: 'Stitch type' }).getByRole('button', { name: 'Run' }).click();
+    await page.locator('#runstyle').selectOption('couch');
+    await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
+  });
+
   test('shapes tool drags a rectangle; select tool moves and nudges it', async ({ page }) => {
     await newEmptyDesign(page);
     await page.keyboard.press('u');

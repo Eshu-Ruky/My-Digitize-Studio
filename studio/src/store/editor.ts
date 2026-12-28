@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { envelopeObject, fillHoles, slantObject } from '../model/envelope';
+import { envelopeObject, fillHoles, globeObject, slantObject } from '../model/envelope';
 import { asCopied, type SavedStyle } from '../model/savedStyles';
 import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, mirrorCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis, type MirrorKind } from '../model/arrange';
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
@@ -111,7 +111,7 @@ export interface EditorState {
   pickPoint: { id: string; which: 'entry' | 'exit' } | null;
   grid: GridPrefs;
   /** Shapes tool: what a drag draws. */
-  shapeKind: 'rect' | 'ellipse';
+  shapeKind: 'rect' | 'ellipse' | 'eyelet' | 'buttonhole';
   /** Fill tool: draw a shape, or click inside lines and shapes to fill that area. */
   fillMode: 'draw' | 'area';
   /** Lettering object whose text is being edited in place on the canvas. */
@@ -155,11 +155,11 @@ export interface EditorState {
   /** Lean the selected shapes sideways (lettering gets its own Slant setting). */
   slantSelected(deg: number): void;
   /** Bend the selected shapes inside an envelope (arch, bulge, wave…). */
-  envelopeSelected(warp: TextWarp, amount: number): void;
+  envelopeSelected(warp: TextWarp | 'globe', amount: number): void;
   /** Fill in the holes of shapes. */
   fillHolesIn(ids: string[]): void;
   setGrid(patch: Partial<GridPrefs>): void;
-  setShapeKind(k: 'rect' | 'ellipse'): void;
+  setShapeKind(k: 'rect' | 'ellipse' | 'eyelet' | 'buttonhole'): void;
   setFillMode(m: 'draw' | 'area'): void;
   setSewPoint(id: string, which: 'entry' | 'exit', pt: Pt | null): void;
 
@@ -490,7 +490,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     envelopeSelected(warp, amount) {
-      mapSelected(get().selection, (o) => (o.text ? o : envelopeObject(o, warp, amount)));
+      mapSelected(get().selection, (o) => (o.text ? o : warp === 'globe' ? globeObject(o, amount) : envelopeObject(o, warp, amount)));
     },
 
     fillHolesIn(ids) {

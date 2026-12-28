@@ -26,9 +26,9 @@ export type Geometry =
 export type FillPattern = 'rows' | 'radial' | 'spiral' | 'circles' | 'net' | 'zigzag-net' | 'cross' | 'lines' | 'motif' | 'stipple' | 'echo' | 'x-stitch';
 
 /** Tatami textures: needle points shifted row by row so they line up into a pattern (program split). */
-export type FillTexture = 'none' | 'zigzag' | 'swell' | 'steps' | 'herringbone';
+export type FillTexture = 'none' | 'zigzag' | 'swell' | 'steps' | 'herringbone' | 'diamond' | 'basket' | 'scales';
 
-export type RunStyle = 'single' | 'triple' | 'back' | 'hand' | 'stem' | 'chain' | 'candlewick' | 'e' | 'v' | 'motif';
+export type RunStyle = 'single' | 'triple' | 'back' | 'hand' | 'stem' | 'chain' | 'candlewick' | 'e' | 'v' | 'motif' | 'couch';
 
 export type StitchType = 'run' | 'satin' | 'tatami' | 'contour' | 'applique' | 'stitches';
 
@@ -112,6 +112,13 @@ export interface ObjectParams {
    * back again (ends where it began), 'repeat' sews it there, back and there again.
    */
   pathRepeat?: 'none' | 'backtrack' | 'repeat';
+  /**
+   * How satin columns are sewn: plain, open zigzag, S-stitch (each pass curves like an S),
+   * swirl (stitches lean back and forth along the column) or fur (one ragged edge).
+   */
+  satinStyle?: 'plain' | 'zigzag' | 's' | 'swirl' | 'fur';
+  /** Satin spacing follows the column's width: closer where narrow, more open where wide. */
+  autoSpacing?: boolean;
   /** Order the parts of a satin shape (the letters of lettering) are sewn in. Default: nearest next. */
   partOrder?: 'nearest' | 'ltr' | 'rtl' | 'center';
 }
@@ -125,6 +132,8 @@ export interface AdvancedParams {
   trimAfter?: boolean;
   /** Stop the machine before this object, without a colour change (to add fabric, foam, a patch…). */
   stopBefore?: boolean;
+  /** A second underlay sewn after the first (e.g. edge run, then zigzag). */
+  underlay2?: UnderlayType;
   /** Shortest stitch (0.1 mm): shorter ones are merged into the next. 0 or unset keeps them all. */
   minStitch?: number;
 }
