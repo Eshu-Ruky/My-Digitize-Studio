@@ -166,6 +166,22 @@ export function prongStitches(points: P[], closed: boolean, len: number, width: 
   return out;
 }
 
+/**
+ * Couching: a zigzag that straddles the line to hold down a cord or yarn laid along it. The
+ * stitches cross the line every `len`, reaching `width` / 2 to each side.
+ */
+export function couchStitches(points: P[], closed: boolean, len: number, width: number, startNear: P | null): P[] {
+  const s = samples(points, closed, Math.max(10, len / 2), startNear);
+  if (s.length < 2) return s;
+  const out: P[] = [s[0]];
+  for (let i = 1; i < s.length; i++) {
+    const n = perp(s[i - 1], s[Math.min(s.length - 1, i + 1)]);
+    out.push(add(s[i], scale(n, ((i % 2 ? 1 : -1) * width) / 2)));
+  }
+  out.push(s[s.length - 1]);
+  return out;
+}
+
 export interface RunStyleOptions {
   style: RunStyle;
   stitchLength: number;
@@ -194,6 +210,8 @@ export function styledRun(points: P[], closed: boolean, o: RunStyleOptions, star
     }
     case 'back':
       return backStitches(points, closed, o.stitchLength, startNear);
+    case 'couch':
+      return couchStitches(points, closed, o.stitchLength, o.width, startNear);
     case 'hand':
       return handStitches(points, closed, o.stitchLength, startNear);
     case 'triple':

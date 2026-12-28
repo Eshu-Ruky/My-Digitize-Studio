@@ -15,6 +15,7 @@ import { FABRIC_ADVICE, FABRICS, getFabric, HOOPS, hoopLabel, MACHINES, UNDERLAY
 import { MotifGrid } from '../../components/MotifGrid';
 import { ThreadPicker } from '../../components/ThreadPicker';
 import { LenRow } from './PanelRows';
+import type { ShapeKind } from './drawTools';
 import { ShadowTool } from './ShadowTool';
 import { gridSizes } from './snap';
 import { LetteringSection } from './TextTools';
@@ -49,7 +50,7 @@ export function ToolOptions() {
           Shapes
         </h2>
       </div>
-      <SegmentedControl<'rect' | 'ellipse'>
+      <SegmentedControl<ShapeKind>
         label="Shape"
         grid
         value={shapeKind}
@@ -57,8 +58,15 @@ export function ToolOptions() {
         options={[
           { value: 'rect', label: 'Rectangle' },
           { value: 'ellipse', label: 'Ellipse' },
+          { value: 'eyelet', label: 'Eyelet' },
+          { value: 'buttonhole', label: 'Buttonhole' },
         ]}
       />
+      {(shapeKind === 'eyelet' || shapeKind === 'buttonhole') && (
+        <p className="prop-hint">
+          {shapeKind === 'eyelet' ? 'Drag a box: a satin ring round a hole. Cut the hole open after sewing.' : 'Drag a box as long as the button: two satin bars and a bar tack at each end. Cut the slit open after sewing.'}
+        </p>
+      )}
     </section>
   );
 }
@@ -197,7 +205,10 @@ const RUN_STYLES: { value: RunStyle; label: string }[] = [
   { value: 'e', label: 'E stitch' },
   { value: 'v', label: 'V stitch' },
   { value: 'motif', label: 'Motif' },
+  { value: 'couch', label: 'Couching (over a cord)' },
 ];
+
+type SatinStyle = NonNullable<StitchObject['params']['satinStyle']>;
 
 function MonogramOptions() {
   const units = useEditor((s) => s.project!.units);
@@ -533,6 +544,9 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
                   { value: 'swell', label: 'Swell' },
                   { value: 'steps', label: 'Steps' },
                   { value: 'herringbone', label: 'Herringbone' },
+                  { value: 'diamond', label: 'Embossed diamonds' },
+                  { value: 'basket', label: 'Embossed basket weave' },
+                  { value: 'scales', label: 'Embossed scales' },
                 ]}
                 onChange={(v) => s.setParams(ids, { texture: v })}
               />
@@ -582,8 +596,35 @@ function ObjectProperties({ o, readOnly }: { o: StitchObject; readOnly: boolean 
             <Switch id="strokes" label="Follow strokes" checked={!!o.params.strokeSatin} onChange={(v) => s.setParams(ids, { strokeSatin: v })} />
           </div>
         )}
+        {o.type === 'satin' && (o.geometry.kind === 'satin' || o.geometry.kind === 'polyline') && !r.puff && (
+          <div className="prop-grid two">
+            <label htmlFor="satinstyle" className="prop-label">
+              Satin style
+            </label>
+            <Select<SatinStyle>
+              id="satinstyle"
+              value={r.satinStyle}
+              onChange={(v) => s.setParams(ids, { satinStyle: v === 'plain' ? undefined : v })}
+              options={[
+                { value: 'plain', label: 'Plain' },
+                { value: 'zigzag', label: 'Open zigzag' },
+                { value: 's', label: 'S-stitch (rope)' },
+                { value: 'swirl', label: 'Swirl' },
+                { value: 'fur', label: 'Fur (ragged edge)' },
+              ]}
+            />
+          </div>
+        )}
         {o.type === 'satin' && (
           <>
+            {(o.geometry.kind === 'satin' || o.geometry.kind === 'polyline') && !r.puff && r.satinStyle === 'plain' && (
+              <div className="prop-line">
+                <label className="prop-label" htmlFor="autosp">
+                  Auto spacing
+                </label>
+                <Switch id="autosp" label="Spacing follows the width" checked={r.autoSpacing} onChange={(v) => s.setParams(ids, { autoSpacing: v || undefined })} />
+              </div>
+            )}
             <div className="prop-line">
               <label className="prop-label" htmlFor="shortst">
                 Short stitches on curves
@@ -675,6 +716,15 @@ function AdvancedSection({ o }: { o: StitchObject }) {
             value={underlayValue}
             options={[{ value: 'inherit', label: `Preset (${inherited})` }, ...UNDERLAY_OPTIONS.map((u) => ({ value: u.id, label: u.name }))]}
             onChange={(v) => s.setAdvanced(ids, { underlay: v })}
+          />
+          <label htmlFor="und2" className="prop-label">
+            Second underlay
+          </label>
+          <Select<UnderlayType>
+            id="und2"
+            value={o.advanced.underlay2 ?? 'none'}
+            options={UNDERLAY_OPTIONS.map((u) => ({ value: u.id, label: u.id === 'none' ? 'None' : u.name }))}
+            onChange={(v) => s.setAdvanced(ids, { underlay2: v === 'none' ? undefined : v })}
           />
         </div>
       )}

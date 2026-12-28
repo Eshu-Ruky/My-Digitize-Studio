@@ -85,6 +85,30 @@ export function envelopeObject(o: StitchObject, warp: TextWarp, amount: number):
   return mapObject(o, densifyGeometry(o.geometry), f);
 }
 
+/**
+ * 3D wrap: the shape bulges as if wrapped round a ball, so its middle grows and its edges
+ * crowd together. `amount` 0–100.
+ */
+export function globeObject(o: StitchObject, amount: number): StitchObject {
+  const b = geometryBounds(o.geometry);
+  if (!b || o.geometry.kind === 'stitches' || !amount) return o;
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  const R = Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 2 || 1;
+  const k = Math.max(0, Math.min(100, amount)) / 100;
+  const f = ([x, y]: Pt): Pt => {
+    const dx = x - cx;
+    const dy = y - cy;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) return [x, y];
+    // On a sphere seen from the front a point at angle θ from the middle shows at R·sin θ.
+    const g = R * Math.sin(((d / R) * Math.PI) / 2);
+    const nd = d + (g - d) * k;
+    return round([cx + (dx / d) * nd, cy + (dy / d) * nd]);
+  };
+  return mapObject(o, densifyGeometry(o.geometry), f);
+}
+
 /** Whether a shape has holes that can be filled in. */
 export function hasHoles(g: Geometry): boolean {
   if (g.kind === 'polygon') return !!g.holes?.length;

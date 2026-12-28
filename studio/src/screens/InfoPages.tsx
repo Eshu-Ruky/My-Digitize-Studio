@@ -146,6 +146,8 @@ export function HelpPage() {
           <dd>Advanced → <b>Stop before</b> pauses the machine before an object without changing colour, for example to add foam or a patch.</dd>
           <dt>More stitch controls</dt>
           <dd>Advanced → <b>Shortest stitch</b> merges tiny stitches; <b>Sew the line</b> (runs) goes there and back, or there, back and there, for bolder lines; <b>Saved style</b> keeps a set of settings under a name and applies it in one click; <b>Fill in the holes</b> closes a shape's holes. Design → <b>Trims</b> sets how long a jump must be before the thread is cut.</dd>
+          <dt>Specialty stitches</dt>
+          <dd>Shapes tool → <b>Eyelet</b> (a satin ring round a hole) or <b>Buttonhole</b> (two satin bars and a bar tack at each end); cut them open after sewing. Satin columns have <b>Satin style</b>: open zigzag, S-stitch, swirl or fur, plus <b>Auto spacing</b> that follows the width. Tatami <b>Texture</b> adds embossed diamonds, basket weave and scales. Run <b>Style → Couching</b> zigzags over a cord laid on the line. Advanced → <b>Second underlay</b> adds another underlay pass.</dd>
           <dt>Slant and envelope</dt>
           <dd>Arrange → <b>Slant and envelope</b> leans shapes sideways or bends them in an arch, valley, bulge, pinch, wave, flag, rise, fall, peak, bridge or cone. Lettering has the same shapes under Warp, and <b>More lettering</b> adds Slant, letters top to bottom, and the order the letters are sewn in.</dd>
         </dl>

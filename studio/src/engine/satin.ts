@@ -7,6 +7,7 @@ import {
   railPoints,
   resampleByParam,
   signedArea,
+  sub,
   type P,
 } from './geom';
 import type { RailGeometry } from '../model/types';
@@ -135,6 +136,29 @@ export interface SatinOptions {
   pullComp: number;
   shortStitches: boolean;
   splitAbove: number;
+  /** Plain satin, or a decorative style (see ObjectParams.satinStyle). */
+  style?: 'plain' | 'zigzag' | 's' | 'swirl' | 'fur';
+  seed?: number;
+  /** Spacing follows the width: about 15 % closer below 2 mm, up to 25 % more open at 6 mm and wider. */
+  autoSpacing?: boolean;
+}
+
+/** Spacing factor for a column this wide (0.1 mm), for automatic satin spacing. */
+export function autoSpacingFactor(w: number): number {
+  if (w <= 20) return 0.85;
+  if (w >= 60) return 1.25;
+  return 0.85 + ((w - 20) / 40) * 0.4;
+}
+
+/** Small deterministic random numbers (0–1) for the fur edge. */
+function rng(seed: number): () => number {
+  let x = (seed * 2654435761) >>> 0 || 1;
+  return () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return ((x >>> 0) % 10000) / 10000;
+  };
 }
 
 /** Zigzag satin stitches across a column. */
@@ -142,15 +166,41 @@ export function satinStitches(c: Column, o: SatinOptions): P[] {
   if (c.a.length < 2) return [];
   const sm = sampler(c);
   if (sm.total < 1) return [];
-  const step = Math.max(1, o.density) / 2;
-  const n = Math.max(2, Math.round(sm.total / step));
+  const style = o.style ?? 'plain';
+  // Open zigzag: stitches about as far apart as the column is wide, at roughly 45°.
+  const widthHere = dist(sm.at(sm.total / 2).a, sm.at(sm.total / 2).b);
+  const step = style === 'zigzag' ? Math.max(Math.max(1, o.density) / 2, widthHere / 2) : Math.max(1, o.density) / 2;
+  let n = Math.max(2, Math.round(sm.total / step));
   const pts: P[] = [];
-  const samples = Array.from({ length: n + 1 }, (_, k) => sm.at((sm.total * k) / n));
+  let samples = Array.from({ length: n + 1 }, (_, k) => sm.at((sm.total * k) / n));
+  if (o.autoSpacing && style === 'plain') {
+    // March along the column with a step that follows the local width.
+    const at: ReturnType<Sampler['at']>[] = [sm.at(0)];
+    for (let pos = 0; pos < sm.total; ) {
+      const here = sm.at(pos);
+      pos = Math.min(sm.total, pos + step * autoSpacingFactor(dist(here.a, here.b)));
+      at.push(sm.at(pos));
+    }
+    samples = at;
+    n = at.length - 1;
+  }
+  const rand = rng(o.seed ?? 1);
+  // Swirl: one rail's needle points run ahead of, then behind, the other's.
+  const swirl = (k: number) => {
+    if (style !== 'swirl') return null;
+    const period = Math.max(40, widthHere * 3);
+    const shift = widthHere * 0.6 * Math.sin((2 * Math.PI * (sm.total * k)) / n / period);
+    return sm.at(Math.max(0, Math.min(sm.total, (sm.total * k) / n + shift)));
+  };
   for (let k = 0; k <= n; k++) {
-    const s = samples[k];
+    let s = samples[k];
     const onA = k % 2 === 0;
+    const sw = !onA ? swirl(k) : null;
+    if (sw) s = { ...s, b: sw.b };
     let p = onA ? s.a : s.b;
     const other = onA ? s.b : s.a;
+    // Fur: stitches on the A side stop short by a random amount, leaving a ragged edge.
+    if (style === 'fur' && onA) p = lerp(other, p, 1 - rand() * 0.45);
     // Pull compensation: widen each stitch outward.
     const w = dist(p, other);
     if (w > 0 && o.pullComp) p = lerp(other, p, (w + o.pullComp / 2) / w);
@@ -163,8 +213,31 @@ export function satinStitches(c: Column, o: SatinOptions): P[] {
     }
     pts.push(p);
   }
+  if (style === 's') return sStitch(pts);
   const out: P[] = [pts[0]];
   for (let i = 1; i < pts.length; i++) out.push(...splitStitch(pts[i - 1], pts[i], o.splitAbove, i));
+  return out;
+}
+
+/**
+ * S-stitch: each pass across the column bends like an S (through two points a third and two
+ * thirds of the way, pushed forward and back), for a rope-like satin.
+ */
+function sStitch(pts: P[]): P[] {
+  const out: P[] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const len = dist(a, b) || 1;
+    // forward along the column: from this pass's start to the next pass's start
+    const fwd = i + 1 < pts.length ? sub(pts[i + 1], a) : sub(b, pts[i - 2] ?? a);
+    const fl = Math.hypot(fwd[0], fwd[1]) || 1;
+    const bow = Math.min(len * 0.12, 8);
+    const f: P = [(fwd[0] / fl) * bow, (fwd[1] / fl) * bow];
+    const p1 = lerp(a, b, 1 / 3);
+    const p2 = lerp(a, b, 2 / 3);
+    out.push([p1[0] + f[0], p1[1] + f[1]], [p2[0] - f[0], p2[1] - f[1]], b);
+  }
   return out;
 }
 

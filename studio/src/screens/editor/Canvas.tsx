@@ -1106,7 +1106,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     const w = Math.abs(b[0] - a[0]);
     const h = Math.abs(b[1] - a[1]);
     previews.push(
-      shapeKind === 'rect' ? (
+      shapeKind === 'rect' || shapeKind === 'buttonhole' ? (
         <rect key="shape" x={x} y={y} width={w} height={h} fill="rgba(209,64,0,.12)" stroke="var(--sb-handle)" />
       ) : (
         <ellipse key="shape" cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="rgba(209,64,0,.12)" stroke="var(--sb-handle)" />

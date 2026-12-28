@@ -335,6 +335,20 @@ export function textureShift(kind: Exclude<FillTexture, 'none'>, size: number, y
       return Math.floor(u * 4) * (L / 3);
     case 'herringbone':
       return Math.floor(x / size) % 2 === 0 ? y : -y;
+    case 'diamond': {
+      // Embossed diamonds: zigzag lines that flip every column, so they meet in diamonds.
+      const tri = size * Math.abs(u - Math.floor(u + 0.5));
+      return Math.floor(x / size) % 2 === 0 ? tri : -tri;
+    }
+    case 'basket':
+      // Basket weave: blocks whose needle lines turn every half size, alternating like a chequerboard.
+      return (Math.floor(u * 2) + Math.floor(x / size)) % 2 === 0 ? 0 : L / 2;
+    case 'scales': {
+      // Fish scales: arcs that repeat across and down, offset every other band.
+      const band = Math.floor(u);
+      const cx = ((x / size + (band % 2 ? 0.5 : 0)) % 1) - 0.5;
+      return size * 0.5 * Math.sqrt(Math.max(0, 0.25 - cx * cx)) + (u - band) * size * 0.3;
+    }
   }
 }
 
@@ -356,7 +370,7 @@ export function rowStitches(
   const wrap = (v: number) => ((v % L) + L) % L;
   if (texture) {
     // Herringbone needs a fresh offset in each column; the others use one offset for the whole row.
-    const col = texture.kind === 'herringbone' ? texture.size : Infinity;
+    const col = texture.kind === 'herringbone' || texture.kind === 'diamond' || texture.kind === 'basket' ? texture.size : texture.kind === 'scales' ? texture.size / 6 : Infinity;
     let a = lo;
     while (a < hi) {
       const b = Math.min(hi, Number.isFinite(col) ? (Math.floor(a / col) + 1) * col : hi);
