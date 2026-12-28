@@ -3,7 +3,7 @@ import { API_URL } from "./config";
 import { getSessionToken } from "./session-token";
 import { firebaseAuth, firebaseConfigured } from "./firebase";
 
-export type ColorStop = { index: number; color: string; stitches: number };
+export type ColorStop = { index: number; color: string; stitches: number; /** thread weight, 40 or 60 */ weight?: number };
 export type StitchMetadata = {
   stitch_count: number;
   width_mm: number;
@@ -15,9 +15,17 @@ export type StitchMetadata = {
   warnings?: string[];
   puff_shaded?: boolean;
   puff_flat_parts?: number;
+  /** The thread weights the design is spaced for, and one needle for all of it. Absent on older designs. */
+  thread?: { needle: string; weights: number[] };
+  /** Downloads this design has besides the file and the zip. */
+  extra_files?: ExtraFile[];
+  /** The zip and the extra files are still being made. */
+  bundle_pending?: boolean;
   /** Only on a failed job: what the customer can try instead. */
   retry?: RetryOptions;
 };
+/** "regular_thread": the design spaced for 40 weight thread only. */
+export type ExtraFile = "worksheet" | "regular_thread";
 export type RetryOptions = {
   flat?: boolean;
   puff?: { width_mm: number; height_mm: number };
@@ -215,9 +223,10 @@ export const api = {
     }),
   getOrder: (orderId: string, sessionId?: string | null) =>
     request<Order>(`/api/orders/${orderId}${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""}`),
-  download: (jobId: string, opts: { bundle?: boolean; orderToken?: string | null } = {}) => {
+  download: (jobId: string, opts: { bundle?: boolean; extra?: ExtraFile; orderToken?: string | null } = {}) => {
     const q = new URLSearchParams();
     if (opts.bundle) q.set("bundle", "true");
+    if (opts.extra) q.set("extra", opts.extra);
     const headers: Record<string, string> = opts.orderToken ? { "X-Order-Token": opts.orderToken } : {};
     return request<{ url: string; filename: string }>(`/api/jobs/${jobId}/download?${q}`, { headers });
   },

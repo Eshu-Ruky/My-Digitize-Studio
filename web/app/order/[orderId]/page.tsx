@@ -3,8 +3,8 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { StitchDetails } from "@/components/StitchDetails";
-import { api, type Order } from "@/lib/api";
+import { needsFineThread, StitchDetails } from "@/components/StitchDetails";
+import { api, type ExtraFile, type Order } from "@/lib/api";
 import { money } from "@/lib/pricing";
 
 const POLL_MS = 2000;
@@ -16,7 +16,7 @@ export default function OrderPage() {
   const { user, ready, openAuth } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState<"file" | "bundle" | null>(null);
+  const [downloading, setDownloading] = useState<"file" | "bundle" | ExtraFile | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -40,12 +40,16 @@ export default function OrderPage() {
     };
   }, [orderId, sessionId, ready, user?.id]);
 
-  async function download(kind: "file" | "bundle") {
+  async function download(kind: "file" | "bundle" | ExtraFile) {
     if (!order?.job) return;
     setDownloading(kind);
     setError(null);
     try {
-      const { url } = await api.download(order.job.id, { bundle: kind === "bundle", orderToken: order.download_token });
+      const { url } = await api.download(order.job.id, {
+        bundle: kind === "bundle",
+        extra: kind === "worksheet" || kind === "regular_thread" ? kind : undefined,
+        orderToken: order.download_token,
+      });
       window.location.assign(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Download failed. Please try again.");
@@ -53,6 +57,10 @@ export default function OrderPage() {
       setDownloading(null);
     }
   }
+
+  // While the zip is still being made these are on their way too (the API says so if pressed early).
+  const meta = order?.job?.stitch_metadata;
+  const has = (kind: ExtraFile) => Boolean(meta?.thread && (meta.bundle_pending || meta.extra_files?.includes(kind)));
 
   return (
     <div className="container !max-w-[64rem] py-10 sm:py-14">
@@ -91,8 +99,28 @@ export default function OrderPage() {
               <button className="btn-secondary mt-3 w-full" onClick={() => download("bundle")} disabled={downloading !== null}>
                 {downloading === "bundle" ? "Preparing…" : "Download All Formats (.zip)"}
               </button>
+              {has("worksheet") && (
+                <button className="btn-secondary mt-3 w-full" onClick={() => download("worksheet")} disabled={downloading !== null}>
+                  {downloading === "worksheet" ? "Preparing…" : "Download Worksheet (.pdf)"}
+                </button>
+              )}
+              {needsFineThread(order.job) && has("regular_thread") && (
+                <div className="mt-4 border-t border-line pt-4">
+                  <h3 className="font-bold">Only have regular 40 wt thread?</h3>
+                  <p className="mt-1 text-sm text-muted">
+                    The files above use thinner 60 wt thread for the small details. This version is spaced for 40 wt in
+                    every color, with a 75/11 needle.
+                  </p>
+                  <button className="btn-secondary mt-3 w-full" onClick={() => download("regular_thread")} disabled={downloading !== null}>
+                    {downloading === "regular_thread" ? "Preparing…" : `Download 40 wt .${order.job.output_format.toUpperCase()} File`}
+                  </button>
+                </div>
+              )}
               {error && <p role="alert" className="mt-2 text-sm font-semibold text-thread">{error}</p>}
-              <p className="mt-3 text-sm text-muted">The zip has DST, PES, EXP and JEF files plus a thread color list.</p>
+              <p className="mt-3 text-sm text-muted">The zip has DST, PES, EXP and JEF files plus a thread color list
+                {has("worksheet") ? " and the worksheet, which shows the thread weight and needle size to use" : ""}.
+                {needsFineThread(order.job) && has("regular_thread") ? " The 40 wt version is in its own folder." : ""}
+              </p>
             </div>
             <div className="card p-5">
               <StitchDetails job={order.job} />

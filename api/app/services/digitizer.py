@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
@@ -45,6 +46,13 @@ VECTOR_EXTS = {".svg", ".pdf", ".eps"}
 RASTER_EXTS = {".png", ".jpg", ".jpeg"}
 FONT_EXTS = {".ttf", ".otf"}
 BUNDLE_FORMATS = ("dst", "pes", "exp", "jef")
+# Thread weight (the CLI's `document set-thread-weight`): regular embroidery thread is
+# 40 weight; the CLI picks finer 60 weight for a colour with small lettering or fine
+# detail, and says 3 mm is the smallest lettering even that can sew.
+REGULAR_WEIGHT = 40
+FINE_MIN_TEXT_MM = 3.0
+# Where the zip keeps the copies for customers who only have regular thread.
+REGULAR_FOLDER = "only 40 weight thread"
 # Common hoop sizes in mm (Brother/Janome/Tajima/Barudan/Melco ranges).
 HOOPS_MM = [(100, 100), (130, 180), (160, 260), (200, 200), (200, 300), (300, 300), (360, 360)]
 # Space between the artwork and lettering under it: at least 5 mm, more for
@@ -247,6 +255,7 @@ class JobSpec:
     color_overrides: dict[str, str]
     text: TextSpec | None
     vectorize_upgrade: bool
+    title: str = "Your design"   # the name on the worksheet
 
     @property
     def puff(self) -> bool:
@@ -290,6 +299,7 @@ def build_spec(job: dict, ws: Workspace, catalog: FontCatalog, fonts_dir: Path) 
         artwork=artwork.resolve() if artwork else None, artwork_kind=kind,
         color_overrides=job.get("color_overrides") or {}, text=text,
         vectorize_upgrade=bool(job.get("vectorize_upgrade")),
+        title=(Path(job.get("artwork_filename") or "").stem or "Your design")[:60],
     )
 
 
@@ -339,6 +349,8 @@ class Digitizer:
         self.puff_ids: set[str] = set()
         self.puff_shaded = False
         self.flat_parts = 0
+        self.thread: dict | None = None     # `document set-thread-weight`'s answer (None: not picked)
+        self.extras: dict[str, Path] = {}   # files made with the zip: "worksheet", "regular_thread"
 
     # -- helpers -------------------------------------------------------------
     def _elements(self) -> list[dict]:
@@ -515,7 +527,7 @@ class Digitizer:
             if choice.tiny and not any("60 wt" in w for w in self.warnings):
                 self.warnings.append(
                     "The small lettering is set in a font made for tiny letters. It sews cleanly with "
-                    "thin 60 wt thread and a 60/8 needle; with standard 40 wt thread it may fill in.")
+                    "thin 60 wt thread; with standard 40 wt thread it may fill in.")
         shutil.rmtree(scratch, ignore_errors=True)
         # The fonts carry no thread colour and the CLI has no command to set one, so it is
         # written into the file (the caller opens the file again: see _open_redraw).
@@ -652,7 +664,7 @@ class Digitizer:
                   else "flat embroidery, ordered online")
         self.cli.run("document set-context", [
             "document", "set-context", "--project", self.P, "--material", "woven garment (unspecified)",
-            "--stretch", "low", "--thread", "40wt polyester", "--intent", intent])
+            "--stretch", "low", "--thread", "polyester", "--intent", intent])
 
     def plan_design(self) -> stitch_decisions.Plan | None:
         """Read the artwork as a digitizer would (services/stitch_decisions.py)
@@ -941,6 +953,32 @@ class Digitizer:
                 "or too thin to puff at this size. In the preview, raised parts have a shadow and flat "
                 "parts don't. To raise more of it, try a different size or a bolder design.")
 
+    def pick_thread(self) -> None:
+        """Pick each colour's thread weight and space its stitches for it.
+
+        60 weight for a colour with small lettering or fine detail, 40 for the
+        rest. Runs once everything that sets spacing is done (size, fabric,
+        puff) and before the file is written and checked. Optional: when the
+        tool refuses, the design sews as spaced for 40 weight, and the page
+        says nothing about weights.
+        """
+        picked = self.cli.run("document set-thread-weight", [
+            "document", "set-thread-weight", "auto", "--project", self.P], check=False)
+        if not picked.get("colors") or not picked.get("needle"):
+            return
+        self.thread = picked
+        smallest = min((c["smallest_text_mm"] for c in picked["colors"].values()
+                        if c.get("smallest_text_mm")), default=None)
+        if smallest is not None and smallest < FINE_MIN_TEXT_MM:
+            self.warnings.append(
+                f"Some lettering is only {smallest:g} mm tall. That is too small to read clearly even in thin "
+                f"60 weight thread; choose a larger size so it is at least {FINE_MIN_TEXT_MM:g} mm tall.")
+
+    @property
+    def needs_fine_thread(self) -> bool:
+        return self.thread is not None and any(
+            c.get("weight", REGULAR_WEIGHT) > REGULAR_WEIGHT for c in self.thread["colors"].values())
+
     def check(self) -> list[dict]:
         self.cli.run("validate fix", ["validate", "fix", "--project", self.P], check=False)
         findings = self._lint()
@@ -1164,15 +1202,73 @@ class Digitizer:
         published (run_digitize_job): nobody can download it before they have seen
         the preview and paid, and it costs another engine run (3 s here, more on
         the live worker) that the customer used to wait through."""
-        bundle = self.ws.out / "design-all-formats.zip"
+        bundle = self._export_zip(self.ws.out / "design-all-formats.zip")
+        if bundle is None:
+            return None
+        try:
+            self._add_thread_files(bundle)
+        except (DigitizeError, OSError, zipfile.BadZipFile) as exc:   # the machine files still go out
+            log.warning("worksheet or regular-thread files failed for %s: %s", self.spec.job_id, exc)
+            self.cli.log.append({"step": "thread files", "note": repr(exc)[:300]})
+        return bundle
+
+    def _export_zip(self, out: Path) -> Path | None:
         try:
             self.cli.run("export zip", ["export", "zip", "--project", self.P,
                                         "--formats", ",".join(BUNDLE_FORMATS),
-                                        "--threadlist", "--out", str(bundle)])
+                                        "--threadlist", "--out", str(out)])
         except CliError as exc:
             log.warning("bundle export failed for %s: %s", self.spec.job_id, exc.detail)
             return None
-        return bundle if bundle.exists() else None
+        return out if out.exists() else None
+
+    def _worksheet(self, name: str) -> Path | None:
+        out = self.ws.out / name
+        title = self.spec.text.text if self.spec.artwork is None and self.spec.text else self.spec.title
+        payload = self.cli.run("export worksheet", [
+            "export", "worksheet", "--project", self.P, "--out", str(out),
+            "--format", self.spec.output_format, "--title", title], check=False)
+        return out if out.exists() and not payload.get("error") else None
+
+    def _add_thread_files(self, bundle: Path) -> None:
+        """The worksheet (thread weight and needle size on top) and, when a colour
+        needs 60 weight thread, the whole design again for a customer who only has
+        40 weight: the same shapes with the spacing they had before the pick.
+        Added to the zip, and kept in `extras` for their own download buttons.
+        They go after the main files: the Design Studio opens the zip's first PES."""
+        if self.thread is None:
+            return
+        added: list[tuple[str, bytes]] = []
+        sheet = self._worksheet("worksheet.pdf")
+        if sheet is not None:
+            self.extras["worksheet"] = sheet
+            added.append((sheet.name, sheet.read_bytes()))
+        if self.needs_fine_thread:
+            added += self._regular_thread_files()
+        with zipfile.ZipFile(bundle, "a", zipfile.ZIP_DEFLATED) as z:
+            for name, data in added:
+                z.writestr(name, data)
+
+    def _regular_thread_files(self) -> list[tuple[str, bytes]]:
+        """[(name in the zip, contents)] of the design spaced for 40 weight thread.
+        The job's last step, so nothing after it reads the changed spacing."""
+        spaced = self.cli.run("document set-thread-weight (regular)", [
+            "document", "set-thread-weight", str(REGULAR_WEIGHT), "--project", self.P], check=False)
+        regular = self._export_zip(self.ws.out / "regular-thread.zip") if spaced.get("colors") else None
+        if regular is None:
+            return []
+        with zipfile.ZipFile(regular) as z:
+            files = [(name, z.read(name)) for name in z.namelist()]
+        fmt = self.spec.output_format
+        for name, data in files:
+            if name.lower().endswith(f".{fmt}"):
+                single = self.ws.out / f"design-40-weight.{fmt}"
+                single.write_bytes(data)
+                self.extras["regular_thread"] = single
+        sheet = self._worksheet("worksheet-40-weight.pdf")
+        if sheet is not None:
+            files.append(("worksheet.pdf", sheet.read_bytes()))
+        return [(f"{REGULAR_FOLDER}/{name}", data) for name, data in files]
 
     # -- orchestration -------------------------------------------------------
     def _stage(self, name: str) -> None:
@@ -1192,6 +1288,7 @@ class Digitizer:
         self.overlap_colours()
         if self.spec.puff:
             self.apply_puff(text_ids, art_satins)
+        self.pick_thread()             # after everything that sets spacing, before the checks
         self._stage("check")
         findings = self.check()
         self.verify_threads()          # before the preview: it may add trims
@@ -1200,6 +1297,8 @@ class Digitizer:
         self._stage("files")
         primary, exported = self.export()
         metadata = build_metadata(self.spec, stats, exported, findings)
+        if self.thread is not None:
+            metadata["thread"] = thread_summary(self.thread, metadata["color_stops"])
         if self.strays is not None:
             metadata["stray_threads"] = len(self.strays)
         if self.spec.text:
@@ -1221,6 +1320,15 @@ def _size_after(payload: dict, fallback: tuple[float, float]) -> tuple[float, fl
     if isinstance(after, (list, tuple)) and len(after) == 2:
         return float(after[0]), float(after[1])
     return fallback
+
+
+def thread_summary(picked: dict, color_stops: list[dict]) -> dict:
+    """What the site shows: the needle, and the weights in use. Also writes each colour
+    stop's `weight` (40 for a colour the CLI didn't list, as its worksheet does)."""
+    weights = {str(c).lower(): v.get("weight") for c, v in picked["colors"].items()}
+    for stop in color_stops:
+        stop["weight"] = weights.get(str(stop.get("color")).lower()) or REGULAR_WEIGHT
+    return {"needle": picked["needle"], "weights": sorted({w for w in weights.values() if w})}
 
 
 def build_metadata(spec: JobSpec, stats: dict, exported: dict, findings: list[dict]) -> dict:
@@ -1318,6 +1426,12 @@ def _slots(settings: Settings) -> threading.BoundedSemaphore:
     return _job_slots
 
 
+def extra_key(job_id: str, kind: str, output_format: str) -> str:
+    """Where a job's extra download lives in the private bucket (`extra_files` lists the ones it has)."""
+    name = {"worksheet": "worksheet.pdf", "regular_thread": f"design-40-weight.{output_format}"}[kind]
+    return f"{job_id}/{name}"
+
+
 def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Settings | None = None,
                      catalog: FontCatalog | None = None) -> None:
     """Digitize one job end to end. Never raises: failures are written to the row."""
@@ -1378,18 +1492,22 @@ def run_digitize_job(job_id: str, *, store: Store | None = None, settings: Setti
             preview_at = round(time.monotonic() - started, 1)
             # The preview is out; the all-formats zip follows (Digitizer.bundle). Download
             # answers "still being made" for the few seconds until its path is written.
-            bundle_key = None
+            bundle_key, extras = None, []
             try:
                 bundle = result.digitizer.bundle()
                 if bundle is not None:
-                    bundle_key = f"{job_id}/design-all-formats.zip"
-                    store.upload(STITCH_BUCKET, bundle_key, bundle.read_bytes(), "application/zip")
+                    key = f"{job_id}/design-all-formats.zip"
+                    store.upload(STITCH_BUCKET, key, bundle.read_bytes(), "application/zip")
+                    bundle_key = key
+                    for kind, path in result.digitizer.extras.items():
+                        store.upload(STITCH_BUCKET, extra_key(job_id, kind, spec.output_format), path.read_bytes(),
+                                     "application/pdf" if kind == "worksheet" else "application/octet-stream")
+                        extras.append(kind)
             except Exception:  # the preview and the main file are out: never fail the order now
                 log.exception("all-formats zip failed for %s", job_id)
-                bundle_key = None
             store.update_job(job_id, {
                 "stitch_bundle_path": bundle_key,
-                "stitch_metadata": {**result.metadata, "warnings": result.warnings},
+                "stitch_metadata": {**result.metadata, "warnings": result.warnings, "extra_files": extras},
                 "pipeline_log": runner.log + [_timing(waited, started, preview_at)]})
         except DigitizeError as exc:
             log.warning("job %s failed: %s", job_id, exc.detail or exc.customer_message)
