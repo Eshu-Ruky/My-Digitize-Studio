@@ -94,10 +94,9 @@ export function hasIcon(name: string): boolean {
 /** My Digitize Studio mark: the thread box in gold line, as on the main site. */
 export function Logo({ size = 24 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="#F3D38A" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
-      <path d="M16 3 28 9.5v13L16 29 4 22.5v-13Z" />
-      <path d="M4 9.5 16 16l12-6.5M16 16v13" />
-      <path d="m10 6.2 12 6.5v5.2" />
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#111315" />
+      <circle cx="16" cy="16" r="6" fill="none" stroke="#FF5500" strokeWidth="3.2" />
     </svg>
   );
 }

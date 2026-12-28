@@ -68,7 +68,7 @@ h1, h2, h3 { margin: 0; }
   border-radius: var(--sb-r-sm); font-size: var(--sb-fs-base); cursor: pointer; white-space: nowrap;
 }
 .seg:hover:not(:disabled) { color: var(--sb-text); }
-.seg[aria-pressed='true'] { background: var(--sb-bg-segment-active); color: var(--sb-text-strong); }
+.seg[aria-pressed='true'] { background: var(--sb-bg-segment-active); color: var(--sb-text-strong); box-shadow: 0 1px 2px rgba(17, 19, 21, .12); }
 .seg:disabled { opacity: .45; cursor: default; }
 .segs.tall .seg { height: 30px; }
 
@@ -101,10 +101,10 @@ input[type='range'] { width: 100%; accent-color: var(--sb-accent); margin: 0; }
 
 /* Switch */
 .switch {
-  width: 34px; height: 20px; border-radius: 999px; border: 0; padding: 2px; background: var(--sb-bg-segment-active);
+  width: 34px; height: 20px; border-radius: 999px; border: 0; padding: 2px; background: var(--sb-border-hover);
   cursor: pointer; display: inline-flex; align-items: center; flex: none;
 }
-.switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--sb-text); transition: transform .15s; }
+.switch span { width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(17, 19, 21, .25); transition: transform .15s; }
 .switch[aria-checked='true'] { background: var(--sb-accent); }
 .switch[aria-checked='true'] span { transform: translateX(14px); background: #fff; }
 
@@ -119,12 +119,12 @@ input[type='range'] { width: 100%; accent-color: var(--sb-accent); margin: 0; }
 
 /* Tooltip */
 .tooltip {
-  position: fixed; z-index: 1000; pointer-events: none; background: var(--sb-text-strong); color: #111214;
+  position: fixed; z-index: 1000; pointer-events: none; background: var(--sb-text-strong); color: #FFFFFF;
   font-size: var(--sb-fs-base); padding: 6px 10px; border-radius: var(--sb-r-sm); box-shadow: var(--sb-shadow-popover);
   white-space: nowrap; display: flex; gap: 8px; align-items: center;
 }
 .tooltip b { font-weight: 600; }
-.tooltip .hint { color: #3A3B41; }
+.tooltip .hint { color: #C9CED6; }
 
 /* Dialog */
 .dialog-backdrop {

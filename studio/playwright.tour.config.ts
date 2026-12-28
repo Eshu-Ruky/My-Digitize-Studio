@@ -7,5 +7,5 @@ export default defineConfig({
   testDir: './tests/tour',
   fullyParallel: false,
   workers: 1,
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, storageState: 'tests/e2e/storage.json', colorScheme: 'dark' } }],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, storageState: 'tests/e2e/storage.json', colorScheme: 'light' } }],
 });
