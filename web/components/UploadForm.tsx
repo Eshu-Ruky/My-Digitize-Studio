@@ -1,5 +1,4 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOffer } from "@/hooks/useOffer";
 import { ARTWORK_HANDOFF_EVENT, LETTERING_HANDOFF_EVENT, type LetteringHandoff } from "@/hooks/useUploadProcessor";
@@ -8,10 +7,12 @@ import { clearPendingArtwork, peekPendingArtwork } from "@/lib/artwork-handoff";
 import { rememberUpload } from "@/lib/last-upload";
 import { puffFit, type SvgMeasure } from "@/lib/puff-fit";
 import { RASTER_EXTS, type FormatId, type Mode } from "@/lib/config";
+import { fromMm } from "@/lib/units";
 import { EVERYTHING_FREE, MIN_SIDE_MM, money, PRICING, quote } from "@/lib/pricing";
 import { ensureSessionToken } from "@/lib/session-token";
 import { applyColorMap, changedColors, listColors, svgAspect } from "@/lib/svg-colors";
 import { ColorCustomizer } from "./ColorCustomizer";
+import { useTrackJob } from "./DigitizeTracker";
 import { Dropzone, fileExt } from "./Dropzone";
 import { FormatSelect } from "./FormatSelect";
 import { ModeToggle } from "./ModeToggle";
@@ -22,7 +23,6 @@ import { EMPTY_TEXT, TextCustomizer, textProblem, type TextState } from "./TextC
 const DEFAULT_SIDE_MM = 101.6; // 4 in
 
 export function UploadForm() {
-  const router = useRouter();
   const { free } = useOffer();
   const [mode, setMode] = useState<Mode>("standard");
   const [file, setFile] = useState<File | null>(null);
@@ -38,6 +38,8 @@ export function UploadForm() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [measure, setMeasure] = useState<{ file: File; m: SvgMeasure } | null>(null);
+  // Opens the progress window over the page for a job that was just sent.
+  const trackJob = useTrackJob();
 
   // Wake a stitch worker as soon as there is something to stitch, so it is up by the
   // time the customer has picked a size and pressed the button (once per visit).
@@ -182,9 +184,19 @@ export function UploadForm() {
       }
       const { job_id } = await api.createJob(form);
       rememberUpload(job_id, form);
-      router.push(`/preview/${job_id}`);
+      // The progress window gets its own copy of the picture, so choosing another file leaves it alone.
+      const picture = svgText
+        ? new Blob([applyColorMap(svgText, colorMap)], { type: "image/svg+xml" })
+        : file && isRaster ? file : null;
+      trackJob({
+        jobId: job_id,
+        name: file?.name ?? text.text.trim(),
+        summary: `${fromMm(size.w, "in").toFixed(2)} in wide · ${mode === "3d_puff" ? "3D puff" : "Flat"} · ${format.toUpperCase()}`,
+        artworkUrl: picture ? URL.createObjectURL(picture) : null,
+      });
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : "Upload failed. Please try again.");
+    } finally {
       setSubmitting(false);
     }
   }

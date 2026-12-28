@@ -622,3 +622,46 @@ def test_svg_that_wraps_a_picture_is_traced(client, tmp_path, monkeypatch):
     assert drawn == [(400.0, 100.0)]
     names = [c[:2] for c in cli_calls(tmp_path)]
     assert ["document", "import-image"] in names and ["document", "open"] not in names
+
+
+def test_the_job_reports_each_stage_for_the_progress_bar(client, store, monkeypatch):
+    from app.services import digitizer
+    seen = []
+    real = digitizer.ProgressReporter.start
+
+    def start(self, stage):
+        real(self, stage)
+        row = store.get_job(self.job_id)
+        seen.append((row["status"], row["progress"]["stage"], [d["stage"] for d in row["progress"]["done"]]))
+    monkeypatch.setattr(digitizer.ProgressReporter, "start", start)
+
+    job = client.get(f"/api/jobs/{upload(client).json()['job_id']}", headers=H()).json()
+    stages = list(digitizer.STAGES)
+    # while it ran: each stage in turn, with the ones before it finished
+    assert seen == [("processing", s, stages[:i]) for i, s in enumerate(stages)]
+    # afterwards: all of them done, each with its seconds, and the clock they were read from
+    assert job["status"] == "preview_ready" and job["progress"]["stage"] is None
+    assert [d["stage"] for d in job["progress"]["done"]] == stages
+    assert all(d["seconds"] >= 0 for d in job["progress"]["done"])
+    assert job["progress"]["started_at"] <= job["progress"]["finished_at"] <= job["server_time"]
+
+
+def test_a_progress_write_that_fails_never_fails_the_order(client, store, monkeypatch):
+    real = store.update_job
+
+    def update_job(job_id, fields):
+        if "progress" in fields:
+            raise RuntimeError("no such column")
+        return real(job_id, fields)
+    monkeypatch.setattr(store, "update_job", update_job)
+    job = client.get(f"/api/jobs/{upload(client).json()['job_id']}", headers=H()).json()
+    assert job["status"] == "preview_ready" and job["progress"] is None
+
+
+def test_a_job_run_again_starts_its_progress_from_the_top(client, store, tmp_path, monkeypatch):
+    from app.services import digitizer
+    reporter = digitizer.ProgressReporter(store, upload(client).json()["job_id"])
+    for stage in ("read", "stitches", "order", "read", "stitches"):
+        reporter.start(stage)
+    reporter.finish()
+    assert [d["stage"] for d in store.get_job(reporter.job_id)["progress"]["done"]] == ["read", "stitches"]

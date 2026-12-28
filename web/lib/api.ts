@@ -44,6 +44,18 @@ export type Job = {
   currency: string;
   is_paid: boolean;
   watermarked_preview_url: string | null;
+  /** Which stage the worker is on, written as it goes. Absent until a worker picks the job up. */
+  progress?: JobProgress | null;
+  /** The API's clock when it answered: created_at and the progress times were read from it. */
+  server_time?: string;
+};
+export type JobProgress = {
+  started_at: string;
+  /** null once every stage is finished */
+  stage: string | null;
+  stage_started_at: string;
+  done: { stage: string; seconds: number }[];
+  finished_at?: string;
 };
 /** The free first design for this visitor (GET /api/me/offer). */
 export type Offer = { free_design: "available" | "confirm_email" | "used" | "off"; email?: string; everything_free?: boolean };

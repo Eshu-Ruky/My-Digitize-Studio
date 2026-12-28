@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from ..auth import Caller, get_caller
 from ..config import get_settings
-from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
+from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store, now_iso
 
 router = APIRouter()
 
@@ -19,13 +19,15 @@ PUBLIC_FIELDS = ("id", "created_at", "status", "error_message", "mode", "output_
                  "target_width_mm", "target_height_mm", "artwork_filename", "artwork_kind",
                  "color_overrides", "text_params", "custom_font_filename", "vectorize_upgrade",
                  "stitch_metadata", "price_base_cents", "price_puff_cents", "price_vectorize_cents",
-                 "price_total_cents", "currency", "is_paid")
+                 "price_total_cents", "currency", "is_paid", "progress")
 
 
 def public_job(job: dict, store: Store) -> dict:
     out = {k: job.get(k) for k in PUBLIC_FIELDS}
     out["watermarked_preview_url"] = (store.public_url(PREVIEWS_BUCKET, job["preview_path"])
                                       if job.get("preview_path") else None)
+    # the clock that created_at and the progress times were read from
+    out["server_time"] = now_iso()
     return out
 
 
