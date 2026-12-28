@@ -35,9 +35,8 @@ const STEPS = [
 ];
 
 /**
- * The order from start to finish as one line of running stitch with four knots.
- * The first two steps are artwork (outline numerals), the last two are stitches (gold),
- * and the cost column shows that nothing is charged before the last one.
+ * The order from start to finish as four numbered cards. The cost line on each
+ * shows that nothing is charged before the last one.
  */
 export function RunSheet() {
   return (
@@ -49,7 +48,7 @@ export function RunSheet() {
         </div>
         <ol className="steps">
           {STEPS.map((s, i) => (
-            <li key={s.title} className="step" data-phase={i < 2 ? "art" : "stitch"}>
+            <li key={s.title} className="step">
               <p className="step-num" aria-hidden="true">{i + 1}</p>
               <h3 className="step-title">{s.title}</h3>
               <p className="mt-2 text-ink-2">{s.body}</p>

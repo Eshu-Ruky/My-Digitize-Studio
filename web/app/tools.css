@@ -1,6 +1,6 @@
 /*
- * Free tools for stitch files (/tools/...). Same material as the hero: a drawing board ruled in
- * periwinkle for the stitch preview, gold for the action, and a read-out band of mono figures.
+ * Free tools for stitch files (/tools/...). Same material as the home page: a white drawing
+ * board on a grid for the stitch preview, orange for the action, and a read-out band of mono figures.
  */
 
 .tool-head {
@@ -105,9 +105,9 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-card);
   background:
-    linear-gradient(rgba(142, 155, 255, 0.07) 1px, transparent 1px) 0 0 / 100% 32px,
-    linear-gradient(90deg, rgba(142, 155, 255, 0.07) 1px, transparent 1px) 0 0 / 32px 100%,
-    #0b0f17;
+    linear-gradient(var(--color-grid) 1px, transparent 1px) 0 0 / 100% 32px,
+    linear-gradient(90deg, var(--color-grid) 1px, transparent 1px) 0 0 / 32px 100%,
+    var(--color-paper);
 }
 .tool-view-top {
   display: flex;
@@ -116,7 +116,7 @@
   justify-content: space-between;
   gap: 0.25rem 1rem;
   border-bottom: 1px solid var(--color-rule);
-  background: rgba(8, 11, 16, 0.6);
+  background: var(--color-soft);
   padding: 0.85rem 1.1rem;
   font-size: var(--text-sm);
   color: var(--color-muted);
@@ -174,7 +174,7 @@
   max-width: 19rem;
   border: 1px solid var(--color-rule-ink);
   border-radius: 12px;
-  background: rgba(17, 22, 33, 0.92);
+  background: var(--color-paper);
   padding: 0.2rem 1rem;
   font-size: var(--text-sm);
 }
@@ -212,16 +212,16 @@
 .tool-dots i {
   width: 1rem;
   height: 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgb(17 19 21 / 0.25);
   border-radius: 50%;
 }
 
 /* ---------- Read-out band, as under the hero ---------- */
 .tool-hud {
   margin-top: 2rem;
-  border-top: 2px dashed var(--color-gold);
+  border-top: 2px dashed var(--color-orange);
   border-bottom: 1px solid var(--color-rule);
-  background: rgba(8, 11, 16, 0.7);
+  background: var(--color-paper);
 }
 .tool-hud dl {
   display: grid;
@@ -350,7 +350,7 @@
 .tool-limit {
   border: 1px solid var(--color-gold);
   border-radius: 10px;
-  background: rgba(243, 211, 138, 0.06);
+  background: var(--color-orange-wash);
   padding: 0.9rem 1rem;
   font-size: var(--text-sm);
 }
@@ -398,7 +398,7 @@
 .tool-found-row i {
   width: 1.1rem;
   height: 1.1rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgb(17 19 21 / 0.25);
   border-radius: 50%;
 }
 .tool-found-row > span {
