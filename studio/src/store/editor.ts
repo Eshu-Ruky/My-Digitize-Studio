@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { envelopeObject, fillHoles, slantObject } from '../model/envelope';
+import { asCopied, type SavedStyle } from '../model/savedStyles';
 import { alignObjects, backgroundObject, circleCopies, distributeObjects, echoObject, flipObject, gridCopies, mirrorCopies, regionToLines, type AlignTo, type BackgroundKind, type FlipAxis, type MirrorKind } from '../model/arrange';
 import { booleanAreas, offsetAreas, type BoolOp } from '../engine/clip';
 import { knifeObject, knifeTouches } from '../model/knife';
@@ -24,6 +26,7 @@ import type {
   StitchType,
   Thread,
   ThreadChart,
+  TextWarp,
 } from '../model/types';
 
 export type ViewMode = 'artwork' | 'objects' | 'stitches' | 'realistic';
@@ -147,6 +150,14 @@ export interface EditorState {
   copyStyleFrom(id: string): void;
   /** Paste copied stitch settings onto objects (one undo step). */
   pasteStyleTo(ids: string[]): void;
+  /** Apply a saved style (model/savedStyles.ts) to objects. */
+  applySavedStyle(ids: string[], style: SavedStyle): void;
+  /** Lean the selected shapes sideways (lettering gets its own Slant setting). */
+  slantSelected(deg: number): void;
+  /** Bend the selected shapes inside an envelope (arch, bulge, wave…). */
+  envelopeSelected(warp: TextWarp, amount: number): void;
+  /** Fill in the holes of shapes. */
+  fillHolesIn(ids: string[]): void;
   setGrid(patch: Partial<GridPrefs>): void;
   setShapeKind(k: 'rect' | 'ellipse'): void;
   setFillMode(m: 'draw' | 'area'): void;
@@ -467,6 +478,23 @@ export const useEditor = create<EditorState>((set, get) => {
     pasteStyleTo(ids) {
       const style = get().copiedStyle;
       if (style) mapSelected(ids, (o) => pasteStyle(o, style));
+    },
+
+    applySavedStyle(ids, style) {
+      mapSelected(ids, (o) => pasteStyle(o, asCopied(style)));
+    },
+
+    slantSelected(deg) {
+      if (!deg) return;
+      mapSelected(get().selection, (o) => (o.text ? o : slantObject(o, deg)));
+    },
+
+    envelopeSelected(warp, amount) {
+      mapSelected(get().selection, (o) => (o.text ? o : envelopeObject(o, warp, amount)));
+    },
+
+    fillHolesIn(ids) {
+      mapSelected(ids, fillHoles);
     },
 
     setParams(ids, params, key) {

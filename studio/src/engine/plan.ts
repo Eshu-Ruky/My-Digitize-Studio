@@ -76,6 +76,24 @@ class Builder {
   }
 }
 
+function isRawGeometry(obj: StitchObject, kept: number[] | null): boolean {
+  return obj.geometry.kind === 'stitches' || !!kept;
+}
+
+/**
+ * Merge stitches shorter than `min` into the next one, keeping the first and last points so the
+ * line still starts and ends where it should.
+ */
+export function dropShortStitches(pts: P[], min: number): P[] {
+  if (pts.length < 3) return pts;
+  const out: P[] = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) if (dist(out[out.length - 1], pts[i]) >= min) out.push(pts[i]);
+  const last = pts[pts.length - 1];
+  if (out.length > 1 && dist(out[out.length - 1], last) < min) out.pop();
+  out.push(last);
+  return out;
+}
+
 function tieIn(pts: P[]): P[] {
   if (pts.length < 2) return pts;
   const u = norm(sub(pts[1], pts[0]));
@@ -97,6 +115,7 @@ function tieOff(pts: P[]): P[] {
  */
 export function generatePlan(project: Project): StitchPlan {
   const b = new Builder();
+  const trimAbove = Math.max(TRAVEL_STITCH_MAX, project.trimAbove ?? TRIM_ABOVE);
   const colorBlocks: string[] = [];
   const objectStats: ObjectStat[] = [];
   const skipped: string[] = [];
@@ -132,6 +151,7 @@ export function generatePlan(project: Project): StitchPlan {
           : undefined;
       pieces = generateObject(obj, project.fabricPreset, b.pos, { coveredBy });
     }
+    if (r.minStitch > 0 && !isRawGeometry(obj, kept)) pieces = pieces.map((p) => ('pts' in p ? { ...p, pts: dropShortStitches(p.pts, r.minStitch) } : p));
     pieces = pieces.filter((p) => !('pts' in p) || p.pts.length > 0);
     if (!pieces.some((p) => 'pts' in p)) {
       objectStats.push({ id: obj.id, stitches: 0, start: startCmd, end: startCmd, bounds: null });
@@ -185,7 +205,7 @@ export function generatePlan(project: Project): StitchPlan {
         b.moveTo(CMD.JUMP, target, -1);
       } else {
         const d = dist(b.pos, target);
-        const needTrim = pendingTrim || d > TRIM_ABOVE;
+        const needTrim = pendingTrim || d > trimAbove;
         const route = !firstGroup && !pendingTrim && d > TRAVEL_STITCH_MAX ? travel(b.pos, target) : null;
         if (d <= TRAVEL_STITCH_MAX && !pendingTrim && !isRaw) {
           trimmed = false;
@@ -207,7 +227,7 @@ export function generatePlan(project: Project): StitchPlan {
       const willTrim =
         nextIsStop ||
         (lastGroup && r.trimAfter) ||
-        (!!nextPiece && dist(pts[pts.length - 1], nextPiece.pts[0]) > TRIM_ABOVE && !travel(pts[pts.length - 1], nextPiece.pts[0]));
+        (!!nextPiece && dist(pts[pts.length - 1], nextPiece.pts[0]) > trimAbove && !travel(pts[pts.length - 1], nextPiece.pts[0]));
       if (!isRaw) {
         if (r.tieIn && trimmed) pts = tieIn(pts);
         if (r.tieOff && (willTrim || lastGroup)) pts = tieOff(pts);

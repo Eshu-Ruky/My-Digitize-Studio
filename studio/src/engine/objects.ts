@@ -54,6 +54,9 @@ export interface ResolvedParams {
   trimBefore: boolean;
   trimAfter: boolean;
   stopBefore: boolean;
+  minStitch: number;
+  pathRepeat: 'none' | 'backtrack' | 'repeat';
+  partOrder: 'nearest' | 'ltr' | 'rtl' | 'center';
 }
 
 /** Fill in defaults from the fabric preset (per-object overrides win). */
@@ -101,6 +104,9 @@ export function resolveParams(obj: StitchObject, fabricId: string): ResolvedPara
     trimBefore: a.trimBefore ?? false,
     trimAfter: a.trimAfter ?? false,
     stopBefore: !!a.stopBefore,
+    minStitch: a.minStitch ?? 0,
+    pathRepeat: p.pathRepeat ?? 'none',
+    partOrder: p.partOrder ?? 'nearest',
   };
 }
 
@@ -121,7 +127,8 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       const out: Piece[] = [];
       let cur = entry;
       for (const path of pathsOf(g)) {
-        const st = styledRun(path.points, path.closed, { style: r.runStyle, stitchLength: r.stitchLength, width: r.styleWidth, knotSpacing: r.knotSpacing, motif: r.motif, motifSize: r.motifSize }, cur);
+        let st = styledRun(path.points, path.closed, { style: r.runStyle, stitchLength: r.stitchLength, width: r.styleWidth, knotSpacing: r.knotSpacing, motif: r.motif, motifSize: r.motifSize }, cur);
+        if (st.length > 1 && r.pathRepeat !== 'none') st = repeatPath(st, r.pathRepeat === 'repeat' ? 3 : 2);
         if (st.length) {
           out.push({ pts: st });
           cur = st[st.length - 1];
@@ -176,9 +183,9 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       if (obj.params.strokeSatin) {
         const out: Piece[] = [];
         let cur = entry;
-        const glyphs = areas.slice();
+        const glyphs = orderParts(areas, r.partOrder);
         while (glyphs.length) {
-          const area = takeNearest(glyphs, (a) => a.outer, cur);
+          const area = r.partOrder === 'nearest' ? takeNearest(glyphs, (a) => a.outer, cur) : glyphs.shift()!;
           const cols = strokeColumns([area], r.pullComp);
           while (cols.length) {
             const col = takeNearest(cols, (c) => [c.a[0], c.a[c.a.length - 1]], cur);
@@ -192,9 +199,9 @@ export function generateObject(obj: StitchObject, fabricId: string, startNear: P
       const out: Piece[] = [];
       let cur = entry;
       // Nearest part next (letters left to right), so the machine does not jump back and forth.
-      const parts = areas.slice();
+      const parts = orderParts(areas, r.partOrder);
       while (parts.length) {
-        const area = takeNearest(parts, (a) => a.outer, cur);
+        const area = r.partOrder === 'nearest' ? takeNearest(parts, (a) => a.outer, cur) : parts.shift()!;
         const axis = principalAngle(area.outer);
         const angleDeg = -((axis + Math.PI / 2) * 180) / Math.PI;
         const under = fillUnderlay([area], { ...r, angleDeg }, cur);
@@ -459,6 +466,43 @@ function inwardRing(ring: P[], areas: Area[]): P[] {
   // prongStitches puts prongs at +perp = (-dy, dx).
   const probe: P = [mid[0] - ((b[1] - a[1]) / l) * 3, mid[1] + ((b[0] - a[0]) / l) * 3];
   return areas.some((ar) => pointInArea(probe, ar)) ? ring : [...ring].reverse();
+}
+
+/**
+ * A run sewn along its whole length more than once: `times` 2 goes there and back (ending at
+ * its start), 3 goes there, back and there again. Turning points are not doubled.
+ */
+export function repeatPath(pts: P[], times: number): P[] {
+  const out = pts.slice();
+  for (let i = 1; i < times; i++) {
+    const leg = i % 2 === 1 ? pts.slice(0, -1).reverse() : pts.slice(1);
+    out.push(...leg);
+  }
+  return out;
+}
+
+/**
+ * The parts of a shape (letters of lettering) in a chosen sewing order: left to right, right to
+ * left, or from the middle outwards (helps keep caps and curved fabric from shifting).
+ * 'nearest' keeps the list as is for nearest-next picking.
+ */
+export function orderParts(areas: Area[], order: ResolvedParams['partOrder']): Area[] {
+  if (order === 'nearest') return areas.slice();
+  const mid = (a: Area) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const [x] of a.outer) {
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+    return (lo + hi) / 2;
+  };
+  const xs = areas.map((a) => ({ a, x: mid(a) }));
+  if (order === 'center') {
+    const c = (Math.min(...xs.map((v) => v.x)) + Math.max(...xs.map((v) => v.x))) / 2;
+    return xs.sort((p, q) => Math.abs(p.x - c) - Math.abs(q.x - c) || p.x - q.x).map((v) => v.a);
+  }
+  return xs.sort((p, q) => (order === 'ltr' ? p.x - q.x : q.x - p.x)).map((v) => v.a);
 }
 
 /** Remove and return the item with a point nearest to `cur` (the leftmost if no position yet). */

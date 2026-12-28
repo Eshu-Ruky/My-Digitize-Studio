@@ -107,6 +107,13 @@ export interface ObjectParams {
   splitAbove?: number;
   /** Contour fill line spacing (0.1 mm). */
   contourSpacing?: number;
+  /**
+   * Run lines sewn more than once along their whole length: 'backtrack' sews each line and
+   * back again (ends where it began), 'repeat' sews it there, back and there again.
+   */
+  pathRepeat?: 'none' | 'backtrack' | 'repeat';
+  /** Order the parts of a satin shape (the letters of lettering) are sewn in. Default: nearest next. */
+  partOrder?: 'nearest' | 'ltr' | 'rtl' | 'center';
 }
 
 export interface AdvancedParams {
@@ -118,9 +125,11 @@ export interface AdvancedParams {
   trimAfter?: boolean;
   /** Stop the machine before this object, without a colour change (to add fabric, foam, a patch…). */
   stopBefore?: boolean;
+  /** Shortest stitch (0.1 mm): shorter ones are merged into the next. 0 or unset keeps them all. */
+  minStitch?: number;
 }
 
-export type TextWarp = 'arch' | 'bulge' | 'pinch' | 'wave' | 'rise' | 'peak';
+export type TextWarp = 'arch' | 'bulge' | 'pinch' | 'wave' | 'rise' | 'peak' | 'valley' | 'fall' | 'flag' | 'bridge' | 'cone';
 
 export interface LetterAdjust {
   dx?: number;
@@ -140,6 +149,10 @@ export interface TextSpec {
   height: number;
   /** Extra letter spacing in 0.1 mm. */
   spacing: number;
+  /** Lean of the letters in degrees (positive leans right, like italics). */
+  slant?: number;
+  /** Letters stacked top to bottom, one under the other. */
+  vertical?: boolean;
   /**
    * Extra stroke thickness in 0.1 mm: every letter's outline moves out by half of it on each
    * side (negative makes the letters thinner). Works with any font. Default 0.
@@ -251,6 +264,8 @@ export interface Project {
   removeHidden?: boolean;
   /** Sew a loop of long basting stitches around the design first, to hold the fabric down. */
   basting?: boolean;
+  /** Moves longer than this cut the thread (0.1 mm). Default 3 mm. */
+  trimAbove?: number;
   /** Machine speed used for sew-time estimates (stitches per minute). */
   spm?: number;
   /** 'stitch-file' projects come from an opened DST/PES: recolor only. */

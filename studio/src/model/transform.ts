@@ -114,7 +114,7 @@ export function normAngle(a: number): number {
   return Math.round(x);
 }
 
-function circlesToPolygons(g: Geometry): Geometry {
+export function circlesToPolygons(g: Geometry): Geometry {
   if (g.kind === 'circle') {
     const pts = pathsOf(g)[0].points.map(([x, y]) => [r(x), r(y)] as Pt);
     return { kind: 'polygon', points: pts };
