@@ -72,7 +72,7 @@ export function scaleObject(o: StitchObject, sx: number, sy: number, cx: number,
     // Lettering stretched unevenly can't be described as text any more: keep its outlines.
     text:
       o.text && Math.abs(sx - sy) <= 1e-6
-        ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), path: o.text.path?.map(([px, py]) => [r(px * sx), r(py * sy)] as Pt), spacing: r(o.text.spacing * sx), thickness: o.text.thickness === undefined ? undefined : r(o.text.thickness * sx), lineSpacing: o.text.lineSpacing === undefined ? undefined : r(o.text.lineSpacing * sy) }
+        ? { ...o.text, x: f([o.text.x, o.text.y])[0], y: f([o.text.x, o.text.y])[1], height: r(o.text.height * sy), arc: r(o.text.arc * sy), path: o.text.path?.map(([px, py]) => [r(px * sx), r(py * sy)] as Pt), letters: o.text.letters?.map((a) => (a ? { ...a, dx: a.dx === undefined ? undefined : r(a.dx * sx), dy: a.dy === undefined ? undefined : r(a.dy * sy) } : a)), spacing: r(o.text.spacing * sx), thickness: o.text.thickness === undefined ? undefined : r(o.text.thickness * sx), lineSpacing: o.text.lineSpacing === undefined ? undefined : r(o.text.lineSpacing * sy) }
         : undefined,
   };
 }

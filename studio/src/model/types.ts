@@ -105,6 +105,13 @@ export interface AdvancedParams {
 
 export type TextWarp = 'arch' | 'bulge' | 'pinch' | 'wave' | 'rise' | 'peak';
 
+export interface LetterAdjust {
+  dx?: number;
+  dy?: number;
+  scale?: number;
+  rotate?: number;
+}
+
 export interface TextSpec {
   /** The text; a newline starts a new line. */
   content: string;
@@ -143,6 +150,12 @@ export interface TextSpec {
   align?: 'left' | 'center' | 'right';
   /** Baseline-to-baseline distance between lines in 0.1 mm (default 1.6 × height). */
   lineSpacing?: number;
+  /**
+   * Changes to single letters, by letter number (counting every letter of every line, spaces
+   * included): moved by dx, dy (0.1 mm, along and across the baseline), sized by scale (1 = as
+   * is) and turned by rotate (degrees, counter-clockwise) about the letter's middle.
+   */
+  letters?: (LetterAdjust | null)[];
   /** Turn of the whole lettering in degrees, counter-clockwise on screen, about the baseline center. */
   rotation?: number;
 }

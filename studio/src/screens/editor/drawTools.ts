@@ -34,6 +34,11 @@ export function objectFromPath(tool: PathTool, pts: Pt[], closed: boolean, threa
   return base(`Run ${n}`, 'run', thread, { kind: 'polyline', points: clean });
 }
 
+/** Click-to-fill: a tatami fill of an area found on the canvas. */
+export function objectFromArea(geometry: StitchObject['geometry'], thread: string, n: number): StitchObject {
+  return base(`Fill ${n}`, 'tatami', thread, geometry);
+}
+
 /** Satin tool: clicks alternate left rail, right rail. Needs at least two rungs. */
 export function objectFromSatinClicks(clicks: Pt[], thread: string, n: number): StitchObject | null {
   const pairs = Math.floor(clicks.length / 2);

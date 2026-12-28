@@ -7,7 +7,7 @@ import { appliqueCutSvg } from '../../export/cutFile';
 import { downloadBytes } from '../../export/export';
 import { slugify } from '../../model/project';
 import { ANGLED_PATTERNS, OPEN_PATTERNS } from '../../engine/patterns';
-import { areasOf } from '../../engine/geom';
+import { areasOf, pathsOf } from '../../engine/geom';
 import { objectsBounds, satinWidth } from '../../model/transform';
 import type { FillPattern, FillTexture, RunStyle, StitchObject, StitchType, UnderlayType } from '../../model/types';
 import { fmtLen, fromDisplay, toDisplay } from '../../model/units';
@@ -36,6 +36,7 @@ export function ToolOptions() {
   const tool = useEditor((s) => s.tool);
   const shapeKind = useEditor((s) => s.shapeKind);
   if (tool === 'lettering') return <MonogramOptions />;
+  if (tool === 'fill') return <FillToolOptions />;
   if (tool !== 'shapes') return null;
   return (
     <section className="props tool-options" aria-labelledby="toolh">
@@ -54,6 +55,31 @@ export function ToolOptions() {
           { value: 'ellipse', label: 'Ellipse' },
         ]}
       />
+    </section>
+  );
+}
+
+/** Fill tool: draw a shape, or click inside lines and shapes to fill the area they close off. */
+function FillToolOptions() {
+  const mode = useEditor((s) => s.fillMode);
+  return (
+    <section className="props tool-options" aria-labelledby="toolh">
+      <div className="panel-head inline">
+        <h2 id="toolh" className="label-caps">
+          Fill
+        </h2>
+      </div>
+      <SegmentedControl<'draw' | 'area'>
+        label="Fill tool"
+        grid
+        value={mode}
+        onChange={(m) => useEditor.getState().setFillMode(m)}
+        options={[
+          { value: 'draw', label: 'Draw a shape' },
+          { value: 'area', label: 'Click an area' },
+        ]}
+      />
+      {mode === 'area' && <p className="meta tool-note">Click inside lines or shapes to fill the space they close in. Shapes inside it are left out.</p>}
     </section>
   );
 }
@@ -581,6 +607,11 @@ function AdvancedSection({ o }: { o: StitchObject }) {
             </button>
           </div>
         )}
+        {o.type === 'run' && !o.locked && pathsOf(o.geometry).length > 1 && (
+          <button className="btn small" title="All its lines in one continuous run, each line sewn out and back: no jumps or trims" onClick={() => s.redwork([o.id])}>
+            Sew in one pass (redwork)
+          </button>
+        )}
         {closed && (
           <button className="btn small" onClick={() => s.offsetOutline(o.id, 5)}>
             Add outline (run, 0.5 mm outside)
@@ -692,6 +723,11 @@ function MultiSelection({ objects, readOnly }: { objects: StitchObject[]; readOn
         {guidePair && (
           <button className="btn block" title="The fill's rows bend to follow the line; the line itself is used up" onClick={() => s.guideFillByLine(guidePair.fill.id, guidePair.line.id)}>
             Curve the fill along the line
+          </button>
+        )}
+        {objects.every((o) => o.type === 'run' && !o.locked) && (
+          <button className="btn block" title="The lines become one continuous run, each line sewn out and back: no jumps or trims" onClick={() => s.redwork(objects.map((o) => o.id))}>
+            Sew the lines in one pass (redwork)
           </button>
         )}
         {textPair && (

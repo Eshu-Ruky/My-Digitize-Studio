@@ -2,7 +2,7 @@ import { parse, type Font } from 'opentype.js';
 import { normalizeAreas, offsetAreas } from '../engine/clip';
 import type { P } from '../engine/geom';
 import { newId } from '../model/project';
-import type { Geometry, Pt, StitchObject, TextSpec } from '../model/types';
+import type { Geometry, LetterAdjust, Pt, StitchObject, TextSpec } from '../model/types';
 import { BUILTIN_FONTS, fontFileUrl, isGoogleFont } from './fontCatalog';
 import { parsePath, simplifyRing } from './svgPath';
 import { isUserFont, userFontBytes } from './userFonts';
@@ -76,6 +76,11 @@ export function textLines(spec: Pick<TextSpec, 'content' | 'shape'>): string[] {
   return spec.shape ? [lines.join(' ')] : lines;
 }
 
+/** The letters of the text in layout order (every line, spaces included), as per-letter changes count them. */
+export function textLetters(spec: Pick<TextSpec, 'content' | 'shape'>): string[] {
+  return textLines(spec).flatMap((l) => [...l]);
+}
+
 /**
  * Lay out text into outline parts (0.1 mm). The first line's baseline is centered at
  * (spec.x, spec.y); further lines sit below it, aligned left, center or right within the block.
@@ -101,17 +106,22 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
   const step = lineStep(spec);
   const shaped = !!(spec.path || spec.arc || spec.shape || (spec.warp && spec.warpAmount !== 0));
   const rings: P[][] = [];
+  let letterNo = 0;
   laid.forEach((l, li) => {
     // Lines share the block's width: left and right alignment shift the shorter ones.
     const dx = spec.align === 'left' ? (l.total - widest) / 2 : spec.align === 'right' ? (widest - l.total) / 2 : 0;
     const place = placer(spec, l.total, l.advance, dx, li * step);
     l.glyphs.forEach((g, i) => {
+      const adj = spec.letters?.[letterNo++] ?? null;
       const d = commandsToPathData(g.getPath(l.xs[i] - l.total / 2, 0, fontSize).commands);
       if (!d) return;
+      // One letter moved, sized or turned about its middle, before the baseline shapes it.
+      const own = adj ? letterMap(adj, l.xs[i] - l.total / 2 + ((g.advanceWidth ?? 0) * scale) / 2, -spec.height / 2) : null;
       for (const sp of parsePath(d, 0.3)) {
         if (sp.points.length < 3) continue;
         // Straight glyph edges must bend with the baseline, so split them before shaping.
-        const pts = shaped ? densify(sp.points, 5) : sp.points;
+        let pts = shaped || (adj?.rotate ?? 0) !== 0 ? densify(sp.points, 5) : sp.points;
+        if (own) pts = pts.map(own);
         rings.push(simplifyRing(pts.map(place), 0.3));
       }
     });
@@ -126,6 +136,21 @@ export function layoutText(font: Font, spec: TextSpec): Geometry {
   const sn = Math.sin(rad);
   const round = (pts: P[]): Pt[] => pts.map(([px, py]) => [Math.round(px * c - py * sn + spec.x), Math.round(px * sn + py * c + spec.y)]);
   return { kind: 'compound', parts: areas.map((a) => ({ points: round(a.outer), holes: a.holes.map(round) })) };
+}
+
+/** Move, size and turn one letter about its middle (cx, cy); y is down, turns counter-clockwise. */
+function letterMap(a: LetterAdjust, cx: number, cy: number): (p: P) => P {
+  const k = a.scale ?? 1;
+  const rad = (-(a.rotate ?? 0) * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const dx = a.dx ?? 0;
+  const dy = a.dy ?? 0;
+  return ([x, y]) => {
+    const ux = (x - cx) * k;
+    const uy = (y - cy) * k;
+    return [cx + ux * c - uy * s + dx, cy + ux * s + uy * c + dy];
+  };
 }
 
 type PathCommand = { type: string; x?: number; y?: number; x1?: number; y1?: number; x2?: number; y2?: number };

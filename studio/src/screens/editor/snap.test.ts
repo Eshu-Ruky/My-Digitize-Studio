@@ -46,3 +46,14 @@ describe('snapping', () => {
     expect(gridSizes('in')[0].label).toBe('1/16 in');
   });
 });
+
+describe('snap to object points', () => {
+  it('a click near another object\'s point lands on it, ahead of guide lines', () => {
+    const r = snapPoint([103, 98], { grid: 50, lines: { x: [100], y: [0], points: [[105, 95]] }, tol: 6 });
+    expect(r.p).toEqual([105, 95]);
+  });
+  it('points further than the tolerance are ignored', () => {
+    const r = snapPoint([130, 130], { grid: null, lines: { x: [], y: [], points: [[105, 95]] }, tol: 6 });
+    expect(r.p).toEqual([130, 130]);
+  });
+});
