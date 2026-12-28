@@ -665,3 +665,84 @@ def test_a_job_run_again_starts_its_progress_from_the_top(client, store, tmp_pat
         reporter.start(stage)
     reporter.finish()
     assert [d["stage"] for d in store.get_job(reporter.job_id)["progress"]["done"]] == ["read", "stitches"]
+
+
+# --- thread weight (the CLI's document set-thread-weight, export worksheet) ---
+def _zip(store, job_id):
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(store.download("stitch-files", f"{job_id}/design-all-formats.zip")))
+    return {n: z.read(n) for n in z.namelist()}
+
+
+def test_a_design_with_no_small_detail_uses_regular_thread(client, store, tmp_path):
+    job_id = upload(client).json()["job_id"]
+    meta = client.get(f"/api/jobs/{job_id}", headers=H()).json()["stitch_metadata"]
+    assert meta["thread"] == {"needle": "75/11", "weights": [40]}
+    assert meta["color_stops"][0]["weight"] == 40
+    assert meta["extra_files"] == ["worksheet"]
+    assert list(_zip(store, job_id)) == ["design.dst", "design.pes", "design.exp", "design.jef", "worksheet.pdf"]
+    names = [" ".join(c[:2]) for c in cli_calls(tmp_path)]
+    assert names.count("document set-thread-weight") == 1
+    # spaced after everything that sets spacing, and before the file is written and checked
+    assert (max(i for i, n in enumerate(names) if n in ("document set-fabric", "params auto-spacing", "tools optimize-trims"))
+            < names.index("document set-thread-weight") < names.index("validate lint") < names.index("export file"))
+
+
+def test_small_lettering_gets_60_weight_and_a_copy_for_regular_thread(client, store, tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_SMALL_TEXT", "4.5")
+    job_id = upload(client).json()["job_id"]
+    job = client.get(f"/api/jobs/{job_id}", headers=H()).json()
+    meta = job["stitch_metadata"]
+    assert meta["thread"] == {"needle": "65/9", "weights": [60]}
+    assert meta["color_stops"][0]["weight"] == 60
+    assert meta["extra_files"] == ["worksheet", "regular_thread"]
+    assert not any("too small" in w for w in meta["warnings"])
+    files = _zip(store, job_id)
+    # the main files first: the Design Studio opens the first PES it finds
+    assert next(n for n in files if n.endswith(".pes")) == "design.pes"
+    assert files["design.dst"] == b"60" and files["worksheet.pdf"] == b"%PDF-60"
+    assert files["only 40 weight thread/design.dst"] == b"40"
+    assert files["only 40 weight thread/worksheet.pdf"] == b"%PDF-40"
+
+    url = f"/api/jobs/{job_id}/download?extra=regular_thread"
+    assert client.get(url, headers=H()).status_code == 402          # paid like every machine file
+    store.jobs[job_id]["is_paid"] = True
+    r = client.get(url, headers=H())
+    assert r.status_code == 200 and r.json()["filename"] == "design-40-weight.dst"
+    assert store.download("stitch-files", f"{job_id}/design-40-weight.dst") == b"40"
+    assert client.get(f"/api/jobs/{job_id}/download?extra=worksheet", headers=H()).json()["filename"] == "worksheet.pdf"
+    assert client.get(url, headers=H("someone-else-0123456789")).status_code == 404
+
+
+def test_lettering_too_small_for_any_thread_is_said(client, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_SMALL_TEXT", "2.4")
+    job_id = upload(client).json()["job_id"]
+    warnings = client.get(f"/api/jobs/{job_id}", headers=H()).json()["stitch_metadata"]["warnings"]
+    assert any("only 2.4 mm tall" in w for w in warnings)
+
+
+def test_no_thread_pick_never_fails_the_order(client, store, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_FAIL", "document set-thread-weight")
+    job_id = upload(client).json()["job_id"]
+    job = store.jobs[job_id]
+    assert job["status"] == "preview_ready" and "thread" not in job["stitch_metadata"]
+    assert job["stitch_metadata"]["extra_files"] == []
+    assert len(_zip(store, job_id)) == 4
+
+
+def test_a_failed_worksheet_keeps_the_regular_thread_copy(client, store, monkeypatch):
+    monkeypatch.setenv("FAKE_CLI_SMALL_TEXT", "4.5")
+    monkeypatch.setenv("FAKE_CLI_FAIL", "export worksheet")
+    job_id = upload(client).json()["job_id"]
+    assert store.jobs[job_id]["stitch_metadata"]["extra_files"] == ["regular_thread"]
+    store.jobs[job_id]["is_paid"] = True
+    assert client.get(f"/api/jobs/{job_id}/download?extra=worksheet", headers=H()).status_code == 404
+
+
+def test_an_extra_file_still_being_made_says_so(client, store):
+    job_id = upload(client).json()["job_id"]
+    job = store.jobs[job_id]
+    job.update(is_paid=True, stitch_metadata={**job["stitch_metadata"], "extra_files": [], "bundle_pending": True})
+    r = client.get(f"/api/jobs/{job_id}/download?extra=worksheet", headers=H())
+    assert r.status_code == 409 and "still being made" in r.json()["detail"]

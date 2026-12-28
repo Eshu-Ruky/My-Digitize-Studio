@@ -4,11 +4,13 @@ from __future__ import annotations
 import hmac
 import io
 import zipfile
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from ..auth import Caller, get_caller
 from ..config import get_settings
+from ..services.digitizer import extra_key
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store, now_iso
 
 router = APIRouter()
@@ -65,16 +67,22 @@ def paid_job(job_id: str, caller: Caller, store: Store, x_order_token: str | Non
 def download(
     job_id: str,
     bundle: bool = Query(default=False, description="Zip with every format and a thread list"),
+    extra: Literal["worksheet", "regular_thread"] | None = Query(
+        default=None, description="The worksheet PDF, or the design spaced for 40 weight thread only"),
     x_order_token: str | None = Header(default=None),
     caller: Caller = Depends(get_caller),
     store: Store = Depends(get_store),
 ):
     job = paid_job(job_id, caller, store, x_order_token)
-    key = job.get("stitch_bundle_path") if bundle else job.get("stitch_file_path")
-    if not key and bundle and (job.get("stitch_metadata") or {}).get("bundle_pending"):
+    meta = job.get("stitch_metadata") or {}
+    if extra:
+        key = extra_key(job_id, extra, job["output_format"]) if extra in (meta.get("extra_files") or []) else None
+    else:
+        key = job.get("stitch_bundle_path") if bundle else job.get("stitch_file_path")
+    if not key and (bundle or extra) and meta.get("bundle_pending"):
         # the preview is published before the zip is made (services/digitizer.py run_digitize_job)
-        raise HTTPException(status_code=409, detail="The all-formats zip is still being made. "
-                                                    "Please try again in a few seconds.")
+        raise HTTPException(status_code=409, detail=("This file is" if extra else "The all-formats zip is")
+                            + " still being made. Please try again in a few seconds.")
     if not key:
         raise HTTPException(status_code=404, detail="File not available")
     name = key.rsplit("/", 1)[-1]
