@@ -330,6 +330,20 @@ test.describe('lettering shapes and monograms', () => {
     await expect(page.locator('.seq-list .row')).toHaveCount(3);
     await expect(page.getByRole('button', { name: 'Ungroup (⇧⌘G)' })).toBeVisible();
   });
+
+  test('a monogram can have a laurel wreath and a circle border', async ({ page }) => {
+    await newEmptyDesign(page);
+    await page.keyboard.press('t');
+    const opts = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Monogram' }) });
+    await opts.getByLabel('Initials').fill('AB');
+    await opts.getByLabel('Ornament').selectOption('laurel');
+    await opts.getByLabel('Border').selectOption('circle');
+    await opts.getByRole('button', { name: 'Add monogram' }).click();
+    // Stem and leaves, two letters, then the border sewn last.
+    await expect(page.locator('.seq-list .row')).toHaveCount(5);
+    await expect(page.locator('.seq-list .row').last()).toContainText('Circle border');
+    await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
+  });
 });
 
 test('lettering can use a font file you add', async ({ page }) => {

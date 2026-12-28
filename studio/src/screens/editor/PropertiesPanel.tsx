@@ -19,6 +19,7 @@ import { ShadowTool } from './ShadowTool';
 import { gridSizes } from './snap';
 import { LetteringSection } from './TextTools';
 import { addMonogram, putTextOnLine, type MonogramStyle } from './textOps';
+import { MONOGRAM_BORDERS, MONOGRAM_ORNAMENTS, type MonogramBorder, type MonogramOrnament } from '../../model/monogram';
 import { selectedObjects, useEditor } from '../../store/editor';
 
 /** Settings of the selected object(s); nothing when nothing is selected. */
@@ -184,11 +185,13 @@ function MonogramOptions() {
   const [initials, setInitials] = useState('ABC');
   const [style, setStyle] = useState<MonogramStyle>('classic');
   const [height, setHeight] = useState(250);
+  const [ornament, setOrnament] = useState<MonogramOrnament>('none');
+  const [border, setBorder] = useState<MonogramBorder>('none');
   const [busy, setBusy] = useState(false);
   const add = async () => {
     setBusy(true);
     try {
-      await addMonogram(initials, style, height);
+      await addMonogram(initials, style, height, undefined, { ornament, border });
       useEditor.getState().setTool('select');
     } catch {
       toast('Could not load the lettering font.', 'error');
@@ -220,6 +223,14 @@ function MonogramOptions() {
               { value: 'block', label: 'Block' },
             ]}
           />
+          <label htmlFor="mono-orn" className="prop-label">
+            Ornament
+          </label>
+          <Select<MonogramOrnament> id="mono-orn" value={ornament} options={MONOGRAM_ORNAMENTS} onChange={setOrnament} />
+          <label htmlFor="mono-border" className="prop-label">
+            Border
+          </label>
+          <Select<MonogramBorder> id="mono-border" value={border} options={MONOGRAM_BORDERS} onChange={setBorder} />
         </div>
         <div className="prop-grid">
           <LenRow label="Height" name="Monogram height" value={height} min={60} max={1200} step={5} units={units} onChange={setHeight} />

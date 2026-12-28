@@ -2,6 +2,7 @@ import { toast } from '../../components/ui';
 import { defaultTextSpec, layoutText, loadSpecFont, makeTextObject, pathMiddle, textLetters, textObjectName } from '../../importers/lettering';
 import { geometryBounds } from '../../engine/geom';
 import { newId } from '../../model/project';
+import { boxCorners, monogramBorder, monogramOrnaments, type MonogramBorder, type MonogramOrnament } from '../../model/monogram';
 import type { Pt, TextSpec } from '../../model/types';
 import { useEditor } from '../../store/editor';
 
@@ -70,9 +71,16 @@ export type MonogramStyle = 'classic' | 'block';
 
 /**
  * Three-letter monogram at the hoop center, grouped. Classic: the middle letter (the family
- * initial) is larger; block: all letters the same size.
+ * initial) is larger; block: all letters the same size. Ornaments go around the letters and a
+ * border around both.
  */
-export async function addMonogram(initials: string, style: MonogramStyle, height: number, font = 'roboto-slab'): Promise<void> {
+export async function addMonogram(
+  initials: string,
+  style: MonogramStyle,
+  height: number,
+  font = 'roboto-slab',
+  extras: { ornament?: MonogramOrnament; border?: MonogramBorder } = {},
+): Promise<void> {
   const letters = Array.from(initials.trim()).slice(0, 3);
   if (!letters.length) return;
   const s = useEditor.getState();
@@ -94,5 +102,22 @@ export async function addMonogram(initials: string, style: MonogramStyle, height
     x += l.w + gap;
     return { ...makeTextObject(spec, layoutText(f, spec), thread), group };
   });
-  s.addObjects(objs);
+  // The letters' box, for the ornaments and border to fit around.
+  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  for (const o of objs) {
+    const b = geometryBounds(o.geometry);
+    if (!b) continue;
+    box.minX = Math.min(box.minX, b.minX);
+    box.minY = Math.min(box.minY, b.minY);
+    box.maxX = Math.max(box.maxX, b.maxX);
+    box.maxY = Math.max(box.maxY, b.maxY);
+  }
+  if (!Number.isFinite(box.minX)) {
+    s.addObjects(objs);
+    return;
+  }
+  const orn = monogramOrnaments(extras.ornament ?? 'none', box, height, thread, group);
+  const border = monogramBorder(extras.border ?? 'none', [...boxCorners(box), ...orn.points], height, thread, group);
+  // Ornaments first, then the letters, then the border on top.
+  s.addObjects([...orn.objects, ...objs, ...(border ? [border] : [])]);
 }
