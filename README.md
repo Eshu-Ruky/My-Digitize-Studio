@@ -11,8 +11,8 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) first.
 
 | Path | What |
 |---|---|
-| `web/` | Next.js App Router, React, TypeScript, Tailwind. Landing + upload, `/preview/[jobId]`, `/order/[orderId]`, `/dashboard`, auth modal |
-| `api/` | FastAPI: `POST /api/digitize`, `GET /api/jobs/{id}`, `POST /api/checkout`, `POST /api/webhooks/stripe`, `GET /api/orders/{id}`, `GET /api/jobs/{id}/download`, `GET /api/me/jobs`, `POST /api/claim`; worker: `POST /internal/jobs/{id}/run`. CLI adapter in `app/services/digitizer.py`. Dockerfile |
+| `web/` | Next.js App Router, React, TypeScript, Tailwind. The Design Studio at `/studio` (`public/studio`, installed from the CLI). Landing + upload, `/preview/[jobId]`, `/order/[orderId]`, `/dashboard`, auth modal |
+| `api/` | FastAPI: `POST /api/digitize`, `GET /api/jobs/{id}`, `POST /api/checkout`, `POST /api/webhooks/stripe`, `GET /api/orders/{id}`, `GET /api/jobs/{id}/download`, `GET /api/me/jobs`, `POST /api/claim`; `POST /api/studio/export`; worker: `POST /internal/jobs/{id}/run`, `POST /internal/studio/{id}/run`. CLI adapter in `app/services/digitizer.py`. Dockerfile |
 | `deploy/google/`, `firebase/` | Google setup and deploy scripts, Firestore rules and indexes |
 | `supabase/migrations/` | The original Supabase schema (until the data is copied to Google) |
 | `fonts/` | Built-in OFL fonts and `catalog.json` (3D puff compatibility) |

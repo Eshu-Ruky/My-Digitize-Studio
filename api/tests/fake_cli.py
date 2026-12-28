@@ -50,6 +50,15 @@ if group == "document" and cmd == "import-image":
     state["elements"] = [{"id": "color_0", "stitch_type": "auto_fill"}]
     save()
     out({"layers": [{"group": "color_0", "color": "#ff0000"}]})
+if group == "document" and cmd == "import-design":
+    # a design from the Design Studio: the tests' projects name the stitch file it sews to
+    state["design_stitches"] = json.loads(Path(opt("--design")).read_text())["fake_stitches"]
+    save()
+    out({"svg": opt("--svg-out"), "objects": [], "unsupported": []})
+if group == "export" and cmd == "file" and state.get("design_stitches"):
+    import pyembroidery
+    pyembroidery.write(pyembroidery.read(state["design_stitches"]), opt("--out"))
+    out({"out": opt("--out"), "format": opt("--format")})
 if group == "document" and cmd == "open":
     assert Path(opt("--svg")).exists()
     out({"svg": opt("--svg")})

@@ -97,6 +97,24 @@ export default function PreviewPage() {
   if (error && !job) {
     return <Shell><p role="alert" className="text-lg">{error}</p></Shell>;
   }
+  if (job?.artwork_kind === "studio" && (job.status === "queued" || job.status === "processing")) {
+    return (
+      <Shell>
+        <div className="card mx-auto max-w-2xl p-6 sm:p-8">
+          <h2 className="text-xl font-bold">We&apos;re making your machine file</h2>
+          <p className="mt-2 text-muted" role="status">
+            Our stitch engine is sewing your design. This usually takes under a minute, and a few for a big one.
+            You can leave this page open.
+          </p>
+          {job.watermarked_preview_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={job.watermarked_preview_url} alt="Your design (watermarked)" className="mt-5 w-full" />
+          )}
+          {error && <p role="alert" className="mt-3 text-sm font-semibold text-thread">{error}</p>}
+        </div>
+      </Shell>
+    );
+  }
   if (!job || job.status === "queued" || job.status === "processing") {
     return (
       <Shell>

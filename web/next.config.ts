@@ -21,8 +21,8 @@ function firebaseEnv(): Record<string, string> {
 
 const nextConfig: NextConfig = {
   env: firebaseEnv(),
-  // The Design Studio (source in /studio) is a separate browser app, built into
-  // public/studio by `npm run build:site` there. Serve its page at /studio.
+  // The Design Studio is the browser editor this site shares with Model Studio. It comes with
+  // the CLI (`editor install`, see ARCHITECTURE.md); don't edit public/studio by hand. Serve its page at /studio.
   async rewrites() {
     return [{ source: "/studio", destination: "/studio/index.html" }];
   },

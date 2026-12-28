@@ -127,6 +127,17 @@ def start_resize_job(file_id: str, *, settings: Settings, background: Background
     _create_task(file_id, settings, path=f"/internal/tools/resize/{file_id}/run")
 
 
+def start_studio_job(job_id: str, *, settings: Settings, background: BackgroundTasks) -> None:
+    """Have the engine sew a design saved from the Design Studio (services/studio_job.py).
+    Its files are already in private storage."""
+    from .studio_job import run_studio_job
+
+    if settings.job_runner != "cloud_tasks":
+        background.add_task(run_studio_job, job_id)
+        return
+    _create_task(job_id, settings, path=f"/internal/studio/{job_id}/run")
+
+
 def fetch_inputs(job: dict, ws: Workspace, store: Store) -> None:
     """Worker side: copy the upload's files back into a fresh workspace."""
     names = []

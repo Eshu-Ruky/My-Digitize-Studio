@@ -104,6 +104,22 @@ def test_cloud_tasks_queues_the_job_and_the_worker_runs_it(tasks_settings, store
         assert store.jobs[job_id]["pipeline_log"] == ["kept"]
 
 
+def test_a_studio_design_is_sewn_by_the_worker(tasks_settings, store):
+    fake = FakeTasks()
+    job_queue._create_task("j1", tasks_settings, fake, path="/internal/studio/j1/run")
+    assert fake.created[0][1]["http_request"]["url"] == "https://worker.example.run.app/internal/studio/j1/run"
+    # its design is gone from storage: the files the studio made itself stay
+    job = store.insert_job({"session_token": TOKEN, "mode": "standard", "output_format": "dst", "artwork_kind": "studio",
+                            "target_width_mm": 50, "target_height_mm": 50, "artwork_filename": "a.pes"})
+    store.update_job(job["id"], {"status": "queued", "stitch_file_path": "kept.dst"})
+    worker = FastAPI()
+    worker.include_router(internal.router)
+    with TestClient(worker) as w:
+        assert w.post(f"/internal/studio/{job['id']}/run").json()["status"] == "preview_ready"
+        assert w.post("/internal/studio/none/run").json()["status"] == "missing"
+    assert store.jobs[job["id"]]["stitch_file_path"] == "kept.dst"
+
+
 def test_worker_reports_a_lost_upload_plainly(tasks_settings, store):
     job = store.insert_job({"session_token": TOKEN, "mode": "standard", "output_format": "dst",
                             "target_width_mm": 50, "target_height_mm": 50, "artwork_filename": "a.png"})

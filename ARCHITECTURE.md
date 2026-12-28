@@ -124,7 +124,25 @@ which puts the old spacing back, and adds every format again under
 downloads of their own too: `GET /api/jobs/{id}/download?extra=worksheet` or
 `extra=regular_thread`, listed in `stitch_metadata.extra_files`. Every one of
 these steps is optional: a failure costs that extra, never the order. Files
-made in the Design Studio don't go through the CLI and have no pick.
+made in the Design Studio have no pick.
+
+**Design Studio** (`/studio`, `web/public/studio`). The browser editor, shared
+with Model Studio. Its source and tests are in the CLI's repository (`editor/`);
+this site keeps only the built copy, written by `cli-anything-inkstitch editor
+install` with this site's name, logo and wording from `web/studio-site.json`.
+Never edit `web/public/studio` by hand: the "Update stitch engine" workflow
+replaces it when the CLI moves, and CI fails when it doesn't match the pin.
+
+Saving posts the design to `POST /api/studio/export` twice: as stitches the
+editor made (VP3) and as the design itself. The files made from those stitches
+are stored first. Then a job has the engine sew the design (`document
+import-design`, `services/studio_job.py`) and replaces them, while the preview
+page waits. If the engine fails, or returns a design of another size or other
+colours, the editor's own files stay, so a save never fails because of the
+engine; `stitch_metadata.sewn_by` says which it was and `pipeline_log` why. More
+than 20 files at once (a long list of team names) also keep the editor's stitches,
+because the customer would wait too long. `services/hus_writer.py` writes HUS,
+which pyembroidery can only read. The picture on the preview page is the editor's.
 
 `api/scripts/smoke_real_engine.py` runs seven sample jobs (flat and puff,
 SVG, PNG and lettering) through the real engine in the API image; see
