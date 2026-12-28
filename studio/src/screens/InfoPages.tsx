@@ -120,7 +120,8 @@ export function HelpPage() {
           Backdrop section on the right sets its opacity, visibility and lock. Use the Pen, Fill and Satin tools to
           draw on top, then hide the backdrop. Or use <b>Trace image</b>: in Colors mode it reduces the image to the colors it really contains; in Threshold mode it makes black-and-white line art with an adjustable contrast cut-off. It traces at high resolution, then turns wide areas into fills and
           narrow ones into satin, dropping tiny specks. <b>Cross stitch</b> mode turns the image into a grid of crosses, and <b>Photo</b> mode shades it with
-          rows of zigzag (in color, or mono with one thread).
+          rows of zigzag (in color, or mono with one thread). <b>Flash</b> makes a quick one-thread photo in a rectangle, oval or circle with a satin frame,
+          and <b>One line</b> draws the photo as a single running line that never crosses itself. Brightness and contrast adjust any photo first.
         </p>
       </section>
 

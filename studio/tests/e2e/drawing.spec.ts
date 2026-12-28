@@ -168,7 +168,17 @@ test.describe('drawing tools', () => {
     await expect(thickness).toHaveValue('0.0');
     const stitches = async () => parseInt(((await page.locator('.statusbar').textContent()) ?? '').match(/([\d,]+) stitches/)![1].replace(/,/g, ''), 10);
     await expect(page.locator('.statusbar')).toContainText(/[1-9][\d,]* stitches/);
-    const before = await stitches();
+    // Wait for the count to settle (the letters' stitches can still be coming in under load).
+    let before = await stitches();
+    await expect
+      .poll(async () => {
+        await page.waitForTimeout(300);
+        const now = await stitches();
+        const same = now === before;
+        before = now;
+        return same;
+      })
+      .toBe(true);
     await thickness.fill('1');
     await thickness.press('Enter');
     await expect.poll(stitches).toBeGreaterThan(before);

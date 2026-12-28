@@ -13,6 +13,7 @@ import type { Area, P } from '../engine/geom';
 import { colorName, ensureThread, newId, normalizeHex, rgbToHex } from '../model/project';
 import type { Pt, StitchObject, Thread } from '../model/types';
 import { photoStitch } from './photoStitch';
+import { adjustTone, flashPhoto, oneLinePhoto, type FlashShape } from './photoLine';
 import { blur3, luminance, otsu, ringArea, ringLength, traceField } from './trace';
 
 export interface RasterImage {
@@ -243,6 +244,15 @@ export interface AutoDigitizeOptions {
   cellSize?: number;
   /** Photo mode: one thread shading by darkness (uses lineColor). */
   photoMono?: boolean;
+  /** Photo mode: 'line' sews one continuous line, 'flash' shading rows cut to a shape with a frame. */
+  photoStyle?: 'color' | 'mono' | 'flash' | 'line';
+  /** Photo flash: the shape and its satin frame. */
+  flashShape?: FlashShape;
+  flashFrame?: boolean;
+  frameColor?: string;
+  /** Photo mode: brightness and contrast, each -50…50. */
+  brightness?: number;
+  contrast?: number;
   /** Photo mode: row spacing (0.1 mm). */
   rowGap?: number;
   colors: number;
@@ -555,11 +565,37 @@ function crossStitchImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitiz
   return { objects, threads, palette: q.palette, background: bg, dropped: 0, transparent, preview: { width: w, height: h, data: preview }, outlines };
 }
 
-function photoImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
-  const transparent = hasTransparency(img);
+function photoImage(src: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResult {
+  const transparent = hasTransparency(src);
+  const img = adjustTone(src, o.brightness ?? 0, o.contrast ?? 0);
+  if (o.photoStyle === 'line' || o.photoStyle === 'flash') {
+    const hex = normalizeHex(o.lineColor ?? '#1A1A1A');
+    const res =
+      o.photoStyle === 'line'
+        ? oneLinePhoto(img, { size: o.size, spacing: o.rowGap ?? 14, hex, threads: o.threads })
+        : flashPhoto(img, {
+            size: o.size,
+            rowGap: o.rowGap ?? 12,
+            hex,
+            shape: o.flashShape ?? 'oval',
+            frame: o.flashFrame ?? true,
+            frameHex: normalizeHex(o.frameColor ?? '#B8862F'),
+            threads: o.threads,
+          });
+    return {
+      objects: res.objects,
+      threads: res.threads,
+      palette: [],
+      background: null,
+      dropped: 0,
+      transparent,
+      preview: { width: img.width, height: img.height, data: res.preview },
+      outlines: [],
+    };
+  }
   let palette: RGB[];
   let bg: number | null = null;
-  if (o.photoMono) {
+  if (o.photoMono || o.photoStyle === 'mono') {
     const hex = normalizeHex(o.lineColor ?? '#1A1A1A');
     palette = [[parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]];
   } else {
@@ -567,7 +603,7 @@ function photoImage(img: RasterImage, o: AutoDigitizeOptions): AutoDigitizeResul
     palette = q.palette;
     bg = o.removeBackground && !transparent ? backgroundLabel(q) : null;
   }
-  const res = photoStitch(img, { size: o.size, rowGap: o.rowGap, palette, mono: o.photoMono, background: bg, threads: o.threads });
+  const res = photoStitch(img, { size: o.size, rowGap: o.rowGap, palette, mono: o.photoMono || o.photoStyle === 'mono', background: bg, threads: o.threads });
   return {
     objects: res.objects,
     threads: res.threads,

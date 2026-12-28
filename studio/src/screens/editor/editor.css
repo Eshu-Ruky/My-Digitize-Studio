@@ -284,6 +284,8 @@
 .ad-busy { position: absolute; top: 10px; right: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--sb-bg-panel); border: 1px solid var(--sb-border); font-size: var(--sb-fs-sm); color: var(--sb-text-secondary); }
 .ad-preview-bar { display: flex; align-items: center; gap: 12px; }
 .ad-controls { flex: 2 1 280px; display: flex; flex-direction: column; gap: 14px; }
+.ad-frame-row { display: flex; align-items: center; gap: 10px; }
+.ad-frame-row .check { margin-left: auto; }
 .ad-controls input[type='color'] { width: 34px; height: 24px; border: 1px solid var(--sb-border-strong); border-radius: var(--sb-r-sm); background: none; padding: 1px; }
 .ad-palette { display: flex; gap: 8px; flex-wrap: wrap; }
 
