@@ -326,7 +326,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
       ctx.fill(inner);
       ctx.save();
       ctx.clip(inner);
-      if (grid.show) drawGrid(ctx, grid.size, hw, hh, v.s, 'rgba(255,255,255,.035)', cssVar('--sb-hoop-grid'));
+      if (grid.show) drawGrid(ctx, grid.size, hw, hh, v.s, 'rgba(17,19,21,.04)', cssVar('--sb-hoop-grid'));
       ctx.setLineDash([6 * px, 4 * px]);
       ctx.strokeStyle = cssVar('--sb-hoop-stroke');
       ctx.beginPath();
@@ -1083,9 +1083,9 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     const h = Math.abs(b[1] - a[1]);
     previews.push(
       shapeKind === 'rect' ? (
-        <rect key="shape" x={x} y={y} width={w} height={h} fill="rgba(108,151,255,.15)" stroke="var(--sb-handle)" />
+        <rect key="shape" x={x} y={y} width={w} height={h} fill="rgba(209,64,0,.12)" stroke="var(--sb-handle)" />
       ) : (
-        <ellipse key="shape" cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="rgba(108,151,255,.15)" stroke="var(--sb-handle)" />
+        <ellipse key="shape" cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="rgba(209,64,0,.12)" stroke="var(--sb-handle)" />
       ),
     );
   }
@@ -1093,7 +1093,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
     const a = toScreen(v, drag.start);
     const b = toScreen(v, drag.end);
     previews.push(
-      <rect key="marquee" x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(b[0] - a[0])} height={Math.abs(b[1] - a[1])} fill="rgba(108,151,255,.08)" stroke="var(--sb-handle)" strokeDasharray="3 3" />,
+      <rect key="marquee" x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(b[0] - a[0])} height={Math.abs(b[1] - a[1])} fill="rgba(209,64,0,.07)" stroke="var(--sb-handle)" strokeDasharray="3 3" />,
     );
   }
   if (drag?.kind === 'knife') {
@@ -1214,7 +1214,7 @@ export function Canvas({ readOnly, onImportFile, onImportClick, onOpenStitchFile
           </g>
         )}
         {needle && (
-          <g pointerEvents="none" stroke="#fff" strokeWidth={1.4}>
+          <g pointerEvents="none" stroke="#fff" strokeWidth={1.4} style={{ filter: 'drop-shadow(0 0 1px rgba(17,19,21,.85))' }}>
             <circle cx={needle[0]} cy={needle[1]} r={9} fill="none" />
             <path d={`M${needle[0]} ${needle[1] - 14}v8M${needle[0]} ${needle[1] + 6}v8M${needle[0] - 14} ${needle[1]}h8M${needle[0] + 6} ${needle[1]}h8`} />
           </g>

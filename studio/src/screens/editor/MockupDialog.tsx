@@ -170,7 +170,7 @@ export function MockupDialog({ onClose }: { onClose(): void }) {
       c.width = px;
       c.height = Math.round((px * garment.h) / garment.w);
       const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#10151F';
+      ctx.fillStyle = '#F4F5F7';
       ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(img, 0, 0, c.width, c.height);
       const url = c.toDataURL('image/png');

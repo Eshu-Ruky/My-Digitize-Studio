@@ -132,7 +132,7 @@ export const ObjectArt = memo(function ObjectArt({
         <path d={d} fill={`url(#${pid}-fab)`} fillRule="evenodd" />
         {satin?.band && <path d={satin.band} fill={color} fillRule="evenodd" />}
         {satin?.rungs && <path d={satin.rungs} stroke={LINE} strokeWidth={1} vectorEffect="non-scaling-stroke" />}
-        <path d={d} fill="none" stroke="#fff" strokeOpacity={0.6} strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        <path d={d} fill="none" stroke="#111315" strokeOpacity={0.45} strokeDasharray="4 3" strokeWidth={1} vectorEffect="non-scaling-stroke" />
       </g>
     );
   }
