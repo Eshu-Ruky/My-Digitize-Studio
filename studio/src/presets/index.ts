@@ -161,12 +161,32 @@ export const FABRICS: FabricPreset[] = [
   },
 ];
 
+/** Thread charts, most used first. Colours: presets/threadCharts.json (Brother and Janome from the machine palettes). */
 export const THREAD_CHARTS: { id: ThreadChart; name: string }[] = [
-  { id: 'madeira', name: 'Madeira' },
+  { id: 'madeira', name: 'Madeira Rayon' },
+  { id: 'madeira-polyneon', name: 'Madeira Polyneon' },
   { id: 'isacord', name: 'Isacord' },
-  { id: 'robison-anton', name: 'Robison-Anton' },
+  { id: 'robison-anton', name: 'Robison-Anton Rayon' },
+  { id: 'robison-anton-poly', name: 'Robison-Anton Polyester' },
+  { id: 'sulky', name: 'Sulky Rayon' },
+  { id: 'sulky-poly', name: 'Sulky Polyester' },
+  { id: 'gunold', name: 'Gunold Polyester' },
+  { id: 'marathon', name: 'Marathon Rayon' },
+  { id: 'marathon-poly', name: 'Marathon Polyester' },
+  { id: 'floriani', name: 'Floriani Polyester' },
+  { id: 'mettler', name: 'Mettler Poly Sheen' },
   { id: 'brother', name: 'Brother' },
   { id: 'janome', name: 'Janome' },
+  { id: 'viking', name: 'Husqvarna Viking' },
+  { id: 'coats-alcazar', name: 'Coats Alcazar' },
+  { id: 'hemingworth', name: 'Hemingworth' },
+  { id: 'fil-tec-glide', name: 'Fil-Tec Glide' },
+  { id: 'simthread', name: 'Simthread Polyester' },
+  { id: 'threadart', name: 'ThreadArt' },
+  { id: 'royal', name: 'Royal Polyester' },
+  { id: 'gutermann', name: 'Gütermann Creativ Dekor' },
+  { id: 'dmc', name: 'DMC (hand embroidery)' },
+  { id: 'anchor', name: 'Anchor (hand embroidery)' },
 ];
 
 export const UNDERLAY_OPTIONS: { id: UnderlayType; name: string }[] = [

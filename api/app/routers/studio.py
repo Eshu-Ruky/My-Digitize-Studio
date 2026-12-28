@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Literal
@@ -23,16 +24,24 @@ from ..auth import Caller, get_caller
 from ..catalog import pricing_table
 from ..config import get_settings
 from ..pricing import SizeTooLarge, quote
-from ..services.stitch_convert import MAX_BYTES, READ_FORMATS, ConvertError, convert, draw_preview
+from ..services.stitch_convert import (MAX_BYTES, READ_FORMATS, STUDIO_WRITE_FORMATS, ConvertError, color_sheet,
+                                       compare, convert, draw_preview, read_design)
 from ..services.watermark import watermark_png
 from ..store import PREVIEWS_BUCKET, STITCH_BUCKET, Store, get_store
 
 router = APIRouter()
 log = logging.getLogger(__name__)
 
-BUNDLE_FORMATS = ("dst", "pes", "exp", "jef")
+# Made here from the studio's file. HUS has no writer here: the studio sends its own HUS with the design.
+BUNDLE_FORMATS = STUDIO_WRITE_FORMATS
+OUTPUT_FORMATS = BUNDLE_FORMATS + ("hus",)
 MAX_PREVIEW_BYTES = 6 * 1024 * 1024
 MIN_SIDE_MM = 6.3  # the order form's smallest size (0.25 in)
+HOOPING_NOTE = """
+
+Hoopings: {n}. Sew them in number order. Each hooping starts with small
+alignment crosses at its corners; line them up with the crosses already
+sewn by the hooping before it, then sew the rest."""
 
 
 def _bad(msg: str, status: int = 422) -> HTTPException:
@@ -44,12 +53,47 @@ def _stem(name: str | None) -> str:
     return stem or "design"
 
 
+MAX_HOOPINGS = 16
+
+
+async def _read_upload(upload: UploadFile) -> bytes:
+    raw = await upload.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise _bad("That design is too large.", 413)
+    return raw
+
+
+def _same_design(raw: bytes, ext: str, source) -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"design.{ext}"
+        path.write_bytes(raw)
+        try:
+            result = read_design(path)
+        except Exception:  # noqa: BLE001
+            return False
+    check = compare(source, result)
+    return check["same_stitches"] and check["same_positions"]
+
+
+def _every_format(data: bytes, src_name: str, brand: str):
+    """Each format made here from one stitch file; convert() reads every result back and checks it."""
+    files: dict[str, bytes] = {}
+    convs = {}
+    for fmt in BUNDLE_FORMATS:
+        conv = convert(data, src_name, fmt, brand=brand, targets=BUNDLE_FORMATS)
+        files[fmt], convs[fmt] = conv.data, conv
+    return files, convs
+
+
 @router.post("/studio/export")
 async def studio_export(
     design: UploadFile = File(..., description="The studio's design as a stitch file (VP3: keeps true colours)"),
     preview: UploadFile | None = File(default=None, description="PNG picture of the design"),
     name: str | None = Form(default=None),
-    output_format: Literal["dst", "pes", "exp", "jef"] = Form(default="pes"),
+    output_format: Literal["dst", "pes", "exp", "jef", "vp3", "xxx", "hus"] = Form(default="pes"),
+    hus: UploadFile | None = File(default=None, description="The same design as a HUS file the studio wrote"),
+    hooping: list[UploadFile] = File(default=[], description="A design too big for one hoop: each hooping, in sewing order (VP3)"),
+    hooping_hus: list[UploadFile] = File(default=[], description="The same hoopings as HUS files, in the same order"),
     session_token: str | None = Form(default=None),
     caller: Caller = Depends(get_caller),
     store: Store = Depends(get_store),
@@ -67,24 +111,52 @@ async def studio_export(
     if src_ext not in READ_FORMATS:
         raise _bad("Please send a stitch file.", 415)
 
-    # Every format from the studio's PES. convert() reads it back and checks it.
-    files: dict[str, bytes] = {}
-    sheet = ""
+    sheet_fmt = "pes" if output_format == "hus" else output_format
     try:
-        for fmt in BUNDLE_FORMATS:
-            conv = convert(data, f"{stem}.{src_ext}", fmt, brand=settings.brand_name)
-            files[fmt] = conv.data
-            if fmt == output_format:
-                sheet, source = conv.sheet, conv.source
-                fallback_png, colors = conv.preview_png, conv.preview_colors
+        files, convs = _every_format(data, f"{stem}.{src_ext}", settings.brand_name)
     except ConvertError as exc:
         raise _bad(str(exc), exc.status) from exc
+    conv = convs[sheet_fmt]
+    sheet, source = conv.sheet, conv.source
+    fallback_png, colors = conv.preview_png, conv.preview_colors
+    if hus is not None and hus.filename:
+        hus_bytes = await _read_upload(hus)
+        if not _same_design(hus_bytes, "hus", source):
+            raise _bad("The HUS file does not match the design.")
+        files["hus"] = hus_bytes
+    if output_format == "hus":
+        if "hus" not in files:
+            raise _bad("Please send the design's HUS file too.")
+        sheet = color_sheet(settings.brand_name, f"{stem}.{src_ext}", f"{stem}.hus", source, source)
+
+    # A design bigger than the hoop: every hooping in every format (Design Studio, Export > Hooping).
+    hoopings: list[dict[str, bytes]] = []
+    if hooping:
+        if not 2 <= len(hooping) <= MAX_HOOPINGS:
+            raise _bad(f"Please send 2 to {MAX_HOOPINGS} hoopings.")
+        if output_format == "hus" and len(hooping_hus) != len(hooping):
+            raise _bad("Please send each hooping's HUS file too.")
+        for i, part in enumerate(hooping):
+            raw = await _read_upload(part)
+            try:
+                part_files, part_convs = _every_format(raw, f"{stem}-hooping-{i + 1}.vp3", settings.brand_name)
+            except ConvertError as exc:
+                raise _bad(f"Hooping {i + 1}: {exc}", exc.status) from exc
+            if i < len(hooping_hus):
+                hb = await _read_upload(hooping_hus[i])
+                if not _same_design(hb, "hus", part_convs["pes"].source):
+                    raise _bad(f"Hooping {i + 1}'s HUS file does not match it.")
+                part_files["hus"] = hb
+            hoopings.append(part_files)
 
     width_mm, height_mm = (round(v, 2) for v in source.size_mm)
     if min(width_mm, height_mm) < MIN_SIDE_MM:
         raise _bad("This design is too small to order: each side must be at least 0.25 in (6.35 mm).")
     try:
-        q = quote(pricing_table(), width_mm=width_mm, height_mm=height_mm, mode="standard", vectorize_upgrade=False)
+        table = pricing_table()
+        cap = float(table["max_side_mm"]) if hoopings else float("inf")
+        q = quote(table, width_mm=min(width_mm, cap), height_mm=min(height_mm, cap),
+                  mode="standard", vectorize_upgrade=False)
     except SizeTooLarge as exc:
         raise _bad(f"That size is too large: {exc}.") from exc
 
@@ -116,13 +188,27 @@ async def studio_export(
         preview_key = f"{job_id}/preview.png"
         store.upload(PREVIEWS_BUCKET, preview_key,
                      watermark_png(picture, f"PREVIEW · {settings.brand_name}"), "image/png")
-        stitch_key = f"{job_id}/{stem}.{output_format}"
-        store.upload(STITCH_BUCKET, stitch_key, files[output_format], "application/octet-stream")
+        if hoopings:
+            # the file to sew is the set of hoopings in the chosen format
+            n = len(hoopings)
+            stitch_key = f"{job_id}/{stem}-{n}-hoopings-{output_format}.zip"
+            part = io.BytesIO()
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
+                for i, pf in enumerate(hoopings):
+                    z.writestr(f"{stem}-hooping-{i + 1}-of-{n}.{output_format}", pf[output_format])
+                z.writestr(f"{stem}-threads.txt", sheet + HOOPING_NOTE.format(n=n))
+            store.upload(STITCH_BUCKET, stitch_key, part.getvalue(), "application/zip")
+        else:
+            stitch_key = f"{job_id}/{stem}.{output_format}"
+            store.upload(STITCH_BUCKET, stitch_key, files[output_format], "application/octet-stream")
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for fmt, blob in files.items():
                 z.writestr(f"{stem}.{fmt}", blob)
-            z.writestr(f"{stem}-threads.txt", sheet)
+            for i, pf in enumerate(hoopings):
+                for fmt, blob in pf.items():
+                    z.writestr(f"hoopings/{stem}-hooping-{i + 1}-of-{len(hoopings)}.{fmt}", blob)
+            z.writestr(f"{stem}-threads.txt", sheet + (HOOPING_NOTE.format(n=len(hoopings)) if hoopings else ""))
         bundle_key = f"{job_id}/{stem}-all-formats.zip"
         store.upload(STITCH_BUCKET, bundle_key, buf.getvalue(), "application/zip")
     except Exception as exc:
@@ -147,6 +233,7 @@ async def studio_export(
             "color_changes": max(0, source.blocks - 1),
             "trims": source.trims,
             "format": output_format,
+            "hoopings": len(hoopings),
             "mode": "standard",
             "lint_findings": [],
             "warnings": [],

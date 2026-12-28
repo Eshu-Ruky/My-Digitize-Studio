@@ -394,6 +394,8 @@
 .select-with-btn > :first-child { flex: 1; min-width: 0; }
 .ex-split { margin: 10px 0 4px; }
 .split-note { margin: 0 0 8px; }
+.more-formats { margin-top: 8px; }
+.ex-split .ex-h { display: block; margin-bottom: 6px; }
 .batch { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px 26px; }
 .batch-names { width: 100%; resize: vertical; font: inherit; padding: 8px; min-height: 90px; }
 .lib-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; }
@@ -481,3 +483,9 @@
 
 /* White guide lines sit on a light board and on any thread colour, so they carry a dark edge. */
 .angle-handle { filter: drop-shadow(0 0 1px rgba(17, 19, 21, .85)); }
+
+/* Thread picker: search, My threads */
+.te-find { display: flex; gap: 6px; align-items: center; }
+.te-find .input { flex: 1; min-width: 0; height: 28px; }
+.te-empty { grid-column: 1 / -1; margin: 6px 2px; }
+.te-stash { display: flex; justify-content: space-between; gap: 8px; }

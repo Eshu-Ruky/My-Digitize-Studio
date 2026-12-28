@@ -231,7 +231,8 @@ export interface Backdrop {
 
 export type MachineBrand = 'brother' | 'janome' | 'bernina' | 'husqvarna' | 'commercial' | 'other';
 export type FileFormat = 'PES' | 'DST' | 'JEF' | 'EXP' | 'VP3' | 'XXX' | 'HUS';
-export type ThreadChart = 'madeira' | 'isacord' | 'robison-anton' | 'brother' | 'janome';
+/** A thread brand's colour chart (presets THREAD_CHARTS lists them). */
+export type ThreadChart = string;
 
 export interface Project {
   format: 'tatami-project';

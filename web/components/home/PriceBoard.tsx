@@ -1,4 +1,4 @@
-import { FORMATS, PLANNED_FORMATS } from "@/lib/config";
+import { FORMATS, STUDIO_FORMATS } from "@/lib/config";
 import { money, PRICING } from "@/lib/pricing";
 import { MM_PER_IN } from "@/lib/units";
 
@@ -84,8 +84,10 @@ export function PriceBoard() {
                 <dd className="text-ink-2">A thread list in sewing order, all in one zip, ready straight after you buy</dd>
               </div>
               <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-x-4 py-3">
-                <dt className="text-sm font-medium text-muted">In the works</dt>
-                <dd className="num text-muted">{PLANNED_FORMATS.join(" ")}</dd>
+                <dt className="text-sm font-medium text-muted">Studio</dt>
+                <dd className="text-ink-2">
+                  <span className="num">{STUDIO_FORMATS.join(" ")}</span> too, when you save from the Design Studio
+                </dd>
               </div>
             </dl>
           </div>

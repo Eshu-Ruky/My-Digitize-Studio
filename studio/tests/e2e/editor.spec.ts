@@ -66,7 +66,7 @@ test.describe('editor', () => {
     await openSample(page);
     await page.locator('.thread-chip', { hasText: 'Gold' }).dblclick();
     await page.getByRole('dialog', { name: /Edit thread Gold/ }).getByLabel('Name').fill('Sun');
-    await page.getByRole('dialog', { name: /Edit thread/ }).getByLabel(/Madeira #/).fill('1024');
+    await page.getByRole('dialog', { name: /Edit thread/ }).getByLabel(/Madeira Rayon #/).fill('1024');
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.thread-chip', { hasText: 'Sun' })).toBeVisible();
     await page.locator('.row', { hasText: 'Star' }).click();
@@ -146,6 +146,53 @@ test.describe('editor', () => {
     expect((await sheet).suggestedFilename()).toBe('harbor-club-badge-color-sheet.pdf');
     await page.waitForURL(/\/preview\/job-123$/);
     expect(sent).toEqual({ format: 'pes', name: 'harbor-club-badge', magic: 'vp3' });
+  });
+
+  test('a design too big for the hoop is split into hoopings, and VP3, XXX and HUS are under More formats', async ({ page }) => {
+    await page.route('**/studio-config', (r) => r.fulfill({ json: { apiUrl: '', everythingFree: false } }));
+    let body = '';
+    await page.route('**/api/studio/export', async (r) => {
+      body = (r.request().postDataBuffer() ?? Buffer.alloc(0)).toString('latin1');
+      await r.fulfill({ json: { job_id: 'job-9' } });
+    });
+    await page.route('**/preview/**', (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Preview page</h1>' }));
+    await openSample(page);
+    // The cap frame is 60 mm tall: the badge no longer fits.
+    await page.locator('#hoop').selectOption('cap-130x60');
+    await page.getByRole('button', { name: 'Export' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export design' });
+    const formats = dialog.getByRole('group', { name: 'File format' });
+    await expect(formats.getByRole('button', { name: /^HUS/ })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'More formats (VP3, XXX, HUS)' }).click();
+    await formats.getByRole('button', { name: /^HUS/ }).click();
+    await expect(dialog.getByRole('status')).toContainText(/\d+ hoopings/);
+    const n = Number((await dialog.getByRole('status').innerText()).match(/(\d+) hoopings/)![1]);
+    expect(n).toBeGreaterThan(1);
+    await dialog.getByLabel('Also download a printable color sheet (PDF)').uncheck();
+    await dialog.getByRole('button', { name: `Continue to download ${n} HUS hoopings` }).click();
+    await page.waitForURL(/\/preview\/job-9$/);
+    expect(body).toMatch(/name="output_format"\r\n\r\nhus/);
+    expect(body).toContain('filename="design.hus"');
+    expect(body.match(/name="hooping"; filename/g)).toHaveLength(n);
+    expect(body.match(/name="hooping_hus"; filename/g)).toHaveLength(n);
+  });
+
+  test('thread brands: switching the chart matches every thread, and a thread can be found and saved to My threads', async ({ page }) => {
+    await openSample(page);
+    await page.locator('#chart').selectOption('isacord');
+    await expect(page.getByText(/Matched 2 threads to the closest Isacord colors/)).toBeVisible();
+    await page.locator('.thread-chip').first().dblclick();
+    const editor = page.getByRole('dialog', { name: /Edit thread/ });
+    await expect(editor.getByLabel(/Isacord #/)).not.toHaveValue('');
+    await editor.getByLabel('Find a thread').fill('black');
+    const swatches = editor.getByRole('group', { name: /Thread colors/ }).getByRole('button');
+    await expect(swatches.first()).toHaveAttribute('aria-label', /black/i);
+    await swatches.first().click();
+    await editor.getByRole('button', { name: '☆ Add to my threads' }).click();
+    await expect(editor.getByRole('button', { name: '★ In my threads (remove)' })).toBeVisible();
+    await editor.getByLabel('Find a thread').fill('');
+    await editor.getByRole('button', { name: /My threads/ }).click();
+    await expect(swatches).toHaveCount(1);
   });
 
   test('simulates the stitch-out', async ({ page }) => {
@@ -613,22 +660,21 @@ test('scrubbing to the end does not close the simulator', async ({ page }) => {
   await expect(bar).toBeVisible();
 });
 
-test('a new thread color comes from 140 ready-made thread colors', async ({ page }) => {
+test('a new thread color comes from the chart\'s real thread colors, and keeps a thread number on another chart', async ({ page }) => {
   await openSample(page);
   await page.getByRole('button', { name: 'Add thread color' }).click();
   const dlg = page.getByRole('dialog', { name: /Edit thread/ });
   const grid = dlg.getByRole('group', { name: /Thread colors \(\d+\)/ });
-  await expect(grid.getByRole('button')).toHaveCount(140);
-  await grid.getByRole('button', { name: 'Prussian Blue' }).click();
-  await expect(grid.getByRole('button', { name: 'Prussian Blue' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.thread-chip', { hasText: 'Prussian Blue' })).toBeVisible();
-  // On the Brother chart the same color carries its Brother thread number.
+  // The sample uses the Madeira Rayon chart: 357 colors, each with its Madeira number.
+  await expect(grid.getByRole('button')).toHaveCount(357);
+  await dlg.getByLabel('Find a thread').fill('1000');
+  await grid.getByRole('button', { name: /\(Madeira Rayon 1000\)/ }).click();
+  await expect(dlg.getByLabel(/Madeira Rayon #/)).toHaveValue('1000');
   await dlg.getByRole('button', { name: 'Done' }).click();
+  // On the Brother chart every thread is matched to the nearest Brother color and number.
   await page.locator('#chart').selectOption('brother');
-  await page.getByRole('button', { name: 'Edit Prussian Blue' }).click();
-  const dlg2 = page.getByRole('dialog', { name: /Edit thread Prussian Blue/ });
-  await dlg2.getByRole('button', { name: 'Prussian Blue (Brother 1)' }).click();
-  await expect(dlg2.getByLabel(/Brother #/)).toHaveValue('1');
+  await page.locator('.thread-chip').nth(2).dblclick();
+  await expect(page.getByRole('dialog', { name: /Edit thread/ }).getByLabel(/Brother #/)).not.toHaveValue('');
 });
 
 test('the design menu prints a worksheet and a life-size template, and saves a picture', async ({ page }) => {

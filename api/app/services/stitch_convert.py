@@ -24,8 +24,10 @@ from PIL import Image, ImageDraw
 
 # Formats whose reader was tested against real files (api/tests/test_stitch_convert.py).
 READ_FORMATS = ("pes", "dst", "jef", "exp", "vp3", "xxx", "pec")
-# The four machine files the site sells.
+# The four machine files the converter sells.
 WRITE_FORMATS = ("dst", "pes", "exp", "jef")
+# The Design Studio's export also writes these (Viking/Pfaff and Singer); both keep true colours.
+STUDIO_WRITE_FORMATS = WRITE_FORMATS + ("vp3", "xxx")
 # Targets that cannot store thread colours, and targets that store the nearest chart colour.
 NO_COLOR_FORMATS = ("dst", "exp")
 CHART_COLOR_FORMATS = ("pes", "jef", "pec")
@@ -276,7 +278,8 @@ class Conversion:
     sheet: str
 
 
-def convert(data: bytes, filename: str, target: str, brand: str = "") -> Conversion:
+def convert(data: bytes, filename: str, target: str, brand: str = "",
+            targets: tuple[str, ...] = WRITE_FORMATS) -> Conversion:
     import pyembroidery
 
     source_fmt = file_format(filename)
@@ -285,8 +288,9 @@ def convert(data: bytes, filename: str, target: str, brand: str = "") -> Convers
         raise ConvertError("That isn't a stitch file we can open yet. Please use a "
                            + ", ".join(f.upper() for f in READ_FORMATS[:-1])
                            + f" or {READ_FORMATS[-1].upper()} file.", status=415)
-    if target not in WRITE_FORMATS:
-        raise ConvertError("Please choose DST, PES, EXP or JEF.", status=400)
+    if target not in targets:
+        raise ConvertError("Please choose " + ", ".join(f.upper() for f in targets[:-1])
+                           + f" or {targets[-1].upper()}.", status=400)
     if len(data) > MAX_BYTES:
         raise ConvertError(f"That file is over {MAX_BYTES // (1024 * 1024)} MB. "
                            "Please use a smaller file.", status=413)
