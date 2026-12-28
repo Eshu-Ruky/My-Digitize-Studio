@@ -8,7 +8,7 @@
 .brand { display: flex; align-items: center; gap: 10px; color: var(--sb-text); text-decoration: none; }
 .brand:hover { color: var(--sb-text); }
 .brand-name { font-weight: 600; font-size: 16px; }
-.oss-pill { font-size: var(--sb-fs-sm); color: var(--sb-success-pill); background: var(--sb-success-bg); border-radius: 999px; padding: 3px 9px; }
+.oss-pill { font-size: var(--sb-fs-sm); color: var(--sb-text-on-selected); background: var(--sb-chip-accent-bg); border-radius: 999px; padding: 3px 9px; }
 .page-links { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .page-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--sb-r-md); color: var(--sb-text-secondary); text-decoration: none; font-size: var(--sb-fs-base); }
 .page-link:hover { background: var(--sb-bg-hover); color: var(--sb-text); }
@@ -44,7 +44,7 @@
 .card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .card-title { display: flex; align-items: center; gap: 8px; font-weight: 500; flex-wrap: wrap; }
 .tag { font-size: var(--sb-fs-label); color: var(--sb-text-secondary); background: var(--sb-border-page); border-radius: var(--sb-r-sm); padding: 2px 6px; font-weight: 400; }
-.card-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; background: rgba(20,21,23,.8); border-radius: var(--sb-r-md); padding: 2px; }
+.card-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; background: rgba(255,255,255,.92); box-shadow: 0 0 0 1px var(--sb-border); border-radius: var(--sb-r-md); padding: 2px; }
 .card-wrap:hover .card-actions, .card-actions:focus-within { opacity: 1; }
 .empty-recent { border: 1px dashed var(--sb-border-strong); border-radius: var(--sb-r-xl); padding: 28px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; color: var(--sb-text-muted); }
 .empty-recent p { margin: 0; }
@@ -141,5 +141,5 @@ kbd { font-family: var(--sb-font-mono); font-size: var(--sb-fs-sm); background: 
 .engine-size { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .engine-size .num { width: 110px; }
 .engine-status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--sb-r-md); background: var(--sb-bg-raised); }
-.engine-status.bad { color: #ffb4a8; }
+.engine-status.bad { color: var(--sb-error-text); }
 @media (max-width: 640px) { .engine-import { grid-template-columns: 1fr; } }

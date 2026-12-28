@@ -109,10 +109,22 @@ Inside the module:
 | Lettering | `tools text-to-satin --font <ttf> --color <thread>`, centred under the artwork's bounding box with a gap of max(5 mm, 0.4 × letter height); the lettering check below runs first | same, puff-compatible fonts only |
 | Order | `tools sequence --branch`, `tools optimize-trims` | same, **before** puff (the 3d-puff skill: never sequence after puff) |
 | Puff | – | `tools puff --dry-run` to drop refused columns, then `tools puff --ids <satins>` (foam settings, end caps, stop before puff) |
+| Thread | `document set-thread-weight auto`: 60 weight for a colour with small lettering or fine detail, 40 for the rest, and the stitches spaced for it | same (foam columns keep their own spacing) |
 | Check | `validate fix`, `validate lint`; every `jump_untrimmed` finding gets `params set --trim-after true` on the element before the move, then lint again | same |
 | Preview | `preview realistic --dpi 200` (the engine's thread render; falls back to `preview generate --raster`), `preview stats` | same, then puff shading (below) |
 | Export | `export file --format <fmt>` and `export zip --formats dst,pes,exp,jef --threadlist` | same |
 | Verify | `validate decode` on the primary file (stitches, size, colour changes) | same |
+
+**Thread weight.** The pick is shown on the preview and order pages
+(`stitch_metadata.thread`: needle and weights; `weight` on each colour stop).
+After the preview is out, `Digitizer.bundle` adds `export worksheet`'s PDF to
+the zip. When a colour needs 60 weight, it also runs `set-thread-weight 40`,
+which puts the old spacing back, and adds every format again under
+`only 40 weight thread/`, for customers who have no 60 weight thread. Both are
+downloads of their own too: `GET /api/jobs/{id}/download?extra=worksheet` or
+`extra=regular_thread`, listed in `stitch_metadata.extra_files`. Every one of
+these steps is optional: a failure costs that extra, never the order. Files
+made in the Design Studio don't go through the CLI and have no pick.
 
 `api/scripts/smoke_real_engine.py` runs seven sample jobs (flat and puff,
 SVG, PNG and lettering) through the real engine in the API image; see

@@ -164,9 +164,12 @@ test('lettering: text around a circle and a monogram', async ({ page }) => {
 test('arrange: echo lines and a stipple background', async ({ page }) => {
   await openSample(page);
   await page.keyboard.press('ControlOrMeta+a');
+  await page.getByRole('button', { name: /Copies and backgrounds/ }).click();
   await page.getByRole('button', { name: 'Add echo lines' }).click();
   await page.keyboard.press('ControlOrMeta+a');
-  await page.getByRole('button', { name: 'Fill the hoop around the selection' }).click();
+  const fill = page.getByRole('button', { name: 'Fill the hoop around the selection' });
+  if (!(await fill.isVisible())) await page.getByRole('button', { name: /Copies and backgrounds/ }).click();
+  await fill.click();
   await realistic(page);
   await settle(page, 3000);
   await shot(page.locator('.canvas-cell'), 'arrange.jpg');

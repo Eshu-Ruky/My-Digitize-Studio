@@ -36,6 +36,18 @@ export function StitchDetails({ job }: { job: Job }) {
             <dd className="font-semibold">{minutes} min</dd>
           </div>
         )}
+        {m.thread && (
+          <>
+            <div>
+              <dt className="text-sm text-muted">Thread weight</dt>
+              <dd className="font-semibold">{m.thread.weights.map((w) => `${w} wt`).join(" and ")}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-muted">Needle size</dt>
+              <dd className="font-semibold">{m.thread.needle}</dd>
+            </div>
+          </>
+        )}
       </dl>
       {m.color_stops?.length > 0 && (
         <div className="mt-4">
@@ -46,6 +58,7 @@ export function StitchDetails({ job }: { job: Job }) {
                 <span aria-hidden className="h-5 w-5 rounded border border-line" style={{ background: c.color }} />
                 <span className="font-semibold">{i + 1}.</span>
                 <code>{c.color}</code>
+                {c.weight && <span className="whitespace-nowrap text-sm font-semibold">{c.weight} wt</span>}
                 <span className="text-sm text-muted">{c.stitches?.toLocaleString("en-US")} stitches</span>
               </li>
             ))}
@@ -55,6 +68,15 @@ export function StitchDetails({ job }: { job: Job }) {
           )}
         </div>
       )}
+      {needsFineThread(job) && (
+        <p className="mt-4 rounded-md border border-line bg-paper p-3 text-sm">
+          <strong>60 wt is a thinner thread that keeps small details crisp.</strong> Don&apos;t have any? You also get
+          a version for regular 40 wt thread. Small details will look a little bolder in it.
+        </p>
+      )}
     </div>
   );
 }
+
+/** True when a color is spaced for thread finer than the regular 40 weight. */
+export const needsFineThread = (job: Job) => job.stitch_metadata?.thread?.weights.some((w) => w > 40) ?? false;

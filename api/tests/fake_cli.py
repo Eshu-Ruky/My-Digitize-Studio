@@ -149,11 +149,24 @@ if group == "export" and cmd == "file" and state.get("machine"):
 if group == "export" and cmd == "file":
     Path(opt("--out")).write_bytes(b"FAKE-" + opt("--format").encode())
     out({"stitches": 4321, "engine_check": []})
+if group == "document" and cmd == "set-thread-weight":
+    # FAKE_CLI_SMALL_TEXT: the height (mm) of small lettering in the design's one colour
+    small = os.environ.get("FAKE_CLI_SMALL_TEXT")
+    choice = args[2]
+    weight = int(choice) if choice != "auto" else 60 if small else 40
+    state["weight"] = weight
+    save()
+    out({"choice": choice, "colors": {"#c8102e": {"weight": weight, "reason": "",
+                                                    **({"smallest_text_mm": float(small)} if small else {})}},
+         "needle": {40: "75/11", 60: "65/9"}[weight], "changed": {}, "warnings": [], "dry_run": False})
+if group == "export" and cmd == "worksheet":
+    Path(opt("--out")).write_bytes(b"%%PDF-%d" % state.get("weight", 40))
+    out({"out": opt("--out")})
 if group == "export" and cmd == "zip":
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in opt("--formats").split(","):
-            z.writestr(f"design.{f}", b"x")
+            z.writestr(f"design.{f}", b"%d" % state.get("weight", 40))
     Path(opt("--out")).write_bytes(buf.getvalue())
     out({"files": opt("--formats").split(",")})
 out({})

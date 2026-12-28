@@ -33,6 +33,8 @@ CASES = {
   "bear": dict(mode="standard", fmt="dst", w=95, h=90, art="bear.svg"),
   "crest": dict(mode="standard", fmt="dst", w=85, h=100, art="crest.svg"),
   "std_svg_text": dict(mode="standard", fmt="dst", w=100, h=90, art="logo.svg", text={"text": "SMITH", "font_id": "anton", "font_source": "builtin", "height_mm": 15}),
+  # 4.5 mm lettering: that thread is picked as 60 weight, so the job also makes the 40 weight copies.
+  "small_text": dict(mode="standard", fmt="dst", w=100, h=70, art="logo.svg", text={"text": "EST 1998", "font_id": "archivo-black", "font_source": "builtin", "height_mm": 4.5, "color": "#1f3a5f"}),
 }
 only = sys.argv[1:] or list(CASES)
 s = MemoryStore(); set_store(s)
