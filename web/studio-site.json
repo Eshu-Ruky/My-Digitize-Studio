@@ -1,0 +1,15 @@
+{
+  "name": "My Digitize Studio",
+  "product": "Design Studio",
+  "url": "https://mydigitizestudio.com",
+  "title": "Design Studio — My Digitize Studio",
+  "description": "Design your own embroidery in the browser: draw shapes, add lettering, choose stitches and see real thread, then save a machine file.",
+  "logo": "studio-logo.svg",
+  "notes": {
+    "home": "Saved in this browser. Free to design and edit; your first machine file is free too.",
+    "saving": "Your first machine file is free when you sign in. You'll see the price, if any, before you pay.",
+    "tour": "Your first machine file is free when you sign in.",
+    "tourChip": "First file free",
+    "about": "When you save a machine file, the design goes to My Digitize Studio so you can download it (your first one is free)."
+  }
+}

@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from ..config import get_settings
 from ..services.digitizer import Workspace, blank_canvas_svg, run_digitize_job
 from ..services.job_queue import fetch_inputs
+from ..services.studio_job import run_studio_job
 from ..services.tool_jobs import run_resize_job
 from ..store import Store, get_store
 
@@ -91,3 +92,9 @@ def run_resize(file_id: str, store: Store = Depends(get_store)):
     """A stitch-file resize from the free tools page, run inside this request
     for the same reason. A repeated task finds the outcome and does nothing."""
     return {"id": file_id, "status": run_resize_job(file_id, store=store, settings=get_settings())}
+
+
+@router.post("/internal/studio/{job_id}/run")
+def run_studio(job_id: str, store: Store = Depends(get_store)):
+    """A design saved from the Design Studio, sewn by the engine inside this request."""
+    return {"job_id": job_id, "status": run_studio_job(job_id, store=store, settings=get_settings())}

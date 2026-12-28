@@ -51,20 +51,18 @@ jobs:
   studio:
     name: Design Studio
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: studio
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: studio/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      # The site serves the built studio from web/public/studio; it must match the source.
-      - run: npm run build:site
-      - name: Built studio is up to date
-        run: git diff --exit-code --stat -- ../web/public/studio || (echo "Run 'npm run build:site' in studio/ and commit web/public/studio." && exit 1)
+          python-version: "3.12"
+      # The editor comes with the CLI; what the site serves must be the copy of the pinned version.
+      - name: The site's copy is the pinned version's
+        run: |
+          pip install -q "cli-anything-inkstitch @ git+https://github.com/Eshu-Ruky/cli-anything-inkstitch@$(tr -d '[:space:]' < api/cli-version.txt)"
+          cli-anything-inkstitch editor install --out web/public/studio --base /studio/ --site web/studio-site.json
+          git add -N web/public/studio
+          git diff --exit-code --stat -- web/public/studio || {
+            echo "Run the 'editor install' line above with the pinned CLI and commit web/public/studio."; exit 1; }
+      - name: It opens, draws and saves
+        run: bash .github/check-studio.sh "$RUNNER_TEMP/saved"

@@ -3,7 +3,8 @@
 # Every hour (and whenever "Run workflow" is pressed) this compares the CLI's
 # newest commit on main with the pin in api/cli-version.txt. When they differ
 # it builds the API image with the new CLI, runs sample jobs through the real
-# engine, and only if every sample finishes does it commit the new pin to main.
+# engine, puts the CLI's Design Studio on the site and tries it in a browser, and
+# only if all of that works does it commit the new pin (and Design Studio) to main.
 # That commit is what redeploys the API (Render auto-deploys pushes to main).
 # A CLI version that fails stays out: the site keeps the last good one, and an
 # issue names the failing commit so it isn't retried until the CLI moves again.
@@ -88,6 +89,21 @@ jobs:
           done
           [ "$failed" = 0 ] || { echo "::error::A sample job did not finish with the new CLI"; exit 1; }
 
+      # The Design Studio comes with the CLI too. The new copy has to open, draw and save in a
+      # real browser, and the engine has to sew what was saved.
+      - name: Put the new Design Studio on the site and try it
+        if: steps.check.outputs.update == 'true'
+        run: |
+          rm -rf new-studio && mkdir new-studio && chmod 777 new-studio
+          docker run --rm -v "$PWD/new-studio:/studio" -v "$PWD/web:/web:ro" digitize-api \
+            cli-anything-inkstitch editor install --out /studio/copy --base /studio/ --site /web/studio-site.json
+          rm -rf web/public/studio && cp -r new-studio/copy web/public/studio
+          bash .github/check-studio.sh "$PWD/saved-design/shape" \
+            || { echo "::error::The Design Studio of the new CLI does not work"; exit 1; }
+          docker run --rm -v "$PWD/api/scripts:/scripts:ro" -v "$PWD/saved-design:/saved:ro" \
+            -v "$PWD/smoke-out:/out" digitize-api python /scripts/smoke_studio.py \
+            || { echo "::error::The engine did not sew a design saved from the Design Studio"; exit 1; }
+
       # The free resizer rebuilds stitch files with the engine's importer. A CLI
       # version that no longer rebuilds the samples would quietly turn it into
       # plain scaling, so that stops the update too.
@@ -112,7 +128,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$PIN_FILE"
+          git add "$PIN_FILE" web/public/studio
           git commit -m "Update the stitch engine CLI to ${{ steps.check.outputs.short }}" \
             -m "Sample jobs ($SMOKE_CASES) passed with $CLI_REPO/commit/${{ steps.check.outputs.latest }}"
           for i in 1 2 3; do
