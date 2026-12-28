@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { Dialog, ParamRow, SegmentedControl, Spinner, toast } from '../../components/ui';
+import { Dialog, ParamRow, SegmentedControl, Spinner, Switch, toast } from '../../components/ui';
 import type { AutoDigitizeResult, RasterImage } from '../../importers/autoDigitize';
+import type { FlashShape } from '../../importers/photoLine';
 import { imageToRaster, pickFile, readAsDataUrl } from '../../importers/files';
 import { TraceClient } from '../../importers/traceClient';
 import { rgbToHex } from '../../model/project';
@@ -9,6 +10,7 @@ import { useEditor } from '../../store/editor';
 import { backdropFromImage } from '../actions';
 
 type Mode = 'colors' | 'threshold' | 'cross' | 'photo';
+type PhotoStyle = 'color' | 'mono' | 'flash' | 'line';
 
 /** Trace an image into stitch objects: color reduction or a black-and-white threshold. */
 export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
@@ -27,11 +29,18 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
   const [sizeMm, setSizeMm] = useState(Math.round((Math.min(project.hoop.width, project.hoop.height) * 0.6) / 10));
   const [speck, setSpeck] = useState(2);
   const [cellMm, setCellMm] = useState(2.5);
-  const [photoMono, setPhotoMono] = useState(false);
+  const [photoStyle, setPhotoStyle] = useState<PhotoStyle>('color');
+  const [flashShape, setFlashShape] = useState<FlashShape>('oval');
+  const [flashFrame, setFlashFrame] = useState(true);
+  const [frameColor, setFrameColor] = useState('#B8862F');
+  const [brightness, setBrightness] = useState(0);
+  const [contrast, setContrast] = useState(0);
   const [rowMm, setRowMm] = useState(1.2);
   const [show, setShow] = useState<'trace' | 'original'>('trace');
   const [outlines, setOutlines] = useState(true);
   const [result, setResult] = useState<AutoDigitizeResult | null>(null);
+  /** The photo style the current result was made with (results arrive after a short wait). */
+  const [resultStyle, setResultStyle] = useState<PhotoStyle>('color');
   const [busy, setBusy] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const client = useMemo(() => new TraceClient(), []);
@@ -67,7 +76,12 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         lineColor,
         size: sizeMm * 10,
         cellSize: Math.round(cellMm * 10),
-        photoMono,
+        photoStyle,
+        flashShape,
+        flashFrame,
+        frameColor,
+        brightness,
+        contrast,
         rowGap: Math.round(rowMm * 10),
         minAreaMm2: speck,
         threads: project.threads,
@@ -77,6 +91,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         .then((r) => {
           if (mine !== client.latest) return;
           setResult(r);
+          setResultStyle(photoStyle);
           setBusy(false);
         })
         .catch(() => {
@@ -84,7 +99,7 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
         });
     }, 180);
     return () => window.clearTimeout(t);
-  }, [raster, mode, colors, removeBg, fillUnder, threshold, invert, lineColor, sizeMm, speck, cellMm, photoMono, rowMm, project.threads, client]);
+  }, [raster, mode, colors, removeBg, fillUnder, threshold, invert, lineColor, sizeMm, speck, cellMm, photoStyle, flashShape, flashFrame, frameColor, brightness, contrast, rowMm, project.threads, client]);
 
   // Draw the trace preview (or the original) at full trace resolution.
   useEffect(() => {
@@ -216,21 +231,73 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
               />
               {mode === 'photo' && (
                 <>
-                  <SegmentedControl<'color' | 'mono'>
+                  <SegmentedControl<PhotoStyle>
                     label="Photo style"
                     grid
-                    value={photoMono ? 'mono' : 'color'}
-                    onChange={(v) => setPhotoMono(v === 'mono')}
+                    value={photoStyle}
+                    onChange={(v) => {
+                      setPhotoStyle(v);
+                      // One line needs closer spacing to show a face.
+                      if (v === 'line' && rowMm > 1) setRowMm(0.8);
+                    }}
                     options={[
                       { value: 'color', label: 'Color' },
                       { value: 'mono', label: 'Mono' },
+                      { value: 'flash', label: 'Flash' },
+                      { value: 'line', label: 'One line' },
                     ]}
                   />
+                  <p className="note">
+                    {photoStyle === 'color'
+                      ? 'Layers of thread colors mix like a print.'
+                      : photoStyle === 'mono'
+                      ? 'One thread, shaded by how dark the photo is.'
+                      : photoStyle === 'flash'
+                      ? 'Quick one-thread photo in a shape, with a satin frame in a second color.'
+                      : 'One running line that never crosses itself, closer together where the photo is dark.'}
+                  </p>
                   <div className="prop-grid">
-                    <ParamRow label="Rows" value={rowMm} min={0.6} max={3} step={0.1} unit="mm" decimals={1} numLabel="Row spacing in millimetres" onChange={setRowMm} />
-                    {!photoMono && <ParamRow label="Colors" value={colors} min={2} max={12} step={1} unit="" decimals={0} numLabel="Number of colors" onChange={(v) => setColors(Math.round(v))} />}
+                    <ParamRow
+                      label={photoStyle === 'line' ? 'Spacing' : 'Rows'}
+                      value={rowMm}
+                      min={0.6}
+                      max={3}
+                      step={0.1}
+                      unit="mm"
+                      decimals={1}
+                      numLabel={photoStyle === 'line' ? 'Line spacing in millimetres' : 'Row spacing in millimetres'}
+                      onChange={setRowMm}
+                    />
+                    {photoStyle === 'color' && <ParamRow label="Colors" value={colors} min={2} max={12} step={1} unit="" decimals={0} numLabel="Number of colors" onChange={(v) => setColors(Math.round(v))} />}
+                    <ParamRow label="Brightness" value={brightness} min={-50} max={50} step={1} unit="" decimals={0} numLabel="Brightness" onChange={(v) => setBrightness(Math.round(v))} />
+                    <ParamRow label="Contrast" value={contrast} min={-50} max={50} step={1} unit="" decimals={0} numLabel="Contrast" onChange={(v) => setContrast(Math.round(v))} />
                   </div>
-                  {photoMono ? (
+                  {photoStyle === 'flash' && (
+                    <>
+                      <SegmentedControl<FlashShape>
+                        label="Flash shape"
+                        grid
+                        value={flashShape}
+                        onChange={setFlashShape}
+                        options={[
+                          { value: 'rect', label: 'Rectangle' },
+                          { value: 'oval', label: 'Oval' },
+                          { value: 'circle', label: 'Circle' },
+                        ]}
+                      />
+                      <div className="ad-frame-row">
+                        <label htmlFor="flash-frame">Frame</label>
+                        <Switch id="flash-frame" checked={flashFrame} onChange={setFlashFrame} label="Frame" />
+                        {flashFrame && (
+                          <label className="check">
+                            Frame color
+                            <input type="color" aria-label="Frame color" value={frameColor.toLowerCase()} onChange={(e) => setFrameColor(e.target.value)} />
+                          </label>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {photoStyle !== 'color' ? (
                     <label className="check">
                       Thread
                       <input type="color" aria-label="Thread color" value={lineColor.toLowerCase()} onChange={(e) => setLineColor(e.target.value)} />
@@ -335,7 +402,9 @@ export function AutoDigitizeDialog({ onClose }: { onClose(): void }) {
                   {mode === 'cross'
                     ? `${result.objects.length} colors of cross stitch.`
                     : mode === 'photo'
-                    ? `${result.objects.length} photo layers.`
+                    ? resultStyle === 'line'
+                      ? `One line, ${Math.round((result.objects[0]?.geometry.kind === 'stitches' ? result.objects[0].geometry.data.length / 3 : 0)).toLocaleString()} stitches.`
+                      : `${result.objects.length} photo layers.`
                     : `${result.objects.length} objects: ${fills} fills, ${satins} satin.${result.dropped ? ` ${result.dropped} specks dropped.` : ''}`}
                 </p>
               )}

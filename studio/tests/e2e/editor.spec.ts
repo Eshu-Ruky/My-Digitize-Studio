@@ -454,6 +454,29 @@ test('the tracer can make a photo stitch in color or mono', async ({ page }) => 
   await expect(page.locator('.seq-list .row', { hasText: 'Photo ·' })).toHaveCount(1);
 });
 
+test('the tracer can make a one-line photo and a photo flash with a frame', async ({ page }) => {
+  await openSample(page);
+  const png = makePng(80, 80, (x, y) => {
+    const v = Math.min(255, Math.round((Math.hypot(x - 40, y - 40) / 40) * 255));
+    return [v, v, v];
+  });
+  await page.getByRole('button', { name: 'Design menu' }).click();
+  await chooseFile(page, () => page.getByRole('menuitem', { name: /Import artwork/ }).click(), { name: 'photo.png', mimeType: 'image/png', buffer: png });
+  const dialog = page.getByRole('dialog', { name: 'Trace image' });
+  await dialog.getByRole('group', { name: 'Trace mode' }).getByRole('button', { name: 'Photo' }).click();
+  await dialog.getByRole('group', { name: 'Photo style' }).getByRole('button', { name: 'One line' }).click();
+  await expect(dialog.getByText(/One line, [\d,]+ stitches\./)).toBeVisible();
+  await dialog.getByRole('group', { name: 'Photo style' }).getByRole('button', { name: 'Flash' }).click();
+  await dialog.getByRole('group', { name: 'Flash shape' }).getByRole('button', { name: 'Circle' }).click();
+  await expect(dialog.getByText('2 photo layers.')).toBeVisible();
+  await dialog.getByRole('switch', { name: 'Frame' }).click();
+  await expect(dialog.getByText('1 photo layers.')).toBeVisible();
+  await dialog.getByRole('switch', { name: 'Frame' }).click();
+  await dialog.getByRole('button', { name: /^Add 2 objects/ }).click();
+  await expect(page.locator('.seq-list .row', { hasText: 'Photo flash' })).toHaveCount(1);
+  await expect(page.locator('.seq-list .row', { hasText: 'Frame' })).toHaveCount(1);
+});
+
 test('free-standing lace: fabric choice and a warning for loose parts', async ({ page }) => {
   await openSample(page);
   await page.getByRole('region', { name: 'Design' }).getByLabel('Fabric', { exact: true }).selectOption('lace');
