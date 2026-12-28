@@ -44,7 +44,7 @@ export function FlatPuff() {
                 </div>
               </figure>
               <div className="mt-6 flex items-baseline justify-between gap-4">
-                <h3 className="font-serif text-xl font-extrabold sm:text-2xl [font-stretch:112%]">{side.title}</h3>
+                <h3 className="font-serif text-xl font-extrabold sm:text-2xl">{side.title}</h3>
                 <p className={`num text-xl whitespace-nowrap ${i === 1 ? "text-accent" : "text-ink-2"}`}>{side.price}</p>
               </div>
               <p className="mt-2 text-ink-2">{side.body}</p>

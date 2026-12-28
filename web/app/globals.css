@@ -1,6 +1,7 @@
 /*
- * The sew-out: obsidian ground, gold for thread and actions, periwinkle for artwork lines.
- * Archivo (wide, heavy) heads, Inter body, JetBrains Mono figures. Colour values live in tokens.css.
+ * The workshop: white paper on a light grid, orange for actions and stitching, a little black
+ * to set the tone. Plus Jakarta Sans heads, Inter body, JetBrains Mono figures. Colour values
+ * live in tokens.css.
  */
 @import "tailwindcss";
 @import "./tokens.css";
@@ -19,9 +20,9 @@
   --color-line: var(--color-rule);
   --color-navy: var(--color-accent);
   --color-navy-dark: var(--color-accent-2);
-  --color-thread: var(--color-floss-pink);
+  --color-thread: var(--color-error);
   --color-ok: var(--color-success);
-  --color-warn-bg: #3A3150;
+  --color-warn-bg: var(--color-orange-wash);
   --color-warn-line: var(--color-floss-mustard);
   --color-check: var(--color-paper-3);
 
@@ -38,7 +39,7 @@
   --color-fabric-pique: oklch(93% 0.008 240);
   --color-fabric-canvas: oklch(85% 0.04 85);
 
-  --font-display: var(--font-archivo), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-outlier: var(--font-jetbrains), ui-monospace, monospace;
   --font-sans: var(--font-body);
@@ -71,25 +72,20 @@ html {
 }
 
 @layer base {
-  h1,
-  h2 {
-    font-stretch: 112%;
-    letter-spacing: -0.02em;
-  }
   h3 {
-    font-family: var(--font-body);
-    font-weight: 500;
-    letter-spacing: 0;
+    font-weight: 700;
+    letter-spacing: -0.01em;
     line-height: 1.25;
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-6 text-base font-semibold whitespace-nowrap text-accent-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-accent bg-accent px-6 text-base font-bold whitespace-nowrap text-accent-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-primary:hover {
+    border-color: var(--color-accent-2);
     background: var(--color-accent-2);
   }
   .btn-primary:active {
@@ -97,15 +93,15 @@ html {
   }
   .btn-primary:disabled,
   .btn-primary[aria-disabled="true"] {
-    @apply cursor-not-allowed border-muted bg-paper-3 text-ink-2;
+    @apply cursor-not-allowed border-rule bg-paper-3 text-muted;
     transform: none;
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/15 bg-paper-2/90 px-6 text-base font-medium whitespace-nowrap text-ink no-underline;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-rule-ink bg-paper-2 px-6 text-base font-semibold whitespace-nowrap text-ink no-underline;
     transition: background-color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
   }
   .btn-secondary:hover {
-    background: var(--color-paper-2);
+    background: var(--color-soft);
     border-color: var(--color-ink);
   }
   .btn-secondary:active {
@@ -137,6 +133,7 @@ html {
   }
   .card {
     @apply rounded-[var(--radius-card)] border border-rule bg-paper-2;
+    box-shadow: 0 1px 2px rgb(17 19 21 / 0.04);
   }
   .num {
     font-family: var(--font-outlier);
@@ -161,7 +158,7 @@ html {
     transition: background-color var(--dur-short) var(--ease-out);
   }
   .seg:hover {
-    background: var(--color-paper-2);
+    background: var(--color-soft);
   }
   .seg:active {
     transform: translateY(1px);

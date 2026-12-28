@@ -14,48 +14,54 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --color-error: #FCA5A5;
-  --color-success: #34D399;
-  --color-paper: #080B10;
-  --color-paper-2: #111621;
-  --color-paper-3: #171E2E;
-  --color-ink: #F8FAFC;
-  --color-ink-2: #CBD5E1;
-  --color-muted: #94A3B8;
-  --color-rule: #1F2737;
-  --color-rule-ink: #334058;
-  --color-accent: #F3D38A;
-  --color-accent-2: #F8DF9F;
-  --color-accent-ink: #0A0D12;
-  --color-focus: #F3D38A;
-  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-error: #B42318;
+  --color-success: #067647;
+  --color-paper: #FFFFFF;
+  --color-paper-2: #FFFFFF;
+  --color-paper-3: #F4F5F7;
+  --color-ink: #111315;
+  --color-ink-2: #4B5563;
+  --color-muted: #5F6672;
+  --color-rule: #E3E6EB;
+  --color-rule-ink: #8A93A0;
+  --color-accent: #D14000;
+  --color-accent-2: #B83A00;
+  --color-accent-ink: #FFFFFF;
+  --color-focus: #111315;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-outlier: "JetBrains Mono", ui-monospace, monospace;
   --radius-card: 16px;
   --radius-pill: 999px;
   --shadow-card: none;
-  --tracking-display: -0.03em;
-  /* Studio: the CAD line colour (periwinkle) and the thread accents of the older sections. */
-  --color-floss-pink: #8E9BFF;
-  --color-floss-mustard: #F2C14E;
-  --color-floss-sage: #8FC1A0;
-  --color-floss-sky: #8DB8E8;
-  --color-glow: #0D121B;
+  --tracking-display: -0.025em;
+  /* The bright orange is for decoration and large shapes only: on white it is 3.2:1, too
+     light for text. Text and buttons use --color-accent (white on it is 4.7:1). */
+  --color-orange: #FF5500;
+  /* Orange for words on black. */
+  --color-orange-light: #FF8A4C;
+  --color-orange-soft: #FFEDE3;
+  --color-orange-wash: #FFF6F0;
+  --color-orange-deep: #9A3412;
+  --color-soft: #F4F5F7;
+  --color-grid: #EEF1F5;
+  /* Older names, kept so the order, preview and tools screens need no edits. */
+  --color-floss-pink: #D14000;
+  --color-floss-mustard: #FF5500;
   /* Fixed shade and light for the studio canvas, whatever the theme. */
   --color-shade: #05070B;
   --color-light: #FFFFFF;
-  /* Industrial studio hero */
-  --color-obsidian: #080B10;
-  --color-periwinkle: #8E9BFF;
-  --color-periwinkle-glow: rgba(142, 155, 255, 0.45);
-  --color-gold: #F3D38A;
-  --color-gold-hover: #F8DF9F;
-  --color-gold-ink: #0A0D12;
-  --color-emerald: #34D399;
-  --color-slate-ink: #94A3B8;
+  --color-obsidian: #111315;
+  --color-periwinkle: #111315;
+  --color-periwinkle-glow: rgba(17, 19, 21, 0.18);
+  --color-gold: #D14000;
+  --color-gold-hover: #B83A00;
+  --color-gold-ink: #FFFFFF;
+  --color-emerald: #067647;
+  --color-slate-ink: #5F6672;
 }
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --space-3xs: 2px;
   --space-2xs: 4px;
   --space-xs: 8px;
